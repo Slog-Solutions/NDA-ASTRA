@@ -52,7 +52,7 @@ describe("authentication", () => {
   });
 
   it("rejects state-changing requests without the CSRF token", async () => {
-    const r = await admin.agent.post("/api/v1/marks-locks").send({ scope: "GLOBAL", reason: "no csrf" });
+    const r = await admin.agent.post("/api/v1/locks").send({ scope: "GLOBAL", reason: "no csrf" });
     expect(r.status).toBe(403);
   });
 
@@ -78,20 +78,20 @@ describe("authentication", () => {
 
 describe("RBAC (backend enforced)", () => {
   it("instructor cannot reach admin or cadet-creation APIs", async () => {
-    expect((await instA.get("/api/v1/users")).status).toBe(403);
-    expect((await instA.get("/api/v1/audit-events")).status).toBe(403);
+    expect((await instA.get("/api/v1/admin/users")).status).toBe(403);
+    expect((await instA.get("/api/v1/admin/audit-events")).status).toBe(403);
     expect((await instA.post("/api/v1/cadets", { academyNumber: "X1", fullName: "No" })).status).toBe(403);
   });
 
   it("separation of duties: technical admin has no marks/results powers", async () => {
     expect((await tech.get("/api/v1/marks/assessments")).status).toBe(403);
-    expect((await tech.get("/api/v1/result-compilations")).status).toBe(403);
-    expect((await tech.get("/api/v1/users")).status).toBe(200);
+    expect((await tech.get("/api/v1/results")).status).toBe(403);
+    expect((await tech.get("/api/v1/admin/users")).status).toBe(200);
   });
 
   it("a user cannot grant a role holding permissions they lack", async () => {
     const target = await makeUser("INSTRUCTOR", tag(), "target");
-    const r = await tech.put(`/api/v1/users/${target.id}/roles`, { roleCodes: ["RESULT_ADMIN"] });
+    const r = await tech.put(`/api/v1/admin/users/${target.id}/roles`, { roleCodes: ["RESULT_ADMIN"] });
     expect(r.status).toBe(403); // tech admin lacks roles.assign
   });
 });
@@ -212,7 +212,7 @@ describe("locking is enforced by the backend", () => {
     const t = tag();
     const a2 = await prisma.assessment.create({ data: { subjectId: fx.subject.id, classGroupId: fx.cls.id, semesterId: fx.semester.id, examTypeId: (await prisma.examinationType.findFirstOrThrow()).id, title: `LOCK-${t}`, maxMarks: 20, weightage: 10, status: "OPEN", isDemo: true } });
     const path = `/api/v1/marks/assessments/${a2.id}/entries`;
-    const lock = await admin.post("/api/v1/marks-locks", { scope: "ASSESSMENT", assessmentId: a2.id, reason: "Exam cell freeze" });
+    const lock = await admin.post("/api/v1/locks", { scope: "ASSESSMENT", assessmentId: a2.id, reason: "Exam cell freeze" });
     expect(lock.status).toBe(201);
 
     const blocked = await instA.put(path, { entries: [{ cadetId: fx.cadets[0]!.id, marks: 5 }] });
@@ -220,9 +220,9 @@ describe("locking is enforced by the backend", () => {
     // even the admin entry path respects locks
     expect((await admin.put(path, { entries: [{ cadetId: fx.cadets[0]!.id, marks: 5 }] })).status).toBe(423);
 
-    expect((await instA.post(`/api/v1/marks-locks/${lock.body.lock.id}/unlock`, { reason: "I want in" })).status).toBe(403);
-    expect((await admin.post(`/api/v1/marks-locks/${lock.body.lock.id}/unlock`, { reason: "x" })).status).toBe(400);
-    expect((await admin.post(`/api/v1/marks-locks/${lock.body.lock.id}/unlock`, { reason: "Freeze lifted by Exam Cell" })).status).toBe(200);
+    expect((await instA.post(`/api/v1/locks/${lock.body.lock.id}/unlock`, { reason: "I want in" })).status).toBe(403);
+    expect((await admin.post(`/api/v1/locks/${lock.body.lock.id}/unlock`, { reason: "x" })).status).toBe(400);
+    expect((await admin.post(`/api/v1/locks/${lock.body.lock.id}/unlock`, { reason: "Freeze lifted by Exam Cell" })).status).toBe(200);
     expect((await instA.put(path, { entries: [{ cadetId: fx.cadets[0]!.id, marks: 5 }] })).status).toBe(200);
   });
 
@@ -233,10 +233,10 @@ describe("locking is enforced by the backend", () => {
   });
 
   it("user-targeted lock blocks only that user", async () => {
-    const lock = await admin.post("/api/v1/marks-locks", { scope: "USER", targetUserId: fx.facultyA.userId, reason: "Account under review" });
+    const lock = await admin.post("/api/v1/locks", { scope: "USER", targetUserId: fx.facultyA.userId, reason: "Account under review" });
     const roster = await instA.get(`${A()}/roster`);
     expect(roster.body.lock.locked).toBe(true);
-    await admin.post(`/api/v1/marks-locks/${lock.body.lock.id}/unlock`, { reason: "Review complete" });
+    await admin.post(`/api/v1/locks/${lock.body.lock.id}/unlock`, { reason: "Review complete" });
   });
 });
 
@@ -250,29 +250,29 @@ describe("result engine foundation", () => {
       create: { policyId: pol.id, version: 1, status: "DEMO", bands: { create: [{ grade: "P", minPercent: 40, gradePoint: 1, isPass: true }, { grade: "F", minPercent: 0, gradePoint: 0, isPass: false }] } },
     });
     const body = { classGroupId: fx.cls.id, semesterId: fx.semester.id, policyVersionId: pv.id, idempotencyKey: `itest-${fx.t}-key-1` };
-    const first = await admin.post("/api/v1/result-compilations", body);
+    const first = await admin.post("/api/v1/results", body);
     expect(first.status).toBe(201);
     expect(first.body.run.isFinalizable).toBe(false);
     expect(first.body.run.snapshotHash).toMatch(/^[0-9a-f]{64}$/);
 
-    const replay = await admin.post("/api/v1/result-compilations", body);
+    const replay = await admin.post("/api/v1/results", body);
     expect(replay.status).toBe(200);
     expect(replay.body.replayed).toBe(true);
     expect(replay.body.run.id).toBe(first.body.run.id);
 
     const id = first.body.run.id;
     // review is allowed, finalization is not
-    const review = await admin.post(`/api/v1/result-compilations/${id}/advance`, { to: "UNDER_REVIEW" });
+    const review = await admin.post(`/api/v1/results/${id}/advance`, { to: "UNDER_REVIEW" });
     expect(review.status).toBe(200);
 
     // skipping steps is illegal
-    expect((await admin.post(`/api/v1/result-compilations/${id}/advance`, { to: "PUBLISHED" })).status).toBe(409); // illegal transition
+    expect((await admin.post(`/api/v1/results/${id}/advance`, { to: "PUBLISHED" })).status).toBe(409); // illegal transition
   });
 
   it("approval is blocked by the policy guard even for an authorised approver", async () => {
     const principal = await login((await makeUser("PRINCIPAL", fx.t, "principal")).username);
     const run = await prisma.resultCompilationRun.findFirstOrThrow({ where: { idempotencyKey: `itest-${fx.t}-key-1` } });
-    const r = await principal.post(`/api/v1/result-compilations/${run.id}/advance`, { to: "APPROVED" });
+    const r = await principal.post(`/api/v1/results/${run.id}/advance`, { to: "APPROVED" });
     expect(r.status).toBe(422);
     expect(r.body.error.code).toBe("POLICY_CONFIGURATION_REQUIRED");
     expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: run.id } })).state).toBe("UNDER_REVIEW");
@@ -280,7 +280,7 @@ describe("result engine foundation", () => {
 
   it("DEMO policies can never be confirmed", async () => {
     const pv = await prisma.policyVersion.findFirstOrThrow({ where: { status: "DEMO" } });
-    const r = await admin.post(`/api/v1/grading-policies/versions/${pv.id}/confirm`, { reason: "Trying to promote demo policy" });
+    const r = await admin.post(`/api/v1/policies/versions/${pv.id}/confirm`, { reason: "Trying to promote demo policy" });
     expect([403, 409]).toContain(r.status);
   });
 });
