@@ -1,0 +1,41 @@
+import dotenv from "dotenv";
+import path from "node:path";
+import { z } from "zod";
+
+// Repo-root .env (works from src/ under tsx and dist/ when built)
+dotenv.config({ path: path.resolve(import.meta.dirname, "../../../../.env") });
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().default(4000),
+  APP_ORIGIN: z.string().url().default("http://localhost:5173"),
+  DATABASE_URL: z.string().min(1),
+  FIELD_ENCRYPTION_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, "FIELD_ENCRYPTION_KEY must be 64 hex chars"),
+  SESSION_IDLE_MINUTES: z.coerce.number().default(30),
+  SESSION_ABSOLUTE_HOURS: z.coerce.number().default(10),
+  COOKIE_SECURE: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  LOGIN_MAX_FAILURES: z.coerce.number().default(5),
+  LOGIN_LOCK_MINUTES: z.coerce.number().default(15),
+  STORAGE_DIR: z.string().default("./storage"),
+  ALLOW_DEMO_SEED: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  // Fail fast, but never print values (they may be secrets).
+  const keys = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  console.error("Invalid environment configuration:\n - " + keys.join("\n - "));
+  process.exit(1);
+}
+export const env = parsed.data;
+
+if (env.NODE_ENV === "production") {
+  if (env.ALLOW_DEMO_SEED) {
+    console.error("ALLOW_DEMO_SEED must be false in production");
+    process.exit(1);
+  }
+  if (!env.COOKIE_SECURE) {
+    console.error("COOKIE_SECURE must be true in production (serve over HTTPS)");
+    process.exit(1);
+  }
+}

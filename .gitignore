@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.pgdata
+storage
+backups
+*.log
+.demo-credentials.txt
+.pg.log
+.claude

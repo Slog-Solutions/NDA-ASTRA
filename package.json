@@ -1,0 +1,37 @@
+{
+  "name": "nda-erms",
+  "private": true,
+  "version": "0.1.0",
+  "description": "NDA Examination & Result Management System (NDA-ERMS) — foundation phase 00",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:start": "pnpm --filter @nda/api db:start",
+    "db:migrate": "pnpm --filter @nda/api exec prisma migrate deploy --schema ../../prisma/schema.prisma",
+    "db:migrate:dev": "pnpm --filter @nda/api exec prisma migrate dev --schema ../../prisma/schema.prisma",
+    "db:seed": "pnpm --filter @nda/api seed",
+    "db:reset-demo": "pnpm --filter @nda/api reset-demo",
+    "dev:api": "pnpm --filter @nda/api dev",
+    "dev:web": "pnpm --filter @nda/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "offline:check": "node infra/scripts/offline-check.mjs"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@embedded-postgres/windows-x64",
+      "@node-rs/argon2",
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ]
+  },
+  "devDependencies": {
+    "@prisma/client": "6.19.3",
+    "prisma": "6.19.3"
+  }
+}

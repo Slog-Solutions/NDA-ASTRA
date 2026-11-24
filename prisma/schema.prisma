@@ -1,0 +1,1123 @@
+// NDA-ERMS database schema — Foundation Phase 00
+// All academic policy values live in PolicyVersion rows. Nothing here encodes NDA policy.
+// Actor columns named *ById without relations are plain user-id references kept
+// for audit; critical ones (marks, corrections, locks) carry real foreign keys.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Enums ─────────────────────────
+enum UserStatus {
+  ACTIVE
+  DISABLED
+  LOCKED
+  PENDING_PASSWORD_CHANGE
+}
+enum CadetStatus {
+  ACTIVE
+  RELEGATED
+  RESIGNED
+  WITHDRAWN
+  PASSED_OUT
+}
+enum MarkStatus {
+  DRAFT
+  SUBMITTED
+  LOCKED
+}
+enum AssessmentStatus {
+  PLANNED
+  OPEN
+  CLOSED
+  LOCKED
+  CANCELLED
+}
+enum LockScope {
+  GLOBAL
+  ASSESSMENT
+  CLASS_SUBJECT
+  USER
+}
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  APPLIED
+}
+enum PolicyKind {
+  GRADING
+  PASS_FAIL
+  ROUNDING
+  CREDIT
+  ELIGIBILITY
+  MODERATION
+}
+enum PolicyStatus {
+  DRAFT
+  DEMO
+  CONFIRMED
+  RETIRED
+}
+enum CompilationState {
+  DRAFT_MARKS
+  SUBMITTED
+  VALIDATED
+  LOCKED
+  PRELIMINARY
+  UNDER_REVIEW
+  MODERATED
+  APPROVED
+  PUBLISHED
+  FAILED
+}
+enum ModerationStatus {
+  REQUESTED
+  UNDER_REVIEW
+  DECIDED
+  REJECTED
+}
+enum JobState {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+enum ScopeType {
+  NONE
+  COURSE
+  CLASS_GROUP
+  SUBJECT
+  SQUADRON
+  DEPARTMENT
+}
+enum AbsenceKind {
+  ABSENT
+  ATC
+}
+enum EnrollmentState {
+  ACTIVE
+  COMPLETED
+  WITHDRAWN
+}
+
+// ───────────────────────── Security & operations ─────────────────────────
+model User {
+  id                 String       @id @default(uuid())
+  username           String       @unique
+  employeeId         String?      @unique
+  displayName        String
+  email              String?
+  passwordHash       String
+  status             UserStatus   @default(ACTIVE)
+  mustChangePassword Boolean      @default(false)
+  failedLoginCount   Int          @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  lastLoginIp        String?
+  passwordChangedAt  DateTime?
+  isDemo             Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  roleAssignments UserRoleAssignment[]
+  sessions        Session[]
+  faculty         Faculty?
+  marksEntered    MarksEntry[]       @relation("MarksEnteredBy")
+  correctionsReq  MarksCorrection[]  @relation("CorrectionRequestedBy")
+  correctionsApp  MarksCorrection[]  @relation("CorrectionApprovedBy")
+  locksCreated    MarksLock[]        @relation("LockCreatedBy")
+  locksTargeted   MarksLock[]        @relation("LockTargetUser")
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  isSystem    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  permissions RolePermission[]
+  assignments UserRoleAssignment[]
+}
+
+model Permission {
+  id          String @id @default(uuid())
+  code        String @unique
+  description String
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+/// A role granted to a user, optionally scoped to a record (course / class / subject / ...).
+/// scopeType NONE = global within the role's permissions.
+model UserRoleAssignment {
+  id          String    @id @default(uuid())
+  userId      String
+  roleId      String
+  scopeType   ScopeType @default(NONE)
+  scopeId     String?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  createdById String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id])
+
+  @@index([userId])
+  @@index([roleId])
+}
+
+model Session {
+  id           String    @id @default(uuid())
+  /// SHA-256 of the opaque cookie token; the raw token is never stored
+  tokenHash    String    @unique
+  csrfToken    String
+  userId       String
+  createdAt    DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  expiresAt    DateTime
+  absoluteExpiresAt DateTime
+  revokedAt    DateTime?
+  revokeReason String?
+  ip           String?
+  userAgent    String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  id        String   @id @default(uuid())
+  username  String
+  ip        String?
+  success   Boolean
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([username, createdAt])
+  @@index([ip, createdAt])
+}
+
+model SecurityEvent {
+  id        String   @id @default(uuid())
+  type      String
+  severity  String   @default("INFO")
+  userId    String?
+  ip        String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([type, createdAt])
+}
+
+model TrustedNetworkRule {
+  id          String   @id @default(uuid())
+  cidr        String
+  label       String?
+  /// ALLOW rules restrict login to listed networks once at least one active ALLOW rule exists
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  createdById String?
+}
+
+/// Append-only. Application code never updates or deletes rows.
+model AuditEvent {
+  id            String   @id @default(uuid())
+  at            DateTime @default(now())
+  actorId       String?
+  actorUsername String?
+  action        String
+  entityType    String
+  entityId      String?
+  before        Json?
+  after         Json?
+  reason        String?
+  ip            String?
+  requestId     String?
+
+  @@index([entityType, entityId])
+  @@index([actorId, at])
+  @@index([action, at])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+}
+
+model BackupRecord {
+  id          String   @id @default(uuid())
+  startedAt   DateTime @default(now())
+  finishedAt  DateTime?
+  state       JobState @default(QUEUED)
+  kind        String   @default("MANUAL")
+  filePath    String?
+  sizeBytes   BigInt?
+  sha256      String?
+  encrypted   Boolean  @default(false)
+  verifiedAt  DateTime?
+  error       String?
+  requestedById String?
+}
+
+model IntegrationEvent {
+  id           String   @id @default(uuid())
+  integration  String
+  direction    String
+  status       String
+  payload      Json?
+  error        String?
+  retryCount   Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([integration, createdAt])
+}
+
+model IdempotencyKey {
+  key         String   @id
+  userId      String
+  route       String
+  responseStatus Int?
+  responseBody   Json?
+  createdAt   DateTime @default(now())
+}
+
+// ───────────────────────── Academic organisation ─────────────────────────
+model AcademicYear {
+  id        String   @id @default(uuid())
+  label     String   @unique
+  startDate DateTime
+  endDate   DateTime
+  isCurrent Boolean  @default(false)
+  isDemo    Boolean  @default(false)
+
+  semesters Semester[]
+  allocations CadetClassAllocation[]
+}
+
+model AcademicStream {
+  id    String  @id @default(uuid())
+  code  String  @unique
+  name  String
+  active Boolean @default(true)
+  isDemo Boolean @default(false)
+
+  courses     AcademyCourse[]
+  enrollments CadetAcademicEnrollment[]
+  curricula   CurriculumVersion[]
+}
+
+/// "Course" here is the academy course/batch. NDA terminology is unconfirmed (see PENDING_NDA_DECISIONS).
+model AcademyCourse {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  streamId  String?
+  startYear Int?
+  active    Boolean  @default(true)
+  isDemo    Boolean  @default(false)
+
+  stream      AcademicStream? @relation(fields: [streamId], references: [id])
+  cadets      Cadet[]
+  classGroups ClassGroup[]
+}
+
+model Semester {
+  id             String   @id @default(uuid())
+  academicYearId String
+  number         Int
+  label          String
+  startDate      DateTime?
+  endDate        DateTime?
+  isDemo         Boolean  @default(false)
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id])
+  assessments  Assessment[]
+  classGroups  ClassGroup[]
+  curriculumSubjects CurriculumSubject[]
+
+  @@unique([academicYearId, number])
+}
+
+model Squadron {
+  id     String  @id @default(uuid())
+  code   String  @unique
+  name   String
+  active Boolean @default(true)
+  isDemo Boolean @default(false)
+
+  cadets Cadet[]
+}
+
+model Department {
+  id     String  @id @default(uuid())
+  code   String  @unique
+  name   String
+  active Boolean @default(true)
+  isDemo Boolean @default(false)
+
+  subjects Subject[]
+  faculty  FacultyDepartment[]
+}
+
+model ClassGroup {
+  id         String  @id @default(uuid())
+  code       String  @unique
+  name       String
+  courseId   String
+  semesterId String?
+  active     Boolean @default(true)
+  isDemo     Boolean @default(false)
+
+  course      AcademyCourse @relation(fields: [courseId], references: [id])
+  semester    Semester?     @relation(fields: [semesterId], references: [id])
+  allocations CadetClassAllocation[]
+  assessments Assessment[]
+  facultyClasses FacultyClassAssignment[]
+  facultySubjects FacultySubjectAssignment[]
+}
+
+model Subject {
+  id           String  @id @default(uuid())
+  code         String  @unique
+  name         String
+  departmentId String?
+  active       Boolean @default(true)
+  isDemo       Boolean @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  department  Department? @relation(fields: [departmentId], references: [id])
+  curricula   CurriculumSubject[]
+  assessments Assessment[]
+  facultyAssignments FacultySubjectAssignment[]
+  cadetEnrollments CadetSubjectEnrollment[]
+  subjectResults SubjectResult[]
+}
+
+model CurriculumVersion {
+  id         String   @id @default(uuid())
+  streamId   String
+  version    Int
+  label      String
+  effectiveFrom DateTime?
+  status     PolicyStatus @default(DRAFT)
+
+  stream   AcademicStream @relation(fields: [streamId], references: [id])
+  subjects CurriculumSubject[]
+
+  @@unique([streamId, version])
+}
+
+/// Subject placed in a stream's curriculum for a semester, carrying its credits (versioned by curriculum).
+model CurriculumSubject {
+  id           String  @id @default(uuid())
+  curriculumId String
+  semesterId   String
+  subjectId    String
+  credits      Decimal @db.Decimal(5, 2)
+  isElective   Boolean @default(false)
+
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id])
+  semester   Semester          @relation(fields: [semesterId], references: [id])
+  subject    Subject           @relation(fields: [subjectId], references: [id])
+
+  @@unique([curriculumId, semesterId, subjectId])
+}
+
+model CadetClassAllocation {
+  id             String   @id @default(uuid())
+  cadetId        String
+  classGroupId   String
+  academicYearId String
+  fromDate       DateTime @default(now())
+  toDate         DateTime?
+  method         String   @default("MANUAL")
+  reason         String?
+  allocatedById  String?
+
+  cadet        Cadet        @relation(fields: [cadetId], references: [id])
+  classGroup   ClassGroup   @relation(fields: [classGroupId], references: [id])
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id])
+
+  @@index([classGroupId, toDate])
+  @@index([cadetId])
+}
+
+// ───────────────────────── Cadets ─────────────────────────
+model Cadet {
+  id            String       @id @default(uuid())
+  academyNumber String       @unique
+  fullName      String
+  fullNameHindi String?
+  fatherName    String?
+  dateOfBirth   DateTime?
+  dateOfReporting DateTime?
+  squadronId    String?
+  courseId      String?
+  status        CadetStatus  @default(ACTIVE)
+  isDemo        Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  squadron    Squadron?      @relation(fields: [squadronId], references: [id])
+  course      AcademyCourse? @relation(fields: [courseId], references: [id])
+  personal    CadetPersonalDetail?
+  enrollments CadetAcademicEnrollment[]
+  photos      CadetPhoto[]
+  schools     CadetSchoolHistory[]
+  statusHistory CadetStatusHistory[]
+  documents   CadetDocument[]
+  subjectEnrollments CadetSubjectEnrollment[]
+  allocations CadetClassAllocation[]
+  marks       MarksEntry[]
+  subjectResults SubjectResult[]
+
+  @@index([squadronId])
+  @@index([courseId])
+  @@index([status])
+}
+
+model CadetPersonalDetail {
+  cadetId      String  @id
+  /// AES-256-GCM ciphertext (base64); only decrypted for holders of cadet.view_sensitive
+  aadhaarEnc   String?
+  aadhaarLast4 String?
+  state        String?
+  country      String? @default("India")
+  hindiStudied Boolean?
+  address      String?
+
+  cadet Cadet @relation(fields: [cadetId], references: [id], onDelete: Cascade)
+}
+
+model CadetAcademicEnrollment {
+  id         String   @id @default(uuid())
+  cadetId    String
+  streamId   String
+  semesterNo Int?
+  state      EnrollmentState @default(ACTIVE)
+  fromDate   DateTime @default(now())
+  toDate     DateTime?
+
+  cadet  Cadet          @relation(fields: [cadetId], references: [id])
+  stream AcademicStream @relation(fields: [streamId], references: [id])
+
+  @@index([cadetId])
+}
+
+model CadetPhoto {
+  id        String   @id @default(uuid())
+  cadetId   String
+  filePath  String
+  mimeType  String
+  sizeBytes Int
+  sha256    String
+  isCurrent Boolean  @default(true)
+  uploadedAt DateTime @default(now())
+  uploadedById String?
+
+  cadet Cadet @relation(fields: [cadetId], references: [id])
+
+  @@index([cadetId, isCurrent])
+}
+
+model CadetSchoolHistory {
+  id         String  @id @default(uuid())
+  cadetId    String
+  schoolName String
+  board      String?
+  state      String?
+  yearPassed Int?
+
+  cadet Cadet @relation(fields: [cadetId], references: [id])
+
+  @@index([cadetId])
+}
+
+model CadetStatusHistory {
+  id          String       @id @default(uuid())
+  cadetId     String
+  fromStatus  CadetStatus?
+  toStatus    CadetStatus
+  effectiveOn DateTime     @default(now())
+  reason      String
+  recordedById String?
+  createdAt   DateTime     @default(now())
+
+  cadet Cadet @relation(fields: [cadetId], references: [id])
+
+  @@index([cadetId])
+}
+
+model CadetDocument {
+  id        String   @id @default(uuid())
+  cadetId   String
+  kind      String
+  title     String
+  filePath  String
+  sha256    String
+  createdAt DateTime @default(now())
+
+  cadet Cadet @relation(fields: [cadetId], references: [id])
+
+  @@index([cadetId])
+}
+
+model CadetSubjectEnrollment {
+  id         String  @id @default(uuid())
+  cadetId    String
+  subjectId  String
+  semesterId String
+  attempt    Int     @default(1)
+
+  cadet   Cadet   @relation(fields: [cadetId], references: [id])
+  subject Subject @relation(fields: [subjectId], references: [id])
+
+  @@unique([cadetId, subjectId, semesterId, attempt])
+}
+
+// ───────────────────────── Faculty ─────────────────────────
+model Faculty {
+  id         String   @id @default(uuid())
+  userId     String?  @unique
+  employeeNo String?  @unique
+  fullName   String
+  rank       String?
+  active     Boolean  @default(true)
+  isDemo     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  user        User?                       @relation(fields: [userId], references: [id])
+  departments FacultyDepartment[]
+  classes     FacultyClassAssignment[]
+  subjects    FacultySubjectAssignment[]
+}
+
+model FacultyDepartment {
+  facultyId    String
+  departmentId String
+  faculty      Faculty    @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id])
+
+  @@id([facultyId, departmentId])
+}
+
+model FacultyClassAssignment {
+  id           String    @id @default(uuid())
+  facultyId    String
+  classGroupId String
+  role         String    @default("INSTRUCTOR")
+  fromDate     DateTime  @default(now())
+  endedAt      DateTime?
+  assignedById String?
+
+  faculty    Faculty    @relation(fields: [facultyId], references: [id])
+  classGroup ClassGroup @relation(fields: [classGroupId], references: [id])
+
+  @@index([facultyId, endedAt])
+}
+
+/// The scoping record for marks entry: faculty ↔ subject ↔ class.
+model FacultySubjectAssignment {
+  id           String    @id @default(uuid())
+  facultyId    String
+  subjectId    String
+  classGroupId String
+  fromDate     DateTime  @default(now())
+  endedAt      DateTime?
+  assignedById String?
+
+  faculty    Faculty    @relation(fields: [facultyId], references: [id])
+  subject    Subject    @relation(fields: [subjectId], references: [id])
+  classGroup ClassGroup @relation(fields: [classGroupId], references: [id])
+
+  @@index([facultyId, endedAt])
+  @@index([subjectId, classGroupId])
+}
+
+// ───────────────────────── Examinations ─────────────────────────
+model ExaminationType {
+  id      String  @id @default(uuid())
+  code    String  @unique
+  name    String
+  active  Boolean @default(true)
+  isDemo  Boolean @default(false)
+
+  assessments Assessment[]
+  schedules   ExaminationSchedule[]
+}
+
+model ExaminationSchedule {
+  id        String   @id @default(uuid())
+  examTypeId String
+  semesterId String?
+  title     String
+  startsAt  DateTime
+  endsAt    DateTime
+  venue     String?
+  notes     String?
+  filePath  String?
+  createdById String?
+
+  examType ExaminationType @relation(fields: [examTypeId], references: [id])
+
+  @@index([startsAt])
+}
+
+/// One assessment instance for a subject/class/semester: carries max marks, weightage and its entry window.
+model Assessment {
+  id           String           @id @default(uuid())
+  subjectId    String
+  classGroupId String
+  semesterId   String
+  examTypeId   String
+  title        String
+  maxMarks     Decimal          @db.Decimal(6, 2)
+  weightage    Decimal          @db.Decimal(6, 2)
+  status       AssessmentStatus @default(PLANNED)
+  entryOpensAt  DateTime?
+  entryClosesAt DateTime?
+  /// automatic date-based lock; enforced server-side when marks are written
+  autoLockAt    DateTime?
+  isDemo       Boolean          @default(false)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  subject    Subject         @relation(fields: [subjectId], references: [id])
+  classGroup ClassGroup      @relation(fields: [classGroupId], references: [id])
+  semester   Semester        @relation(fields: [semesterId], references: [id])
+  examType   ExaminationType @relation(fields: [examTypeId], references: [id])
+  marks      MarksEntry[]
+  submissions MarksSubmission[]
+  locks      MarksLock[]
+
+  @@unique([subjectId, classGroupId, semesterId, examTypeId, title])
+  @@index([classGroupId])
+}
+
+// ───────────────────────── Marks ─────────────────────────
+model MarksEntry {
+  id           String     @id @default(uuid())
+  cadetId      String
+  assessmentId String
+  attempt      Int        @default(1)
+  marks        Decimal?   @db.Decimal(6, 2)
+  isAbsent     Boolean    @default(false)
+  isAtc        Boolean    @default(false)
+  status       MarkStatus @default(DRAFT)
+  /// optimistic concurrency token; every write must present the version it read
+  version      Int        @default(1)
+  enteredById  String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  cadet      Cadet      @relation(fields: [cadetId], references: [id])
+  assessment Assessment @relation(fields: [assessmentId], references: [id])
+  enteredBy  User       @relation("MarksEnteredBy", fields: [enteredById], references: [id])
+  corrections MarksCorrection[]
+  absences   AbsenteeRecord[]
+
+  @@unique([cadetId, assessmentId, attempt])
+  @@index([assessmentId, status])
+}
+
+model MarksSubmission {
+  id           String   @id @default(uuid())
+  assessmentId String
+  submittedById String
+  submittedAt  DateTime @default(now())
+  entryCount   Int
+  missingCount Int      @default(0)
+  note         String?
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id])
+
+  @@index([assessmentId])
+}
+
+/// Immutable correction trail. The original mark is always kept in previousMarks.
+model MarksCorrection {
+  id            String           @id @default(uuid())
+  marksEntryId  String
+  previousMarks Decimal?         @db.Decimal(6, 2)
+  previousAbsent Boolean         @default(false)
+  newMarks      Decimal?         @db.Decimal(6, 2)
+  newAbsent     Boolean          @default(false)
+  reason        String
+  status        CorrectionStatus @default(PENDING)
+  requestedById String
+  requestedAt   DateTime         @default(now())
+  approvedById  String?
+  decidedAt     DateTime?
+  decisionNote  String?
+
+  entry       MarksEntry @relation(fields: [marksEntryId], references: [id])
+  requestedBy User       @relation("CorrectionRequestedBy", fields: [requestedById], references: [id])
+  approvedBy  User?      @relation("CorrectionApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([marksEntryId])
+  @@index([status])
+}
+
+model MarksLock {
+  id           String    @id @default(uuid())
+  scope        LockScope
+  assessmentId String?
+  classGroupId String?
+  subjectId    String?
+  targetUserId String?
+  active       Boolean   @default(true)
+  reason       String?
+  lockedById   String
+  lockedAt     DateTime  @default(now())
+  unlockedById String?
+  unlockedAt   DateTime?
+  unlockReason String?
+
+  assessment Assessment? @relation(fields: [assessmentId], references: [id])
+  lockedBy   User        @relation("LockCreatedBy", fields: [lockedById], references: [id])
+  targetUser User?       @relation("LockTargetUser", fields: [targetUserId], references: [id])
+
+  @@index([active, scope])
+}
+
+model AbsenteeRecord {
+  id           String      @id @default(uuid())
+  marksEntryId String
+  kind         AbsenceKind
+  reasonCode   String?
+  note         String?
+  recordedById String?
+  createdAt    DateTime    @default(now())
+
+  entry MarksEntry @relation(fields: [marksEntryId], references: [id])
+
+  @@index([marksEntryId])
+}
+
+model MarksApprovalEvent {
+  id        String   @id @default(uuid())
+  entityType String
+  entityId  String
+  action    String
+  actorId   String
+  note      String?
+  at        DateTime @default(now())
+
+  @@index([entityType, entityId])
+}
+
+// ───────────────────────── Policies (versioned) ─────────────────────────
+model AcademicPolicy {
+  id    String     @id @default(uuid())
+  code  String     @unique
+  kind  PolicyKind
+  name  String
+
+  versions PolicyVersion[]
+}
+
+/// config Json carries rounding, pass/fail, relative rules, credit rules, eligibility etc.
+/// Only CONFIRMED versions may be used to finalize results. DEMO versions are fictional.
+model PolicyVersion {
+  id          String       @id @default(uuid())
+  policyId    String
+  version     Int
+  status      PolicyStatus @default(DRAFT)
+  mode        String       @default("ABSOLUTE")
+  roundingDecimals Int     @default(2)
+  roundingMode String      @default("HALF_UP")
+  config      Json?
+  confirmedBy String?
+  confirmedAt DateTime?
+  createdAt   DateTime     @default(now())
+  createdById String?
+
+  policy AcademicPolicy @relation(fields: [policyId], references: [id])
+  bands  GradeBand[]
+  runs   ResultCompilationRun[]
+
+  @@unique([policyId, version])
+}
+
+model GradeBand {
+  id              String  @id @default(uuid())
+  policyVersionId String
+  grade           String
+  minPercent      Decimal @db.Decimal(6, 2)
+  gradePoint      Decimal @db.Decimal(4, 2)
+  isPass          Boolean
+
+  policyVersion PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([policyVersionId, grade])
+}
+
+// ───────────────────────── Results ─────────────────────────
+model ResultCompilationRun {
+  id              String           @id @default(uuid())
+  scopeLabel      String
+  classGroupId    String?
+  semesterId      String?
+  policyVersionId String
+  state           CompilationState @default(PRELIMINARY)
+  /// SHA-256 over the marks snapshot used, for reproducibility
+  snapshotHash    String
+  snapshot        Json
+  idempotencyKey  String           @unique
+  isFinalizable   Boolean          @default(false)
+  notes           String?
+  startedById     String
+  startedAt       DateTime         @default(now())
+  finishedAt      DateTime?
+
+  policyVersion PolicyVersion @relation(fields: [policyVersionId], references: [id])
+  subjectResults SubjectResult[]
+  semesterResults SemesterResult[]
+  approvals ResultApproval[]
+  publications ResultPublication[]
+  withholdings ResultWithholdingReason[]
+  moderation ModerationRequest[]
+}
+
+model SubjectResult {
+  id         String  @id @default(uuid())
+  runId      String
+  cadetId    String
+  subjectId  String
+  credits    Decimal @db.Decimal(5, 2)
+  percent    Decimal? @db.Decimal(6, 2)
+  grade      String?
+  gradePoint Decimal? @db.Decimal(4, 2)
+  isPass     Boolean?
+  incomplete Boolean @default(false)
+  reason     String?
+
+  run     ResultCompilationRun @relation(fields: [runId], references: [id])
+  cadet   Cadet                @relation(fields: [cadetId], references: [id])
+  subject Subject              @relation(fields: [subjectId], references: [id])
+
+  @@unique([runId, cadetId, subjectId])
+}
+
+model SemesterResult {
+  id       String   @id @default(uuid())
+  runId    String
+  cadetId  String
+  sgpa     Decimal? @db.Decimal(5, 2)
+  incomplete Boolean @default(false)
+
+  run ResultCompilationRun @relation(fields: [runId], references: [id])
+
+  @@unique([runId, cadetId])
+}
+
+model CumulativeResult {
+  id      String   @id @default(uuid())
+  cadetId String
+  runId   String
+  cgpa    Decimal? @db.Decimal(5, 2)
+
+  @@unique([runId, cadetId])
+}
+
+model ResultApproval {
+  id         String   @id @default(uuid())
+  runId      String
+  approverId String
+  decision   String
+  note       String?
+  at         DateTime @default(now())
+
+  run ResultCompilationRun @relation(fields: [runId], references: [id])
+}
+
+model ResultPublication {
+  id          String   @id @default(uuid())
+  runId       String
+  publishedById String
+  publishedAt DateTime @default(now())
+  version     Int      @default(1)
+  supersedesId String?
+
+  run ResultCompilationRun @relation(fields: [runId], references: [id])
+  versions ResultPublicationVersion[]
+}
+
+model ResultPublicationVersion {
+  id            String   @id @default(uuid())
+  publicationId String
+  cadetId       String
+  payload       Json
+  createdAt     DateTime @default(now())
+
+  publication ResultPublication @relation(fields: [publicationId], references: [id])
+
+  @@index([cadetId])
+}
+
+model ResultWithholdingReason {
+  id       String   @id @default(uuid())
+  runId    String
+  cadetId  String
+  reason   String
+  setById  String?
+  setAt    DateTime @default(now())
+  releasedAt DateTime?
+
+  run ResultCompilationRun @relation(fields: [runId], references: [id])
+}
+
+model ResultCorrectionRequest {
+  id        String   @id @default(uuid())
+  publicationId String
+  cadetId   String
+  reason    String
+  status    String   @default("PENDING")
+  requestedById String
+  createdAt DateTime @default(now())
+}
+
+// ───────────────────────── Moderation ─────────────────────────
+model ModerationRequest {
+  id         String           @id @default(uuid())
+  runId      String
+  status     ModerationStatus @default(REQUESTED)
+  requestedById String
+  rationale  String?
+  createdAt  DateTime         @default(now())
+
+  run ResultCompilationRun @relation(fields: [runId], references: [id])
+  decisions ModerationDecision[]
+}
+
+model ModerationDecision {
+  id        String   @id @default(uuid())
+  requestId String
+  deciderId String
+  decision  String
+  detail    Json?
+  at        DateTime @default(now())
+
+  request ModerationRequest @relation(fields: [requestId], references: [id])
+}
+
+model AdvisoryBoardRecord {
+  id        String   @id @default(uuid())
+  runId     String?
+  heldOn    DateTime?
+  minutes   String?
+  createdAt DateTime @default(now())
+}
+
+/// Placeholder: the Certificate Key mechanism is undefined. This table intentionally stores NO secret.
+model CertificateKeyVerificationRecord {
+  id        String   @id @default(uuid())
+  runId     String?
+  verifierId String
+  outcome   String
+  mechanism String   @default("UNDEFINED_PENDING_NDA")
+  at        DateTime @default(now())
+}
+
+// ───────────────────────── Reports & documents ─────────────────────────
+model ReportTemplate {
+  id     String  @id @default(uuid())
+  code   String  @unique
+  name   String
+  config Json?
+  active Boolean @default(true)
+}
+
+model ReportGenerationJob {
+  id          String   @id @default(uuid())
+  reportCode  String
+  format      String
+  params      Json?
+  state       JobState @default(QUEUED)
+  resultPath  String?
+  error       String?
+  requestedById String
+  createdAt   DateTime @default(now())
+  finishedAt  DateTime?
+}
+
+model GeneratedDocument {
+  id        String   @id @default(uuid())
+  kind      String
+  title     String
+  cadetId   String?
+  filePath  String
+  sha256    String
+  version   Int      @default(1)
+  generatedById String
+  createdAt DateTime @default(now())
+}
+
+model CadetDossier {
+  id        String   @id @default(uuid())
+  cadetId   String   @unique
+  lastBuiltAt DateTime?
+  version   Int      @default(0)
+}
+
+model Annexure {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  title     String
+  body      Json?
+  createdAt DateTime @default(now())
+}
+
+model TranscriptRecord {
+  id        String   @id @default(uuid())
+  cadetId   String
+  runId     String?
+  version   Int      @default(1)
+  issuedAt  DateTime @default(now())
+  issuedById String?
+}
+
+model MeritListRun {
+  id        String   @id @default(uuid())
+  runId     String?
+  params    Json?
+  createdAt DateTime @default(now())
+}
+
+model TorchListRun {
+  id        String   @id @default(uuid())
+  runId     String?
+  params    Json?
+  createdAt DateTime @default(now())
+}
+
+model ADBDPaperRun {
+  id        String   @id @default(uuid())
+  runId     String?
+  params    Json?
+  createdAt DateTime @default(now())
+}
