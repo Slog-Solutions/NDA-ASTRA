@@ -9,8 +9,8 @@
   },
   "scripts": {
     "db:start": "pnpm --filter @nda/api db:start",
-    "db:migrate": "pnpm --filter @nda/api exec prisma migrate deploy --schema ../../prisma/schema.prisma",
-    "db:migrate:dev": "pnpm --filter @nda/api exec prisma migrate dev --schema ../../prisma/schema.prisma",
+    "db:migrate": "pnpm --filter @nda/api db:migrate",
+    "db:migrate:dev": "pnpm --filter @nda/api db:migrate:dev",
     "db:seed": "pnpm --filter @nda/api seed",
     "db:reset-demo": "pnpm --filter @nda/api reset-demo",
     "dev:api": "pnpm --filter @nda/api dev",

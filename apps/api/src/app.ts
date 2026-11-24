@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type Router } from "express";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
@@ -7,11 +7,19 @@ import { errorHandler } from "./http.js";
 import { authRouter } from "./modules/auth.js";
 import { adminRouter } from "./modules/admin.js";
 import { cadetsRouter } from "./modules/cadets.js";
+import { cadetImportRouter, cadetMediaRouter, portalAdminRouter, portalRouter } from "./modules/cadetExtras.js";
 import { facultyRouter } from "./modules/faculty.js";
 import { examinationsRouter } from "./modules/examinations.js";
 import { marksRouter, locksRouter } from "./modules/marks.js";
 import { mastersRouter } from "./modules/masters.js";
 import { resultsRouter, policiesRouter } from "./modules/results.js";
+import { moderationRouter, resultsExtraRouter } from "./modules/moderation.js";
+import { reportsRouter } from "./modules/reports.js";
+import { documentsRouter } from "./modules/documents.js";
+import { backupsRouter, dashboardRouter, facultyLoginRouter, integrationsRouter } from "./modules/operations.js";
+
+/** Every API is served at /api/v1 (canonical) and /api (alias used by the current web client). */
+const BASES = ["/api/v1", "/api"] as const;
 
 export function createApp() {
   const app = express();
@@ -33,38 +41,33 @@ export function createApp() {
   app.use(attachAuth);
   app.use(csrfProtect);
 
-  // Health check
-  app.get("/api/health", (_req, res) => {
+  app.get(["/api/health", "/api/v1/health"], (_req, res) => {
     res.json({ ok: true, timestamp: new Date().toISOString() });
   });
 
+  const mount = (path: string, ...routers: Router[]) => {
+    for (const b of BASES) app.use(b + path, ...routers);
+  };
+
   // Auth endpoints work during a forced password change; everything after the guard does not.
-  app.use("/api/auth", authRouter);
-  app.use("/api/v1/auth", authRouter);
+  mount("/auth", authRouter);
   // SECURITY: every business route requires a session with no pending password change.
-  app.use("/api", requireAuth);
+  for (const b of BASES) app.use(b, requireAuth);
 
-  // Mount on /api
-  app.use("/api/admin", adminRouter);
-  app.use("/api/cadets", cadetsRouter);
-  app.use("/api/faculty", facultyRouter);
-  app.use("/api/examinations", examinationsRouter);
-  app.use("/api/marks", marksRouter);
-  app.use("/api/locks", locksRouter);
-  app.use("/api/masters", mastersRouter);
-  app.use("/api/results", resultsRouter);
-  app.use("/api/policies", policiesRouter);
-
-  // Also mount on /api/v1 for API versioning compatibility
-  app.use("/api/v1/admin", adminRouter);
-  app.use("/api/v1/cadets", cadetsRouter);
-  app.use("/api/v1/faculty", facultyRouter);
-  app.use("/api/v1/examinations", examinationsRouter);
-  app.use("/api/v1/marks", marksRouter);
-  app.use("/api/v1/locks", locksRouter);
-  app.use("/api/v1/masters", mastersRouter);
-  app.use("/api/v1/results", resultsRouter);
-  app.use("/api/v1/policies", policiesRouter);
+  mount("/admin", adminRouter, backupsRouter, integrationsRouter);
+  mount("/cadets", cadetImportRouter, cadetMediaRouter, portalAdminRouter, cadetsRouter);
+  mount("/faculty", facultyLoginRouter, facultyRouter);
+  mount("/examinations", examinationsRouter);
+  mount("/marks", marksRouter);
+  mount("/locks", locksRouter);
+  mount("/masters", mastersRouter);
+  mount("/results", resultsExtraRouter, resultsRouter); // extras first so /publications etc. beat /:id
+  mount("/policies", policiesRouter);
+  mount("/moderation", moderationRouter);
+  mount("/reports", reportsRouter);
+  mount("/documents", documentsRouter);
+  mount("/portal", portalRouter);
+  mount("/dashboard", dashboardRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

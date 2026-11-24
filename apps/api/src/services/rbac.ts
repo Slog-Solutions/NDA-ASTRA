@@ -23,6 +23,8 @@ export async function syncRbac() {
   }
   const defaults: Record<string, { value: unknown; description: string }> = {
     "marks.correction.requires_approval": { value: false, description: "If true, marks corrections need a second person (marks.correct_approve) before applying. Pending NDA confirmation." },
+    "backup.interval_hours": { value: 24, description: "Automatic backup interval in hours (0 disables)." },
+    "backup.retention_days": { value: 30, description: "Backups older than this are expired (newest 3 always kept)." },
     "bootstrap.completed": { value: false, description: "Set true once the first Result Admin has been provisioned; disables the bootstrap command." },
   };
   for (const [key, d] of Object.entries(defaults)) {

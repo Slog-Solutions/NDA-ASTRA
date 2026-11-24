@@ -1,0 +1,24 @@
+# API reference (v1)
+
+Base `/api/v1` (alias `/api`). JSON in/out. Errors: `{ "error": { "code", "message", "details?", "requestId" } }`.
+**Auth:** `POST /auth/login` sets an HttpOnly cookie. `GET /auth/me` returns `{ user, permissions[], mustChangePassword, csrfToken }`. Send `X-CSRF-Token: <csrfToken>` on every POST/PUT/PATCH/DELETE. While `mustChangePassword` is true every route except `/auth/*` returns `403 PASSWORD_CHANGE_REQUIRED`.
+Lists accept `page`, `pageSize` (≤200), `q`; return `{ items, page, pageSize, total, pages }`.
+Common status codes: 400 validation · 401 no session · 403 no permission / out of scope · 409 conflict · 422 business rule · 423 locked · 429 lockout/rate-limit · 501 blocked on an undecided NDA policy.
+
+| Area | Endpoints (permission) |
+|---|---|
+| Auth | `POST /auth/login` · `POST /auth/logout` · `GET /auth/me` · `POST /auth/change-password` |
+| Dashboard | `GET /dashboard/summary` (shape depends on permissions) |
+| Masters | `/masters/{academic-streams,courses,academic-years,semesters,squadrons,departments,classes,subjects,examination-types}` — `GET` list/one (`academic.read`/`subject.read`/`examination.read`), `POST`, `PATCH /:id` (`academic.manage`/`subject.manage`/`examination.manage`). No DELETE; deactivate with `active:false`. |
+| Cadets | `GET /cadets` (filters `status squadronId courseId classGroupId q`) · `GET /cadets/:id` (masked) · `POST /cadets` · `PATCH /cadets/:id` · `POST /cadets/:id/status` (`cadet.status_change`) · `POST /cadets/:id/allocate` (`class.allocate`) · `POST /cadets/:id/reveal-sensitive` (`cadet.view_sensitive`, audited) · `POST|GET /cadets/:id/photo` (raw `image/jpeg|png` ≤2 MB) · `POST /cadets/import/preview|commit` body `{csv}` (`cadet.import`) · `POST /cadets/:id/portal-account` |
+| Faculty | `GET/POST /faculty` · `GET/POST /faculty/assignments` · `POST /faculty/assignments/:id/end` · `GET /faculty/me/assignments` · `POST /faculty/:id/create-login` |
+| Examinations | `GET/POST /examinations/assessments` · `POST /examinations/assessments/:id/status` · `GET/POST /examinations/schedules` |
+| Marks | `GET /marks/assessments` (scoped) · `GET /marks/assessments/:id/roster` · `PUT /marks/assessments/:id/entries` (all-or-nothing; `expectedVersion` required for saved rows; 409 `ROW_ERRORS` with per-row `details`) · `POST …/submit` (422 `MISSING_MARKS` lists cadets) · `GET …/submissions` · `POST /marks/corrections` · `POST /marks/corrections/:id/decide` · `GET /marks/corrections` |
+| Locks | `GET/POST /locks` (scope `GLOBAL|ASSESSMENT|CLASS_SUBJECT|USER`) · `POST /locks/:id/unlock` `{reason}` |
+| Policies | `GET /policies/versions` · `POST /policies/versions` (draft, `grading.configure`) · `POST /policies/versions/:id/confirm` (never for DEMO) |
+| Results | `POST /results` `{classGroupId, semesterId, policyVersionId, idempotencyKey}` · `GET /results` · `GET /results/:id` · `POST /results/:id/advance` `{to}` · `POST /results/:id/withhold` · `POST /results/withholdings/:wid/release` · `GET /results/publications` · `GET/POST /results/corrections` · `POST /results/corrections/:cid/decide` |
+| Moderation | `GET/POST /moderation/requests` · `POST /moderation/requests/:id/decide` · `GET/POST /moderation/advisory-board` · `POST /moderation/certificate-key/verify` → **501** (mechanism undefined) |
+| Reports | `GET /reports` (catalog) · `GET /reports/:code?format=json|csv|xlsx|html|pdf|docx&runId&classGroupId&courseId&squadronId&cadetId&subjectId&assessmentId&from&to&threshold` — non-JSON needs `reports.export`; result-based reports on unpublished runs need `results.read_unpublished`. Codes: `cadet-list demographics-state demographics-school demographics-country hindi-studied relegated absentees merit failures low-cgpa withheld subject-wise squadron-wise course-wise cadet-wise end-of-term academic-history`; `best-5`, `torch-list` → 501. |
+| Documents | `GET /documents/{marks-register,grades-register,tabulation}` · `/documents/transcript/:cadetId` · `/documents/dossier/:cadetId` · `GET /documents/history`; response headers `X-Document-Version`, `X-Document-Sha256`. All carry "TEMPLATE PENDING NDA APPROVAL". |
+| Portal | `GET /portal/results` (cadet accounts only; own published results) |
+| Admin | `/admin/users` (GET, POST) · `PATCH /admin/users/:id` · `POST /admin/users/:id/status|reset-credentials` · `PUT /admin/users/:id/roles` · `GET /admin/users/:id/sessions` · `POST /admin/sessions/:id/revoke` · `GET /admin/roles` · `PUT /admin/roles/:id/permissions` · `GET /admin/audit-events` · `GET/POST/DELETE /admin/network-rules` · `GET /admin/settings` · `PUT /admin/settings/:key` · `GET /admin/system/status` · `GET/POST /admin/backups` · `POST /admin/backups/:id/verify` · `POST /admin/backups/apply-retention` · `GET /admin/integrations` · `POST /admin/integrations/:code/test|sync` · `POST /admin/integration-events/:id/retry` |

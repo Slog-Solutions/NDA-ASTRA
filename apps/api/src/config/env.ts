@@ -1,9 +1,14 @@
 import dotenv from "dotenv";
+import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
-// Repo-root .env (works from src/ under tsx and dist/ when built)
-dotenv.config({ path: path.resolve(import.meta.dirname, "../../../../.env") });
+// Find .env by walking up from this file (works from src/ under tsx and from dist/ when bundled).
+// In production the service manager normally injects the environment (systemd EnvironmentFile); no .env needed.
+for (let dir = import.meta.dirname, i = 0; i < 6; i++, dir = path.dirname(dir)) {
+  const f = path.join(dir, ".env");
+  if (fs.existsSync(f)) { dotenv.config({ path: f }); break; }
+}
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),

@@ -1,0 +1,14 @@
+/**
+ * Restore a logical backup. DESTRUCTIVE — replaces all data in the target database.
+ *   pnpm --filter @nda/api restore -- --file <path.ndabak> [--target <postgres-url>] --yes
+ * Run it on a stopped application (or against a scratch database first to rehearse).
+ */
+import { restoreLogical } from "../services/backup.js";
+import { prisma } from "../db.js";
+
+const a = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? process.argv[i + 1] : undefined; };
+const file = a("file");
+if (!file || !process.argv.includes("--yes")) { console.error("Usage: restore --file <backup.ndabak> [--target <url>] --yes   (this REPLACES all data in the target database)"); process.exit(1); }
+const r = await restoreLogical(file, a("target"));
+console.log(`Restored ${r.rows} rows across ${r.tables} tables and verified counts against the backup manifest.`);
+await prisma.$disconnect();

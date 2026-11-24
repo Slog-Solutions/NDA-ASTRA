@@ -50,6 +50,39 @@ policiesRouter.post(
   }),
 );
 
+/** Create a new DRAFT policy version from NDA-supplied values. Values are data, never code. */
+policiesRouter.post(
+  "/versions",
+  requirePermission("grading.configure"),
+  asyncHandler(async (req, res) => {
+    const b = parse(
+      z.object({
+        policyCode: z.string().trim().min(2).max(40), name: z.string().trim().min(3).max(160),
+        kind: z.enum(["GRADING", "PASS_FAIL", "ROUNDING", "CREDIT", "ELIGIBILITY", "MODERATION"]).default("GRADING"),
+        mode: z.enum(["ABSOLUTE", "RELATIVE"]).default("ABSOLUTE"),
+        roundingDecimals: z.number().int().min(0).max(4), roundingMode: z.enum(["HALF_UP", "HALF_EVEN", "DOWN", "UP"]),
+        bands: z.array(z.object({ grade: z.string().trim().min(1).max(8), minPercent: z.number().min(0).max(100), gradePoint: z.number().min(0).max(100), isPass: z.boolean() })).min(1),
+        config: z.record(z.unknown()).optional(),
+        authority: z.string().trim().min(5).max(300),
+      }),
+      req.body,
+    );
+    const grades = new Set(b.bands.map((x) => x.grade));
+    if (grades.size !== b.bands.length) throw unprocessable("Grade labels must be unique", undefined, "BANDS_INVALID");
+    if (!b.bands.some((x) => x.minPercent === 0)) throw unprocessable("A band starting at 0% is required so every percentage maps to a grade", undefined, "BANDS_INVALID");
+    const v = await prisma.$transaction(async (tx) => {
+      const pol = await tx.academicPolicy.upsert({ where: { code: b.policyCode }, update: {}, create: { code: b.policyCode, kind: b.kind, name: b.name } });
+      const last = await tx.policyVersion.findFirst({ where: { policyId: pol.id }, orderBy: { version: "desc" } });
+      const created = await tx.policyVersion.create({
+        data: { policyId: pol.id, version: (last?.version ?? 0) + 1, status: "DRAFT", mode: b.mode, roundingDecimals: b.roundingDecimals, roundingMode: b.roundingMode, config: { ...(b.config ?? {}), authority: b.authority } as never, createdById: req.auth!.userId, bands: { create: b.bands } },
+      });
+      await audit(req, { action: "policy.draft_created", entityType: "PolicyVersion", entityId: created.id, after: { code: b.policyCode, version: created.version, authority: b.authority } }, tx);
+      return created;
+    });
+    res.status(201).json(v);
+  }),
+);
+
 // ── Compilation ─────────────────────────────────────────────────────────
 function toPolicy(v: Awaited<ReturnType<typeof loadPolicyVersion>>): GradingPolicy {
   return {
@@ -127,6 +160,13 @@ resultsRouter.post(
       const sgpa = gradePointAverage(perCadet.get(cadetId)!, policy);
       return { cadetId, sgpa, incomplete: sgpa === null };
     });
+    // Cumulative (CGPA): this semester + the cadet's earlier PUBLISHED semesters. Repeat/backlog treatment is an
+    // undecided NDA policy, so every earlier published subject result counts as-is.
+    const prior = await prisma.subjectResult.findMany({ where: { cadetId: { in: cadetIds }, gradePoint: { not: null }, run: { state: "PUBLISHED", semesterId: { not: b.semesterId } } } });
+    const cumRows = cadetIds.map((cadetId) => {
+      const old: SubjectComputed[] = prior.filter((p) => p.cadetId === cadetId).map((p) => ({ subjectId: p.subjectId, credits: Number(p.credits), percent: Number(p.percent), grade: p.grade, gradePoint: Number(p.gradePoint), isPass: p.isPass, incomplete: false }));
+      return { cadetId, cgpa: gradePointAverage([...old, ...perCadet.get(cadetId)!], policy) };
+    });
     const anyIncomplete = subjectRows.some((r) => r.incomplete);
     const snapshot = {
       policy: { id: pv.id, version: pv.version, status: pv.status, bands: policy.bands, rounding: policy.rounding },
@@ -146,6 +186,7 @@ resultsRouter.post(
       });
       await tx.subjectResult.createMany({ data: subjectRows.map((r) => ({ ...r, runId: run.id })) });
       await tx.semesterResult.createMany({ data: semRows.map((r) => ({ ...r, runId: run.id })) });
+      await tx.cumulativeResult.createMany({ data: cumRows.map((r) => ({ ...r, runId: run.id })) });
       await audit(req, { action: "results.compiled", entityType: "ResultCompilationRun", entityId: run.id, after: { snapshotHash, policy: `${pv.policy.code} v${pv.version} (${pv.status})`, cadets: cadetIds.length, finalizable: run.isFinalizable } }, tx);
       return run;
     });
@@ -199,8 +240,10 @@ resultsRouter.post(
       if (to === "PUBLISHED") {
         const pub = await tx.resultPublication.create({ data: { runId: run.id, publishedById: req.auth!.userId } });
         const rows = await tx.subjectResult.findMany({ where: { runId: run.id }, include: { subject: { select: { code: true, name: true } } } });
+        // withheld cadets are never published (withholding must be released first)
+        const withheld = new Set((await tx.resultWithholdingReason.findMany({ where: { runId: run.id, releasedAt: null } })).map((w) => w.cadetId));
         const byCadet = new Map<string, unknown[]>();
-        for (const r of rows) byCadet.set(r.cadetId, [...(byCadet.get(r.cadetId) ?? []), { subject: r.subject.code, percent: r.percent === null ? null : Number(r.percent), grade: r.grade, gradePoint: r.gradePoint === null ? null : Number(r.gradePoint) }]);
+        for (const r of rows.filter((x) => !withheld.has(x.cadetId))) byCadet.set(r.cadetId, [...(byCadet.get(r.cadetId) ?? []), { subject: r.subject.code, percent: r.percent === null ? null : Number(r.percent), grade: r.grade, gradePoint: r.gradePoint === null ? null : Number(r.gradePoint) }]);
         await tx.resultPublicationVersion.createMany({ data: [...byCadet].map(([cadetId, subjects]) => ({ publicationId: pub.id, cadetId, payload: { subjects } as never })) });
       }
       await audit(req, { action: `results.${to.toLowerCase()}`, entityType: "ResultCompilationRun", entityId: run.id, before: { state: from }, after: { state: to }, reason: note }, tx);

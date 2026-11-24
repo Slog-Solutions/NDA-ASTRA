@@ -1,0 +1,23 @@
+[Unit]
+Description=NDA-ERMS API
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=nda-erms
+Group=nda-erms
+WorkingDirectory=/opt/nda-erms/apps/api
+EnvironmentFile=/etc/nda-erms/env
+ExecStart=/usr/bin/node dist/server.js
+Restart=on-failure
+RestartSec=3
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/nda-erms /var/log/nda-erms
+
+[Install]
+WantedBy=multi-user.target

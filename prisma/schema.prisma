@@ -129,6 +129,7 @@ model User {
   roleAssignments UserRoleAssignment[]
   sessions        Session[]
   faculty         Faculty?
+  cadet           Cadet?
   marksEntered    MarksEntry[]       @relation("MarksEnteredBy")
   correctionsReq  MarksCorrection[]  @relation("CorrectionRequestedBy")
   correctionsApp  MarksCorrection[]  @relation("CorrectionApprovedBy")
@@ -479,9 +480,12 @@ model Cadet {
   courseId      String?
   status        CadetStatus  @default(ACTIVE)
   isDemo        Boolean      @default(false)
+  /// optional login for the cadet result portal (role CADET)
+  userId        String?      @unique
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
+  user        User?          @relation(fields: [userId], references: [id])
   squadron    Squadron?      @relation(fields: [squadronId], references: [id])
   course      AcademyCourse? @relation(fields: [courseId], references: [id])
   personal    CadetPersonalDetail?
