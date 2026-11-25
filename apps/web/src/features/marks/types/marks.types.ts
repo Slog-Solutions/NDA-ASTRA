@@ -33,6 +33,8 @@ export type CadetMarkEntryStatus =
 
 export interface CadetMarkRow {
   cadetId: string;
+  /** server id of the saved entry (required to request a correction) */
+  entryId?: string;
   serialNo: number;
   academyNo: string;
   cadetName: string;
@@ -59,6 +61,7 @@ export interface AssessmentDetail {
   assignedInstructor: string;
   classGroup: string;
   isLocked: boolean;
+  lockReason?: string;
   canEnter: boolean;
   totalCadets: number;
   enteredCadets: number;

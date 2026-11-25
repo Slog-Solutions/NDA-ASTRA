@@ -10,8 +10,9 @@ import {
   MarksLockRecord,
   MarksAuditEvent,
 } from "../types/marks.types";
+import { errorMessage } from "../../../lib/api";
 import {
-  fetchMarksKpiStats,
+  fetchAssessmentOptions,
   fetchAssessmentRoster,
   saveDraftMarks,
   submitMarks,
@@ -22,30 +23,30 @@ import {
   createMarksLock,
   unlockMarks,
   fetchAuditHistory,
-  DEFAULT_ASSESSMENT,
+  deriveKpis,
+  type AssessmentOption,
 } from "../services/marks.service";
+
+const EMPTY_ASSESSMENT: AssessmentDetail = {
+  id: "", subjectCode: "", subjectName: "", examType: "", maxMarks: 0, entryWindow: "", currentStatus: "Draft",
+  assignedInstructor: "", classGroup: "", isLocked: false, canEnter: false, totalCadets: 0, enteredCadets: 0, absentCadets: 0, atcCadets: 0,
+};
 
 export function useMarksManagement(initialTab: MarksTabType = "entry") {
   const [activeTab, setActiveTab] = useState<MarksTabType>(initialTab);
 
-  const [stats, setStats] = useState<MarksKpiStats>({
-    pendingEntry: 128,
-    inProgress: 42,
-    submitted: 356,
-    locked: 142,
-  });
+  const [stats, setStats] = useState<MarksKpiStats>({ pendingEntry: 0, inProgress: 0, submitted: 0, locked: 0 });
 
+  // Selection filters carry no invented defaults; the server decides which assessments exist.
   const [filters, setFilters] = useState<AcademicFiltersState>({
-    academicYear: "2025 – 2026",
-    stream: "B.Sc. (Computer Science)",
-    course: "Course 154",
-    semester: "II",
-    examination: "Semester Exam",
-    assessment: "Theory",
-    subject: "CSE201 – Data Structures",
+    academicYear: "", stream: "", course: "", semester: "", examination: "", assessment: "", subject: "",
   });
 
-  const [assessment, setAssessment] = useState<AssessmentDetail>(DEFAULT_ASSESSMENT);
+  const [assessmentOptions, setAssessmentOptions] = useState<AssessmentOption[]>([]);
+  const [assessment, setAssessment] = useState<AssessmentDetail>(EMPTY_ASSESSMENT);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<string>("");
   const [cadetRows, setCadetRows] = useState<CadetMarkRow[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -70,202 +71,157 @@ export function useMarksManagement(initialTab: MarksTabType = "entry") {
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const showToast = (msg: string) => {
+  const [toastKind, setToastKind] = useState<"success" | "error">("success");
+  const showToast = (msg: string, kind: "success" | "error" = "success") => {
+    setToastKind(kind);
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    setTimeout(() => setToastMessage(null), kind === "error" ? 7000 : 3500);
   };
 
   const loadData = useCallback(async () => {
+    setIsLoading(true);
     try {
-      const [statsData, rosterData, statusData, correctionsData, locksData, auditData] =
-        await Promise.all([
-          fetchMarksKpiStats(),
-          fetchAssessmentRoster(assessment.id),
-          fetchMarksStatusOverview(),
-          fetchMarksCorrections(),
-          fetchMarksLocks(),
-          fetchAuditHistory(),
-        ]);
-
-      setStats(statsData);
-      setAssessment(rosterData.assessment);
-      setCadetRows(rosterData.rows);
+      const options = await fetchAssessmentOptions();
+      setAssessmentOptions(options);
+      const [statusData, correctionsData, locksData] = await Promise.all([
+        fetchMarksStatusOverview(options),
+        fetchMarksCorrections().catch(() => [] as MarksCorrectionItem[]), // role may lack the permission: empty, never fake
+        fetchMarksLocks().catch(() => [] as MarksLockRecord[]),
+      ]);
       setStatusItems(statusData);
+      setStats(deriveKpis(statusData));
       setCorrections(correctionsData);
       setLocks(locksData);
-      setAuditEvents(auditData);
+      const id = selectedAssessmentId || options[0]?.id || "";
+      if (id !== selectedAssessmentId) setSelectedAssessmentId(id);
+      if (id) {
+        const [roster, audit] = await Promise.all([fetchAssessmentRoster(id), fetchAuditHistory(id).catch(() => [] as MarksAuditEvent[])]);
+        setAssessment(roster.assessment);
+        setCadetRows(roster.rows);
+        setAuditEvents(audit);
+      } else {
+        setAssessment(EMPTY_ASSESSMENT);
+        setCadetRows([]);
+        setAuditEvents([]);
+      }
+      setLoadError(null);
     } catch (err) {
-      console.error("Error loading marks management data:", err);
+      setLoadError(errorMessage(err, "Could not load marks data"));
+    } finally {
+      setIsLoading(false);
     }
-  }, [assessment.id]);
+  }, [selectedAssessmentId]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
+
+  const selectAssessment = (id: string) => {
+    if (hasUnsavedChanges && !window.confirm("You have unsaved marks. Switch assessment and discard them?")) return;
+    setHasUnsavedChanges(false);
+    setSelectedAssessmentId(id);
+  };
 
   const handleFilterChange = (key: keyof AcademicFiltersState, value: string) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
   };
 
-  // Inline Marks Editing with validation
+  // Inline marks editing with validation
   const handleUpdateMark = (cadetId: string, rawVal: string) => {
     setHasUnsavedChanges(true);
     setCadetRows((prev) =>
       prev.map((row) => {
         if (row.cadetId !== cadetId) return row;
-
         const trimmed = rawVal.trim().toUpperCase();
-        if (trimmed === "AB" || trimmed === "ABSENT") {
-          return {
-            ...row,
-            marks: null,
-            displayMarks: "AB",
-            isAbsent: true,
-            isAtc: false,
-            status: "Absent",
-            hasError: false,
-            errorMessage: undefined,
-          };
-        }
-
-        if (trimmed === "ATC") {
-          return {
-            ...row,
-            marks: null,
-            displayMarks: "ATC",
-            isAbsent: false,
-            isAtc: true,
-            status: "ATC",
-            hasError: false,
-            errorMessage: undefined,
-          };
-        }
-
-        if (trimmed === "") {
-          return {
-            ...row,
-            marks: null,
-            displayMarks: "",
-            isAbsent: false,
-            isAtc: false,
-            status: "Not Entered",
-            hasError: false,
-            errorMessage: undefined,
-          };
-        }
-
+        if (trimmed === "AB" || trimmed === "ABSENT") return { ...row, marks: null, displayMarks: "AB", isAbsent: true, isAtc: false, status: "Absent", hasError: false, errorMessage: undefined };
+        if (trimmed === "ATC") return { ...row, marks: null, displayMarks: "ATC", isAbsent: false, isAtc: true, status: "ATC", hasError: false, errorMessage: undefined };
+        if (trimmed === "") return { ...row, marks: null, displayMarks: "", isAbsent: false, isAtc: false, status: "Not Entered", hasError: false, errorMessage: undefined };
         const numVal = Number(trimmed);
-        if (isNaN(numVal)) {
-          return {
-            ...row,
-            displayMarks: rawVal,
-            hasError: true,
-            errorMessage: "Enter numeric marks or AB/ATC",
-          };
-        }
-
-        if (numVal < 0 || numVal > assessment.maxMarks) {
-          return {
-            ...row,
-            marks: numVal,
-            displayMarks: rawVal,
-            hasError: true,
-            errorMessage: `Marks must be between 0 and ${assessment.maxMarks}`,
-          };
-        }
-
-        return {
-          ...row,
-          marks: numVal,
-          displayMarks: String(numVal),
-          isAbsent: false,
-          isAtc: false,
-          status: "Entered",
-          hasError: false,
-          errorMessage: undefined,
-        };
-      })
+        if (isNaN(numVal)) return { ...row, displayMarks: rawVal, hasError: true, errorMessage: "Enter numeric marks or AB/ATC" };
+        if (numVal < 0 || numVal > assessment.maxMarks) return { ...row, marks: numVal, displayMarks: rawVal, hasError: true, errorMessage: `Marks must be between 0 and ${assessment.maxMarks}` };
+        return { ...row, marks: numVal, displayMarks: String(numVal), isAbsent: false, isAtc: false, status: "Entered", hasError: false, errorMessage: undefined };
+      }),
     );
   };
 
-  const handleSaveDraft = async () => {
+  /** Applies server-issued versions to the grid after a verified save. */
+  const applySaved = (saved: { cadetId: string; id: string; version: number }[]) => {
+    const by = new Map(saved.map((x) => [x.cadetId, x]));
+    setCadetRows((prev) => prev.map((r) => (by.has(r.cadetId) ? { ...r, entryId: by.get(r.cadetId)!.id, version: by.get(r.cadetId)!.version } : r)));
+  };
+
+  const markRowErrors = (err: unknown) => {
+    const d = (err as { details?: unknown })?.details;
+    if (!Array.isArray(d)) return;
+    const bad = new Map<string, string>();
+    for (const x of d) if (x && typeof x === "object" && "cadetId" in x) bad.set((x as { cadetId: string }).cadetId, (x as { message?: string }).message ?? "Rejected by the server");
+    if (bad.size === 0) return;
+    setCadetRows((prev) => prev.map((r) => (bad.has(r.cadetId) ? { ...r, hasError: true, errorMessage: bad.get(r.cadetId) } : r)));
+  };
+
+  const handleSaveDraft = async (): Promise<boolean> => {
+    if (!assessment.id) return false;
     setIsSaving(true);
     try {
-      await saveDraftMarks(assessment.id, cadetRows);
+      const r = await saveDraftMarks(assessment.id, cadetRows);
+      applySaved(r.saved);
       setHasUnsavedChanges(false);
-      showToast("Draft marks saved successfully.");
-    } catch {
-      showToast("Draft saved in local operational session.");
+      showToast(r.savedCount === 0 ? "Nothing to save." : `Saved ${r.savedCount} entries.`);
+      return true;
+    } catch (err) {
+      markRowErrors(err);
+      showToast(`Not saved: ${errorMessage(err)}`, "error"); // unsaved edits stay on screen
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleConfirmSubmit = async (note?: string) => {
+    if (!assessment.id) return;
     setIsSubmitting(true);
     try {
+      if (hasUnsavedChanges && !(await handleSaveDraft())) return; // never submit what the server has not stored
       await submitMarks(assessment.id, note);
-      setCadetRows((prev) =>
-        prev.map((r) => (r.status === "Entered" ? { ...r, status: "Submitted" } : r))
-      );
-      setAssessment((prev) => ({ ...prev, currentStatus: "Submitted" }));
-      setStats((prev) => ({
-        ...prev,
-        inProgress: Math.max(0, prev.inProgress - 1),
-        submitted: prev.submitted + 1,
-      }));
-      setHasUnsavedChanges(false);
       setIsSubmitModalOpen(false);
-      showToast("Marks successfully submitted for moderation review.");
-    } catch {
-      showToast("Submission recorded in local workspace.");
+      showToast("Marks submitted.");
+      await loadData(); // displayed state comes from the server, not local guesses
+    } catch (err) {
+      showToast(`Not submitted: ${errorMessage(err)}`, "error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleCreateLock = async (data: {
-    scope: "GLOBAL" | "ASSESSMENT" | "CLASS_SUBJECT" | "USER";
-    reason: string;
-  }) => {
+  const handleCreateLock = async (data: { scope: "GLOBAL" | "ASSESSMENT" | "CLASS_SUBJECT" | "USER"; reason: string }) => {
     try {
-      await createMarksLock({
-        ...data,
-        assessmentId: assessment.id,
-      });
-      setAssessment((prev) => ({ ...prev, isLocked: true, currentStatus: "Locked" }));
-      setStats((prev) => ({ ...prev, locked: prev.locked + 1 }));
-      showToast("Marks locked successfully. Further edits are disabled.");
+      await createMarksLock({ ...data, ...(data.scope === "ASSESSMENT" ? { assessmentId: assessment.id } : {}) });
+      showToast("Lock created.");
       setIsLockModalOpen(false);
-      loadData();
-    } catch {
-      showToast("Lock applied locally.");
+      await loadData();
+    } catch (err) {
+      showToast(`Lock not created: ${errorMessage(err)}`, "error");
     }
   };
 
   const handleUnlock = async (lockId: string, reason: string) => {
     try {
       await unlockMarks(lockId, reason);
-      showToast("Marks lock released by authorized officer.");
-      loadData();
-    } catch {
       showToast("Lock released.");
+      await loadData();
+    } catch (err) {
+      showToast(`Not unlocked: ${errorMessage(err)}`, "error");
     }
   };
 
-  const handleRequestCorrection = async (data: {
-    marksEntryId: string;
-    newMarks: number | null;
-    newAbsent: boolean;
-    reason: string;
-  }) => {
+  const handleRequestCorrection = async (data: { marksEntryId: string; newMarks: number | null; newAbsent: boolean; reason: string }) => {
     try {
       await requestMarksCorrection(data);
-      showToast("Marks amendment logged and submitted for HoF/Result Admin approval.");
+      showToast("Correction request recorded.");
       setIsCorrectionModalOpen(false);
-      loadData();
-    } catch {
-      showToast("Correction request logged.");
+      await loadData();
+    } catch (err) {
+      showToast(`Request failed: ${errorMessage(err)}`, "error");
     }
   };
 
@@ -287,12 +243,12 @@ export function useMarksManagement(initialTab: MarksTabType = "entry") {
   }, [filteredRows, currentPage, pageSize]);
 
   // Summary counts
-  const totalCadets = 142; // standard cohort total matching reference
-  const enteredCount = cadetRows.filter((r) => r.status === "Entered" || r.status === "Submitted").length;
+  const totalCadets = cadetRows.length;
+  const enteredCount = cadetRows.filter((r) => r.status === "Entered" || r.status === "Submitted" || r.status === "Locked").length;
   const absentCount = cadetRows.filter((r) => r.isAbsent).length;
   const atcCount = cadetRows.filter((r) => r.isAtc).length;
   const completedCount = enteredCount + absentCount + atcCount;
-  const progressPercent = totalCadets > 0 ? 100 : 0; // reference shows 142/142 (100%)
+  const progressPercent = totalCadets > 0 ? Math.round((completedCount / totalCadets) * 100) : 0;
 
   return {
     activeTab,
@@ -340,7 +296,13 @@ export function useMarksManagement(initialTab: MarksTabType = "entry") {
     selectedCorrectionCadet,
     setSelectedCorrectionCadet,
     toastMessage,
+    toastKind,
     showToast,
+    assessmentOptions,
+    selectedAssessmentId,
+    selectAssessment,
+    isLoading,
+    loadError,
     refresh: loadData,
   };
 }
