@@ -45,19 +45,8 @@ export async function searchGlobal(
   );
 }
 
-export async function fetchAcademicYears(): Promise<
-  { id: string; label: string; isCurrent: boolean }[]
-> {
-  try {
-    const res = await apiRequest<{
-      items: { id: string; label: string; isCurrent: boolean }[];
-    }>("/api/v1/masters/academic-years");
-    return res.items || [];
-  } catch {
-    return [
-      { id: "ay-2024-25", label: "2024–25", isCurrent: false },
-      { id: "ay-2025-26", label: "2025–26", isCurrent: false },
-      { id: "ay-2026-27", label: "2026–27", isCurrent: true },
-    ];
-  }
+/** Real academic years from the master. A failure throws; no placeholder years are invented. */
+export async function fetchAcademicYears(): Promise<{ id: string; label: string; isCurrent: boolean }[]> {
+  const res = await apiRequest<{ items: { id: string; label: string; isCurrent: boolean }[] }>("/api/v1/masters/academic-years?pageSize=100");
+  return res.items;
 }
