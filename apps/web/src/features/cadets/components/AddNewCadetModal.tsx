@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { X, Check, ChevronRight, ChevronLeft, UserPlus, Sparkles } from "lucide-react";
 import { createCadet } from "../services/cadet.service";
 
@@ -14,10 +14,12 @@ interface AddNewCadetModalProps {
   };
 }
 
-// Simple English -> Devanagari transliteration mapping table
-const simpleDevanagariMap: Record<string, string> = {
+// Common irregular Indian name overrides + full offline phonetic Devanagari transliterator
+const COMMON_NAME_OVERRIDES: Record<string, string> = {
   arjun: "अर्जुन",
   singh: "सिंह",
+  vansh: "वंश",
+  gupta: "गुप्ता",
   rohan: "रोहन",
   mehta: "मेहता",
   aditya: "आदित्य",
@@ -36,14 +38,87 @@ const simpleDevanagariMap: Record<string, string> = {
   patel: "पटेल",
   rajesh: "राजेश",
   kumar: "कुमार",
+  verma: "वर्मा",
+  ishaan: "ईशान",
+  siddharth: "सिद्धार्थ",
+  kulkarni: "कुलकर्णी",
   cdt: "कैडेट",
 };
 
+const CONSONANTS: [string, string][] = [
+  ["ksh", "क्ष"], ["gya", "ज्ञ"], ["shr", "श्र"], ["chh", "छ"],
+  ["kh", "ख"], ["gh", "घ"], ["ch", "च"], ["jh", "झ"],
+  ["th", "थ"], ["dh", "ध"], ["ph", "फ"], ["bh", "भ"],
+  ["sh", "श"], ["ng", "ङ"], ["ny", "ञ"],
+  ["k", "क"], ["g", "ग"], ["c", "च"], ["j", "ज"],
+  ["t", "त"], ["d", "द"], ["n", "न"], ["p", "प"],
+  ["f", "फ"], ["b", "ब"], ["m", "म"], ["y", "य"],
+  ["r", "र"], ["l", "ल"], ["v", "व"], ["w", "व"],
+  ["s", "स"], ["h", "ह"], ["q", "क"], ["z", "ज़"], ["x", "क्स"],
+];
+
+const VOWELS: [string, string, string][] = [
+  // [roman, independent, matra]
+  ["aa", "आ", "ा"], ["ai", "ऐ", "ै"], ["au", "औ", "ौ"],
+  ["ee", "ई", "ी"], ["oo", "ऊ", "ू"], ["ri", "ऋ", "ृ"],
+  ["a", "अ", ""], ["i", "इ", "ि"], ["u", "उ", "ु"],
+  ["e", "ए", "े"], ["o", "ओ", "ो"],
+];
+
+function phoneticWordToDevanagari(word: string): string {
+  const w = word.toLowerCase().replace(/[^a-z]/g, "");
+  if (!w) return word;
+  if (COMMON_NAME_OVERRIDES[w]) return COMMON_NAME_OVERRIDES[w];
+
+  let out = "";
+  let i = 0;
+  let prevWasConsonant = false;
+
+  while (i < w.length) {
+    // Check vowel
+    const vMatch = VOWELS.find(([rom]) => w.startsWith(rom, i));
+    if (vMatch) {
+      const [rom, indep, matra] = vMatch;
+      if (prevWasConsonant) {
+        out += matra;
+      } else {
+        out += indep;
+      }
+      prevWasConsonant = false;
+      i += rom.length;
+      continue;
+    }
+
+    // Check consonant
+    const cMatch = CONSONANTS.find(([rom]) => w.startsWith(rom, i));
+    if (cMatch) {
+      const [rom, dev] = cMatch;
+      if (prevWasConsonant) {
+        // Use anusvara for 'n'/'m' before another consonant when appropriate, else halant
+        if (out.endsWith("न") || out.endsWith("म")) {
+          out = out.slice(0, -1) + "ं";
+        } else {
+          out += "्";
+        }
+      }
+      out += dev;
+      prevWasConsonant = true;
+      i += rom.length;
+      continue;
+    }
+
+    i += 1;
+  }
+
+  return out || word;
+}
+
 function transliterateToDevanagari(text: string): string {
   if (!text) return "";
-  const words = text.toLowerCase().split(/\s+/);
-  return words
-    .map((w) => simpleDevanagariMap[w] || w)
+  return text
+    .trim()
+    .split(/\s+/)
+    .map(phoneticWordToDevanagari)
     .join(" ");
 }
 
@@ -56,6 +131,7 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
   const [step, setStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [hindiManuallyEdited, setHindiManuallyEdited] = useState(false);
 
   const [formData, setFormData] = useState({
     academyNumber: "NDA/14578",
@@ -75,6 +151,17 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
     percentage12th: "91.8",
   });
 
+  useEffect(() => {
+    if (isOpen) {
+      setFormData((prev) => ({
+        ...prev,
+        courseId: prev.courseId || masterData.courses[0]?.id || "",
+        squadronId: prev.squadronId || masterData.squadrons[0]?.id || "",
+        classGroupId: prev.classGroupId || masterData.classes[0]?.id || "",
+      }));
+    }
+  }, [isOpen, masterData.courses, masterData.squadrons, masterData.classes]);
+
   if (!isOpen) return null;
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -82,11 +169,12 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
     setFormData((prev) => ({
       ...prev,
       fullName: val,
-      fullNameHindi: prev.fullNameHindi || transliterateToDevanagari(val),
+      fullNameHindi: hindiManuallyEdited ? prev.fullNameHindi : transliterateToDevanagari(val),
     }));
   };
 
   const handleSuggestHindi = () => {
+    setHindiManuallyEdited(false);
     if (formData.fullName) {
       setFormData((prev) => ({
         ...prev,
@@ -108,13 +196,13 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
       await createCadet({
         academyNumber: formData.academyNumber,
         fullName: formData.fullName,
-        fullNameHindi: formData.fullNameHindi,
-        courseId: formData.courseId || masterData.courses[0]?.id || "c-bsc",
-        squadronId: formData.squadronId || masterData.squadrons[0]?.id || "sq-alpha",
-        dateOfBirth: formData.dateOfBirth,
-        fatherName: formData.fatherName,
+        fullNameHindi: formData.fullNameHindi || undefined,
+        courseId: (formData.courseId || masterData.courses[0]?.id) || undefined,
+        squadronId: (formData.squadronId || masterData.squadrons[0]?.id) || undefined,
+        dateOfBirth: formData.dateOfBirth || undefined,
+        fatherName: formData.fatherName || undefined,
         personal: {
-          state: formData.state,
+          state: formData.state || undefined,
         },
       });
       onSuccess();
@@ -284,9 +372,10 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
                 <input
                   type="text"
                   value={formData.fullNameHindi}
-                  onChange={(e) =>
-                    setFormData({ ...formData, fullNameHindi: e.target.value })
-                  }
+                  onChange={(e) => {
+                    setHindiManuallyEdited(e.target.value.trim().length > 0);
+                    setFormData({ ...formData, fullNameHindi: e.target.value });
+                  }}
                   placeholder="उदा. अर्जुन सिंह"
                   className="w-full px-3 py-2 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-[#231A17] dark:text-[#F8F2E8]"
                 />
