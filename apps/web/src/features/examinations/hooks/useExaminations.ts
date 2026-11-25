@@ -20,33 +20,23 @@ import {
   updateExamSchedule,
   deleteExamSchedule,
   updateExamStatus,
+  type CreateScheduleInput,
 } from "../services/examination.service";
+import { errorMessage } from "../../../lib/api";
 
 export function useExaminations(initialTab: ExamTabType = "schedule") {
   const [activeTab, setActiveTab] = useState<ExamTabType>(initialTab);
 
-  const [stats, setStats] = useState<ExamKpiStats>({
-    examTypes: 4,
-    scheduledExams: 18,
-    ongoingExams: 2,
-    completedExams: 12,
-  });
+  const [stats, setStats] = useState<ExamKpiStats>({ examTypes: 0, scheduledExams: 0, ongoingExams: 0, completedExams: 0 });
 
-  const [filters, setFilters] = useState<ExamFiltersState>({
-    academicYear: "2025 – 2026",
-    examType: "Semester Exam",
-    stream: "B.Sc. (Computer Science)",
-    course: "Course 154",
-    semester: "II",
-    status: "ALL",
-    q: "",
-    page: 1,
-    pageSize: 10,
-  });
+  const EMPTY_FILTERS: ExamFiltersState = { academicYear: "", examType: "", stream: "", course: "", semester: "", status: "ALL", q: "", page: 1, pageSize: 10 };
+  const [filters, setFilters] = useState<ExamFiltersState>(EMPTY_FILTERS);
 
   const [schedules, setSchedules] = useState<ExamScheduleItem[]>([]);
-  const [totalSchedules, setTotalSchedules] = useState(18);
-  const [totalPages, setTotalPages] = useState(2);
+  const [totalSchedules, setTotalSchedules] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [toastKind, setToastKind] = useState<"success" | "error">("success");
   const [isLoading, setIsLoading] = useState(false);
 
   // Sub-modules state
@@ -65,9 +55,10 @@ export function useExaminations(initialTab: ExamTabType = "schedule") {
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, kind: "success" | "error" = "success") => {
+    setToastKind(kind);
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    setTimeout(() => setToastMessage(null), kind === "error" ? 7000 : 3500);
   };
 
   const loadData = useCallback(async () => {
@@ -91,8 +82,9 @@ export function useExaminations(initialTab: ExamTabType = "schedule") {
       setWeightages(weightData);
       setMaxMarksList(marksData);
       setStatusControls(statusData);
+      setLoadError(null);
     } catch (err) {
-      console.error("Error loading examination data:", err);
+      setLoadError(errorMessage(err, "Could not load examination data"));
     } finally {
       setIsLoading(false);
     }
@@ -110,73 +102,64 @@ export function useExaminations(initialTab: ExamTabType = "schedule") {
     }));
   };
 
-  const handleResetFilters = () => {
-    setFilters({
-      academicYear: "2025 – 2026",
-      examType: "Semester Exam",
-      stream: "B.Sc. (Computer Science)",
-      course: "Course 154",
-      semester: "II",
-      status: "ALL",
-      q: "",
-      page: 1,
-      pageSize: 10,
-    });
+  const handleResetFilters = () => setFilters(EMPTY_FILTERS);
+
+  /** Resolves the real examination-type id from the master list; never guesses. */
+  const resolveExamTypeId = (data: Partial<ExamScheduleItem> & Partial<CreateScheduleInput>): string | undefined => {
+    if (data.examTypeId) return data.examTypeId;
+    const wanted = (data.examType ?? "").toLowerCase();
+    const hits = examTypes.filter((t) => t.status === "ACTIVE" && wanted && t.name.toLowerCase().includes(wanted.split(" ")[0]!));
+    return hits.length === 1 ? hits[0]!.id : undefined;
   };
 
-  const handleSaveSchedule = async (data: Partial<ExamScheduleItem>) => {
+  const handleSaveSchedule = async (data: Partial<ExamScheduleItem> & Partial<CreateScheduleInput>): Promise<boolean> => {
     try {
+      const m = /(\d{2}:\d{2})\s*[–-]\s*(\d{2}:\d{2})/.exec(data.time ?? "");
+      const startTime = data.startTime ?? m?.[1] ?? "";
+      const endTime = data.endTime ?? m?.[2] ?? "";
       if (selectedSchedule && isEditModalOpen) {
-        const updated = await updateExamSchedule(selectedSchedule.id, data);
-        setSchedules((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item))
-        );
-        showToast(`Examination schedule ${updated.examCode} updated successfully.`);
+        const reason = window.prompt("Reason for changing this schedule (required if it is already published):") ?? undefined;
+        await updateExamSchedule(selectedSchedule.id, { ...data, startTime, endTime, ...(reason ? { reason } : {}) });
+        showToast("Examination schedule updated.");
       } else {
-        const created = await createExamSchedule(data);
-        setSchedules((prev) => [created, ...prev]);
-        setTotalSchedules((prev) => prev + 1);
-        setStats((prev) => ({
-          ...prev,
-          scheduledExams: prev.scheduledExams + 1,
-        }));
-        showToast(`New examination ${created.examCode} scheduled successfully.`);
+        const examTypeId = resolveExamTypeId(data);
+        if (!examTypeId) throw new Error("Select an examination type from the list.");
+        await createExamSchedule({ ...data, examTypeId, startTime, endTime });
+        showToast("Examination schedule created.");
       }
       setIsScheduleModalOpen(false);
       setIsEditModalOpen(false);
       setSelectedSchedule(null);
-    } catch {
-      showToast("Operation completed in offline local state.");
+      await loadData(); // show what the server actually stored
+      return true;
+    } catch (err) {
+      showToast(`Not saved: ${errorMessage(err)}`, "error");
+      return false;
     }
   };
 
   const handleDeleteSchedule = async (id: string) => {
+    const reason = window.prompt("Reason for removing this schedule (recorded in the audit log):");
+    if (!reason || reason.trim().length < 5) {
+      if (reason !== null) showToast("A reason of at least 5 characters is required.", "error");
+      return;
+    }
     try {
-      await deleteExamSchedule(id);
-      setSchedules((prev) => prev.filter((item) => item.id !== id));
-      setTotalSchedules((prev) => Math.max(0, prev - 1));
-      showToast("Examination schedule removed successfully.");
-    } catch {
-      showToast("Removed from local session.");
+      await deleteExamSchedule(id, reason.trim());
+      showToast("Examination schedule removed.");
+      await loadData();
+    } catch (err) {
+      showToast(`Not removed: ${errorMessage(err)}`, "error");
     }
   };
 
-  const handleUpdateStatus = async (
-    id: string,
-    status: ExamScheduleItem["status"],
-    notes?: string
-  ) => {
+  const handleUpdateStatus = async (id: string, status: ExamScheduleItem["status"], notes?: string) => {
     try {
-      const res = await updateExamStatus(id, status, notes);
-      setSchedules((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, status: res.status } : item))
-      );
-      setStatusControls((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, status: res.status } : item))
-      );
-      showToast(`Exam status successfully changed to ${status}.`);
-    } catch {
-      showToast(`Status updated to ${status}.`);
+      await updateExamStatus(id, status, notes);
+      showToast(`Status changed to ${status}.`);
+      await loadData();
+    } catch (err) {
+      showToast(`Status not changed: ${errorMessage(err)}`, "error");
     }
   };
 
@@ -204,6 +187,8 @@ export function useExaminations(initialTab: ExamTabType = "schedule") {
     isImportModalOpen,
     setIsImportModalOpen,
     toastMessage,
+    toastKind,
+    loadError,
     showToast,
     handleFilterChange,
     handleResetFilters,

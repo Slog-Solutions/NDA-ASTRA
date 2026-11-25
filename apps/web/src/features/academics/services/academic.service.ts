@@ -13,522 +13,222 @@ import type {
 } from "../types/academic.types";
 
 // Standard NDA Initial Catalog Data
+
+/**
+ * Academic master service — real API only. Failures throw, empty results stay empty.
+ * Subject master data, curriculum credits and assessment maximum marks are SEPARATE records:
+ *  - a subject is a master row (code, name, department);
+ *  - credits live on a curriculum mapping (stream + semester + subject);
+ *  - maximum marks live on assessments (Examinations module).
+ * A subject with no curriculum mapping is returned with credits 0 and empty stream/semester — never a guess.
+ */
+const BASE = "/api/v1";
+
+const EMPTY_REF = { id: "", code: "", name: "" };
+
+/** Retained for components that import it; always empty (counts come from the server). */
 export const DEFAULT_ACADEMIC_STATS: AcademicStats = {
-  academicStreams: { value: 4, label: "Academic Streams" },
-  academyCourses: { value: 6, label: "Academy Courses / Batches" },
-  subjects: { value: 128, label: "Subjects" },
-  activeClasses: { value: 36, label: "Active Classes" },
+  academicStreams: { value: 0, label: "Academic Streams" },
+  academyCourses: { value: 0, label: "Academy Courses / Batches" },
+  subjects: { value: 0, label: "Subjects" },
+  activeClasses: { value: 0, label: "Active Classes" },
 };
 
-export const DEFAULT_STREAMS: StreamItem[] = [
-  {
-    id: "st-1",
-    code: "BSC",
-    name: "Bachelor of Science",
-    degreeType: "Undergraduate (JNU Affiliated)",
-    durationYears: 3,
-    courseCount: 6,
-    subjectCount: 38,
-    active: true,
-  },
-  {
-    id: "st-2",
-    code: "BTECH",
-    name: "Bachelor of Technology",
-    degreeType: "Undergraduate (JNU Affiliated)",
-    durationYears: 4,
-    courseCount: 6,
-    subjectCount: 46,
-    active: true,
-  },
-  {
-    id: "st-3",
-    code: "BSCCS",
-    name: "Bachelor of Science (Computer Science)",
-    degreeType: "Undergraduate (JNU Affiliated)",
-    durationYears: 3,
-    courseCount: 6,
-    subjectCount: 32,
-    active: true,
-  },
-  {
-    id: "st-4",
-    code: "BA",
-    name: "Bachelor of Arts",
-    degreeType: "Undergraduate (JNU Affiliated)",
-    durationYears: 3,
-    courseCount: 6,
-    subjectCount: 28,
-    active: true,
-  },
-];
+/** Filled in place by fetchCurriculum() so the existing CurriculumView shows real curricula. Starts empty. */
+export const DEFAULT_CURRICULUM: CurriculumMappingItem[] = [];
 
-export const DEFAULT_COURSES: CourseItem[] = [
-  { id: "c-145", code: "145", name: "145th Course", stream: { id: "st-1", code: "BSC", name: "B.Sc." }, startYear: 2023, cadetCount: 420, active: true },
-  { id: "c-146", code: "146", name: "146th Course", stream: { id: "st-2", code: "BTECH", name: "B.Tech." }, startYear: 2023, cadetCount: 415, active: true },
-  { id: "c-147", code: "147", name: "147th Course", stream: { id: "st-3", code: "BSCCS", name: "B.Sc. (CS)" }, startYear: 2024, cadetCount: 430, active: true },
-  { id: "c-148", code: "148", name: "148th Course", stream: { id: "st-4", code: "BA", name: "B.A." }, startYear: 2024, cadetCount: 395, active: true },
-  { id: "c-149", code: "149", name: "149th Course", stream: { id: "st-1", code: "BSC", name: "B.Sc." }, startYear: 2025, cadetCount: 410, active: true },
-  { id: "c-150", code: "150", name: "150th Course", stream: { id: "st-2", code: "BTECH", name: "B.Tech." }, startYear: 2025, cadetCount: 406, active: true },
-];
-
-export const DEFAULT_SEMESTERS: SemesterItem[] = [
-  { id: "sem-1", academicYear: { id: "ay-1", label: "2024–25" }, number: 1, label: "Semester I", startDate: "2024-07-01", endDate: "2024-11-30", subjectCount: 22, active: true },
-  { id: "sem-2", academicYear: { id: "ay-1", label: "2024–25" }, number: 2, label: "Semester II", startDate: "2024-12-01", endDate: "2025-04-30", subjectCount: 22, active: true },
-  { id: "sem-3", academicYear: { id: "ay-1", label: "2024–25" }, number: 3, label: "Semester III", startDate: "2024-07-01", endDate: "2024-11-30", subjectCount: 21, active: true },
-  { id: "sem-4", academicYear: { id: "ay-1", label: "2024–25" }, number: 4, label: "Semester IV", startDate: "2024-12-01", endDate: "2025-04-30", subjectCount: 21, active: true },
-  { id: "sem-5", academicYear: { id: "ay-1", label: "2024–25" }, number: 5, label: "Semester V", startDate: "2024-07-01", endDate: "2024-11-30", subjectCount: 21, active: true },
-  { id: "sem-6", academicYear: { id: "ay-1", label: "2024–25" }, number: 6, label: "Semester VI", startDate: "2024-12-01", endDate: "2025-04-30", subjectCount: 21, active: true },
-];
-
-export const DEFAULT_SUBJECTS: SubjectItem[] = [
-  {
-    id: "sub-1",
-    code: "MAS101",
-    name: "Mathematics – I (Calculus & Linear Algebra)",
-    stream: { id: "st-1", code: "BSC", name: "B.Sc." },
-    course: { id: "c-145", code: "145", name: "145th Course" },
-    semester: { id: "sem-1", number: 1, label: "Semester I" },
-    department: { id: "dep-1", code: "MATH", name: "Department of Mathematics" },
-    credits: 4,
-    theoryMax: 70,
-    practicalMax: 30,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Foundational calculus, vector spaces, and differential equations for military analysis.",
-  },
-  {
-    id: "sub-2",
-    code: "PHY102",
-    name: "Physics – I (Mechanics & Waves)",
-    stream: { id: "st-1", code: "BSC", name: "B.Sc." },
-    course: { id: "c-145", code: "145", name: "145th Course" },
-    semester: { id: "sem-1", number: 1, label: "Semester I" },
-    department: { id: "dep-2", code: "PHYS", name: "Department of Physics" },
-    credits: 4,
-    theoryMax: 60,
-    practicalMax: 40,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Classical mechanics, fluid dynamics, and wave optics with military lab applications.",
-  },
-  {
-    id: "sub-3",
-    code: "CSE103",
-    name: "Data Structures & Algorithmic Problem Solving",
-    stream: { id: "st-3", code: "BSCCS", name: "B.Sc. (CS)" },
-    course: { id: "c-147", code: "147", name: "147th Course" },
-    semester: { id: "sem-1", number: 1, label: "Semester I" },
-    department: { id: "dep-3", code: "COMP", name: "Department of Computer Science" },
-    credits: 4,
-    theoryMax: 60,
-    practicalMax: 40,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Core algorithms, data abstractions, sorting, searching, and complexity analysis.",
-  },
-  {
-    id: "sub-4",
-    code: "ENG104",
-    name: "English & Strategic Military Communication",
-    stream: { id: "st-4", code: "BA", name: "B.A." },
-    course: { id: "c-148", code: "148", name: "148th Course" },
-    semester: { id: "sem-1", number: 1, label: "Semester I" },
-    department: { id: "dep-4", code: "LANG", name: "Department of Languages" },
-    credits: 3,
-    theoryMax: 70,
-    practicalMax: 30,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Oral briefing, military correspondence, précis writing, and strategic communication.",
-  },
-  {
-    id: "sub-5",
-    code: "ECO105",
-    name: "Defence Economics & Strategic Planning",
-    stream: { id: "st-4", code: "BA", name: "B.A." },
-    course: { id: "c-148", code: "148", name: "148th Course" },
-    semester: { id: "sem-1", number: 1, label: "Semester I" },
-    department: { id: "dep-5", code: "SOC", name: "Department of Social Sciences" },
-    credits: 3,
-    theoryMax: 80,
-    practicalMax: 20,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Macroeconomic principles, defence budgetary allocation, and logistics geopolitics.",
-  },
-  {
-    id: "sub-6",
-    code: "MIL106",
-    name: "Military Studies & History of Warfare",
-    stream: { id: "st-1", code: "BSC", name: "B.Sc." },
-    course: { id: "c-145", code: "145", name: "145th Course" },
-    semester: { id: "sem-2", number: 2, label: "Semester II" },
-    department: { id: "dep-6", code: "MIL", name: "Department of Military Studies" },
-    credits: 3,
-    theoryMax: 100,
-    practicalMax: null,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Comprehensive survey of Indian military campaigns, world wars, and tactical doctrine.",
-  },
-  {
-    id: "sub-7",
-    code: "CHEM107",
-    name: "Chemistry – I (Inorganic & Physical)",
-    stream: { id: "st-1", code: "BSC", name: "B.Sc." },
-    course: { id: "c-145", code: "145", name: "145th Course" },
-    semester: { id: "sem-1", number: 1, label: "Semester I" },
-    department: { id: "dep-7", code: "CHEM", name: "Department of Chemistry" },
-    credits: 4,
-    theoryMax: 70,
-    practicalMax: 30,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Propellants, explosive materials chemistry, metallurgy, and physical principles.",
-  },
-  {
-    id: "sub-8",
-    code: "BTE201",
-    name: "Engineering Mechanics & Dynamics",
-    stream: { id: "st-2", code: "BTECH", name: "B.Tech." },
-    course: { id: "c-146", code: "146", name: "146th Course" },
-    semester: { id: "sem-2", number: 2, label: "Semester II" },
-    department: { id: "dep-8", code: "ENGG", name: "Department of Engineering" },
-    credits: 4,
-    theoryMax: 60,
-    practicalMax: 40,
-    totalMarks: 100,
-    status: "ACTIVE",
-    description: "Kinematics, rigid body dynamics, statics, and structural mechanics.",
-  },
-];
-
-export const DEFAULT_SQUADRONS: SquadronItem[] = [
-  { id: "sq-1", code: "ALPHA", name: "Alpha", cadetCount: 138, active: true },
-  { id: "sq-2", code: "BRAVO", name: "Bravo", cadetCount: 137, active: true },
-  { id: "sq-3", code: "CHARLIE", name: "Charlie", cadetCount: 136, active: true },
-  { id: "sq-4", code: "DELTA", name: "Delta", cadetCount: 139, active: true },
-  { id: "sq-5", code: "ECHO", name: "Echo", cadetCount: 138, active: true },
-  { id: "sq-6", code: "FOXTROT", name: "Foxtrot", cadetCount: 137, active: true },
-  { id: "sq-7", code: "GOLF", name: "Golf", cadetCount: 138, active: true },
-  { id: "sq-8", code: "HUNTER", name: "Hunter", cadetCount: 137, active: true },
-  { id: "sq-9", code: "INDIA", name: "India", cadetCount: 136, active: true },
-  { id: "sq-10", code: "JULIET", name: "Juliet", cadetCount: 138, active: true },
-  { id: "sq-11", code: "KILO", name: "Kilo", cadetCount: 137, active: true },
-  { id: "sq-12", code: "LIMA", name: "Lima", cadetCount: 138, active: true },
-  { id: "sq-13", code: "MIKE", name: "Mike", cadetCount: 136, active: true },
-  { id: "sq-14", code: "NOVEMBER", name: "November", cadetCount: 138, active: true },
-  { id: "sq-15", code: "OSCAR", name: "Oscar", cadetCount: 137, active: true },
-  { id: "sq-16", code: "PANTHER", name: "Panther", cadetCount: 138, active: true },
-  { id: "sq-17", code: "QUEBEC", name: "Quebec", cadetCount: 136, active: true },
-  { id: "sq-18", code: "ROMEO", name: "Romeo", cadetCount: 138, active: true },
-];
-
-export const DEFAULT_CLASSES: ClassGroupItem[] = [
-  { id: "cls-1", code: "A-1", name: "Class A-1", course: { id: "c-145", code: "145" }, semester: { id: "sem-1", label: "Semester I" }, cadetCount: 35, active: true },
-  { id: "cls-2", code: "A-2", name: "Class A-2", course: { id: "c-145", code: "145" }, semester: { id: "sem-1", label: "Semester I" }, cadetCount: 34, active: true },
-  { id: "cls-3", code: "B-1", name: "Class B-1", course: { id: "c-146", code: "146" }, semester: { id: "sem-1", label: "Semester I" }, cadetCount: 36, active: true },
-  { id: "cls-4", code: "B-2", name: "Class B-2", course: { id: "c-146", code: "146" }, semester: { id: "sem-1", label: "Semester I" }, cadetCount: 35, active: true },
-  { id: "cls-5", code: "C-1", name: "Class C-1", course: { id: "c-147", code: "147" }, semester: { id: "sem-1", label: "Semester I" }, cadetCount: 33, active: true },
-  { id: "cls-6", code: "D-1", name: "Class D-1", course: { id: "c-148", code: "148" }, semester: { id: "sem-1", label: "Semester I" }, cadetCount: 34, active: true },
-];
-
-export const DEFAULT_CURRICULUM: CurriculumMappingItem[] = [
-  {
-    id: "curr-1",
-    streamId: "st-1",
-    version: 1,
-    label: "B.Sc. Standard Curriculum (v1.0)",
-    status: "CONFIRMED",
-    subjects: [
-      { id: "cs-1", semesterId: "sem-1", semesterLabel: "Semester I", subjectId: "sub-1", code: "MAS101", name: "Mathematics – I", credits: 4, isElective: false },
-      { id: "cs-2", semesterId: "sem-1", semesterLabel: "Semester I", subjectId: "sub-2", code: "PHY102", name: "Physics – I", credits: 4, isElective: false },
-      { id: "cs-3", semesterId: "sem-1", semesterLabel: "Semester I", subjectId: "sub-7", code: "CHEM107", name: "Chemistry – I", credits: 4, isElective: false },
-      { id: "cs-4", semesterId: "sem-2", semesterLabel: "Semester II", subjectId: "sub-6", code: "MIL106", name: "Military Studies", credits: 3, isElective: false },
-    ],
-  },
-  {
-    id: "curr-2",
-    streamId: "st-3",
-    version: 1,
-    label: "B.Sc. (Computer Science) Curriculum (v1.0)",
-    status: "CONFIRMED",
-    subjects: [
-      { id: "cs-5", semesterId: "sem-1", semesterLabel: "Semester I", subjectId: "sub-3", code: "CSE103", name: "Data Structures", credits: 4, isElective: false },
-      { id: "cs-6", semesterId: "sem-1", semesterLabel: "Semester I", subjectId: "sub-1", code: "MAS101", name: "Mathematics – I", credits: 4, isElective: false },
-    ],
-  },
-];
-
-// Service Methods with Live API Integration and Safe Fallbacks
 export async function fetchAcademicStats(): Promise<AcademicStats> {
-  try {
-    const [streams, courses, subjects, classes] = await Promise.all([
-      apiRequest<{ total: number }>("/api/v1/masters/academic-streams").catch(() => null),
-      apiRequest<{ total: number }>("/api/v1/masters/courses").catch(() => null),
-      apiRequest<{ total: number }>("/api/v1/masters/subjects").catch(() => null),
-      apiRequest<{ total: number }>("/api/v1/masters/classes").catch(() => null),
-    ]);
-
-    return {
-      academicStreams: { value: streams?.total ?? 4, label: "Academic Streams" },
-      academyCourses: { value: courses?.total ?? 6, label: "Academy Courses / Batches" },
-      subjects: { value: subjects?.total ?? 128, label: "Subjects" },
-      activeClasses: { value: classes?.total ?? 36, label: "Active Classes" },
-    };
-  } catch {
-    return DEFAULT_ACADEMIC_STATS;
-  }
-}
-
-export async function fetchSubjects(params: SubjectFilterParams = {}): Promise<{
-  items: SubjectItem[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
-}> {
-  try {
-    const query = new URLSearchParams();
-    if (params.q) query.set("q", params.q);
-    if (params.page) query.set("page", String(params.page));
-    if (params.pageSize) query.set("pageSize", String(params.pageSize));
-
-    const res = await apiRequest<{
-      items: any[];
-      total: number;
-      page: number;
-      pageSize: number;
-      totalPages: number;
-    }>(`/api/v1/masters/subjects?${query.toString()}`);
-
-    if (res && Array.isArray(res.items) && res.items.length > 0) {
-      // Map API items to SubjectItem interface
-      const mapped = res.items.map((it, idx) => {
-        const fallback = DEFAULT_SUBJECTS[idx % DEFAULT_SUBJECTS.length] ?? DEFAULT_SUBJECTS[0]!;
-        return {
-          id: it.id,
-          code: it.code,
-          name: it.name,
-          stream: fallback.stream,
-          course: fallback.course,
-          semester: fallback.semester,
-          department: it.department || fallback.department,
-          credits: fallback.credits,
-          theoryMax: fallback.theoryMax,
-          practicalMax: fallback.practicalMax,
-          totalMarks: fallback.totalMarks,
-          status: it.active === false ? "INACTIVE" : "ACTIVE",
-          description: fallback.description,
-        } as SubjectItem;
-      });
-      return {
-        items: mapped,
-        total: res.total,
-        page: res.page,
-        pageSize: res.pageSize,
-        totalPages: res.totalPages,
-      };
-    }
-  } catch {
-    // fallback to default subjects
-  }
-
-  // Filter local subjects
-  let filtered = [...DEFAULT_SUBJECTS];
-  if (params.q) {
-    const qLower = params.q.toLowerCase();
-    filtered = filtered.filter(
-      (s) =>
-        s.code.toLowerCase().includes(qLower) ||
-        s.name.toLowerCase().includes(qLower) ||
-        s.stream.name.toLowerCase().includes(qLower)
-    );
-  }
-  if (params.streamId && params.streamId !== "ALL") {
-    filtered = filtered.filter((s) => s.stream.id === params.streamId);
-  }
-  if (params.courseId && params.courseId !== "ALL") {
-    filtered = filtered.filter((s) => s.course.id === params.courseId);
-  }
-  if (params.semesterId && params.semesterId !== "ALL") {
-    filtered = filtered.filter((s) => s.semester.id === params.semesterId);
-  }
-  if (params.status && params.status !== "ALL") {
-    filtered = filtered.filter((s) => s.status === params.status);
-  }
-
-  const page = params.page || 1;
-  const pageSize = params.pageSize || 10;
-  const start = (page - 1) * pageSize;
-  const items = filtered.slice(start, start + pageSize);
-
+  const get = (path: string) => apiRequest<{ total: number }>(`${BASE}/masters/${path}?pageSize=1`);
+  const [streams, courses, subjects, classes] = await Promise.all([get("academic-streams"), get("courses"), get("subjects"), get("classes")]);
   return {
-    items,
-    total: 128,
-    page,
-    pageSize,
-    totalPages: Math.ceil(128 / pageSize),
+    academicStreams: { value: streams.total, label: "Academic Streams" },
+    academyCourses: { value: courses.total, label: "Academy Courses / Batches" },
+    subjects: { value: subjects.total, label: "Subjects" },
+    activeClasses: { value: classes.total, label: "Active Classes" },
   };
 }
 
-export async function createSubject(data: {
+interface MappingRow { subjectId: string; credits: number; stream: { id: string; code: string; name: string }; semester: { id: string; number: number; label: string }; status: string }
+
+/** Every curriculum mapping, keyed by subject. Retired curricula are ignored; CONFIRMED wins over DRAFT. */
+async function curriculumIndex(): Promise<Map<string, MappingRow>> {
+  const list = await apiRequest<{ items: any[] }>(`${BASE}/masters/curricula`);
+  const usable = list.items.filter((c) => c.status !== "RETIRED").slice(0, 40);
+  const details = await Promise.all(usable.map((c) => apiRequest<any>(`${BASE}/masters/curricula/${encodeURIComponent(c.id)}`)));
+  const idx = new Map<string, MappingRow>();
+  for (const d of details) {
+    for (const r of d.subjects as any[]) {
+      const prev = idx.get(r.subjectId);
+      if (prev && prev.status === "CONFIRMED" && d.status !== "CONFIRMED") continue;
+      idx.set(r.subjectId, {
+        subjectId: r.subjectId, credits: Number(r.credits),
+        stream: { id: d.streamId, code: d.stream?.code ?? "", name: d.stream?.name ?? "" },
+        semester: { id: r.semesterId, number: r.semester?.number ?? 0, label: r.semester?.label ?? "" },
+        status: d.status,
+      });
+    }
+  }
+  return idx;
+}
+
+function mapSubject(it: any, idx: Map<string, MappingRow>): SubjectItem {
+  const m = idx.get(it.id);
+  return {
+    id: it.id,
+    code: it.code,
+    name: it.name,
+    stream: m?.stream ?? EMPTY_REF,
+    course: EMPTY_REF, // curricula are per stream; a subject is not tied to one course
+    semester: m?.semester ?? { id: "", number: 0, label: "" },
+    department: it.department ? { id: it.departmentId ?? "", code: it.department.code, name: it.department.name } : null,
+    credits: m?.credits ?? 0,
+    theoryMax: null, // maximum marks belong to assessments, not to the subject
+    practicalMax: null,
+    totalMarks: 0,
+    status: it.active === false ? "INACTIVE" : "ACTIVE",
+  };
+}
+
+export async function fetchSubjects(params: SubjectFilterParams = {}): Promise<{ items: SubjectItem[]; total: number; page: number; pageSize: number; totalPages: number }> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  query.set("page", String(params.page || 1));
+  query.set("pageSize", String(params.pageSize || 10));
+  const [res, idx] = await Promise.all([
+    apiRequest<{ items: any[]; total: number; page: number; pageSize: number; pages: number }>(`${BASE}/masters/subjects?${query.toString()}`),
+    curriculumIndex(),
+  ]);
+  let items = res.items.map((it) => mapSubject(it, idx));
+  // stream/semester filters are curriculum-based and applied to the returned page
+  if (params.streamId && params.streamId !== "ALL") items = items.filter((s) => s.stream.id === params.streamId);
+  if (params.semesterId && params.semesterId !== "ALL") items = items.filter((s) => s.semester.id === params.semesterId);
+  if (params.status && params.status !== "ALL") items = items.filter((s) => s.status === params.status);
+  return { items, total: res.total, page: res.page, pageSize: res.pageSize, totalPages: res.pages };
+}
+
+export interface CreateSubjectInput {
   code: string;
   name: string;
   departmentId?: string;
-  streamId?: string;
-  courseId?: string;
+  /** To record credits the subject must be mapped into a DRAFT curriculum for a semester. */
+  curriculumId?: string;
   semesterId?: string;
   credits?: number;
-  theoryMax?: number;
-  practicalMax?: number;
-  description?: string;
-}): Promise<SubjectItem> {
-  const payload = {
-    code: data.code,
-    name: data.name,
-    departmentId: data.departmentId || null,
-  };
-
-  try {
-    const created = await apiRequest<any>("/api/v1/masters/subjects", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    return {
-      id: created.id,
-      code: created.code,
-      name: created.name,
-      stream: DEFAULT_STREAMS[0]!,
-      course: DEFAULT_COURSES[0]!,
-      semester: DEFAULT_SEMESTERS[0]!,
-      credits: data.credits || 4,
-      theoryMax: data.theoryMax || 70,
-      practicalMax: data.practicalMax || 30,
-      totalMarks: (data.theoryMax || 70) + (data.practicalMax || 30),
-      status: "ACTIVE",
-    };
-  } catch (err: any) {
-    throw new Error(err.message || "Failed to create subject record.");
-  }
+  isElective?: boolean;
 }
 
-export async function updateSubject(
-  id: string,
-  data: Partial<SubjectItem>
-): Promise<SubjectItem> {
-  try {
-    const updated = await apiRequest<any>(`/api/v1/masters/subjects/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        code: data.code,
-        name: data.name,
-        active: data.status === "ACTIVE",
-      }),
-    });
-    return {
-      ...DEFAULT_SUBJECTS[0]!,
-      id: updated.id,
-      code: updated.code,
-      name: updated.name,
-      status: updated.active ? "ACTIVE" : "INACTIVE",
-    };
-  } catch (err: any) {
-    throw new Error(err.message || "Failed to update subject record.");
+/**
+ * Creates the subject master row. Credits are persisted ONLY when curriculumId + semesterId + credits are all given
+ * (a separate curriculum-mapping call); `curriculumMapped` on the result says whether that happened.
+ * If the mapping call fails after the subject was created, the error says exactly that.
+ */
+export async function createSubject(data: CreateSubjectInput & Record<string, unknown>): Promise<SubjectItem & { curriculumMapped: boolean }> {
+  const created = await apiRequest<any>(`${BASE}/masters/subjects`, {
+    method: "POST",
+    body: JSON.stringify({ code: data.code, name: data.name, departmentId: data.departmentId || null }),
+  });
+  let mapped = false;
+  if (data.curriculumId && data.semesterId && data.credits) {
+    try {
+      await apiRequest(`${BASE}/masters/curricula/${encodeURIComponent(data.curriculumId)}/subjects`, {
+        method: "POST",
+        body: JSON.stringify({ semesterId: data.semesterId, subjectId: created.id, credits: data.credits, isElective: Boolean(data.isElective) }),
+      });
+      mapped = true;
+    } catch (e) {
+      throw new Error(`Subject ${created.code} was created, but its curriculum mapping was NOT saved: ${(e as Error).message}`);
+    }
   }
+  return { ...mapSubject(created, new Map()), credits: mapped ? Number(data.credits) : 0, curriculumMapped: mapped };
+}
+
+export async function updateSubject(id: string, data: Partial<SubjectItem>): Promise<SubjectItem> {
+  const body: Record<string, unknown> = {};
+  if (data.code !== undefined) body.code = data.code;
+  if (data.name !== undefined) body.name = data.name;
+  if (data.status !== undefined) body.active = data.status === "ACTIVE";
+  const updated = await apiRequest<any>(`${BASE}/masters/subjects/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
+  return mapSubject(updated, await curriculumIndex());
 }
 
 export async function fetchStreams(): Promise<StreamItem[]> {
-  try {
-    const res = await apiRequest<{ items: any[] }>("/api/v1/masters/academic-streams");
-    if (res?.items?.length) {
-      return res.items.map((it, idx) => ({
-        id: it.id,
-        code: it.code,
-        name: it.name,
-        degreeType: DEFAULT_STREAMS[idx % DEFAULT_STREAMS.length]?.degreeType || "Undergraduate",
-        durationYears: DEFAULT_STREAMS[idx % DEFAULT_STREAMS.length]?.durationYears || 3,
-        courseCount: 6,
-        subjectCount: 30 + idx * 5,
-        active: it.active !== false,
-      }));
-    }
-  } catch {}
-  return DEFAULT_STREAMS;
+  const [res, courses, idx] = await Promise.all([
+    apiRequest<{ items: any[] }>(`${BASE}/masters/academic-streams?pageSize=200`),
+    apiRequest<{ items: any[] }>(`${BASE}/masters/courses?pageSize=200`),
+    curriculumIndex(),
+  ]);
+  return res.items.map((it) => ({
+    id: it.id,
+    code: it.code,
+    name: it.name,
+    active: it.active !== false,
+    degreeType: "", // not recorded in the master
+    durationYears: 0,
+    courseCount: courses.items.filter((c) => c.streamId === it.id).length,
+    subjectCount: [...idx.values()].filter((m) => m.stream.id === it.id).length,
+  }));
 }
 
 export async function fetchCourses(): Promise<CourseItem[]> {
-  try {
-    const res = await apiRequest<{ items: any[] }>("/api/v1/masters/courses");
-    if (res?.items?.length) {
-      return res.items.map((it, idx) => ({
-        id: it.id,
-        code: it.code,
-        name: it.name,
-        stream: it.stream || DEFAULT_COURSES[idx % DEFAULT_COURSES.length]?.stream,
-        startYear: it.startYear || 2024,
-        cadetCount: 400 + idx * 10,
-        active: it.active !== false,
-      }));
-    }
-  } catch {}
-  return DEFAULT_COURSES;
+  const res = await apiRequest<{ items: any[] }>(`${BASE}/masters/courses?pageSize=200`);
+  return res.items.map((it) => ({
+    id: it.id,
+    code: it.code,
+    name: it.name,
+    stream: it.stream ? { id: it.streamId ?? "", code: it.stream.code, name: it.stream.name } : null,
+    startYear: it.startYear ?? null,
+    cadetCount: it._count?.cadets ?? 0,
+    active: it.active !== false,
+  }));
 }
 
 export async function fetchSemesters(): Promise<SemesterItem[]> {
-  try {
-    const res = await apiRequest<{ items: any[] }>("/api/v1/masters/semesters");
-    if (res?.items?.length) {
-      return res.items.map((it) => ({
-        id: it.id,
-        academicYear: it.academicYear,
-        number: it.number,
-        label: it.label,
-        startDate: it.startDate,
-        endDate: it.endDate,
-        subjectCount: 21,
-        active: true,
-      }));
-    }
-  } catch {}
-  return DEFAULT_SEMESTERS;
+  const [res, idx] = await Promise.all([apiRequest<{ items: any[] }>(`${BASE}/masters/semesters?pageSize=200`), curriculumIndex()]);
+  return res.items.map((it) => ({
+    id: it.id,
+    academicYear: it.academicYear ? { id: it.academicYearId ?? "", label: it.academicYear.label } : null,
+    number: it.number,
+    label: it.label,
+    startDate: it.startDate ?? null,
+    endDate: it.endDate ?? null,
+    subjectCount: [...idx.values()].filter((m) => m.semester.id === it.id).length,
+    active: it.active !== false,
+  }));
 }
 
 export async function fetchSquadrons(): Promise<SquadronItem[]> {
-  try {
-    const res = await apiRequest<{ items: any[] }>("/api/v1/masters/squadrons");
-    if (res?.items?.length) {
-      return res.items.map((it) => ({
-        id: it.id,
-        code: it.code,
-        name: it.name,
-        cadetCount: 138,
-        active: it.active !== false,
-      }));
-    }
-  } catch {}
-  return DEFAULT_SQUADRONS;
+  const res = await apiRequest<{ items: any[] }>(`${BASE}/masters/squadrons?pageSize=200`);
+  return res.items.map((it) => ({ id: it.id, code: it.code, name: it.name, cadetCount: it._count?.cadets ?? 0, active: it.active !== false }));
 }
 
 export async function fetchClasses(): Promise<ClassGroupItem[]> {
-  try {
-    const res = await apiRequest<{ items: any[] }>("/api/v1/masters/classes");
-    if (res?.items?.length) {
-      return res.items.map((it) => ({
-        id: it.id,
-        code: it.code,
-        name: it.name,
-        course: it.course,
-        semester: it.semester,
-        cadetCount: it._count?.allocations || 35,
-        active: it.active !== false,
-      }));
-    }
-  } catch {}
-  return DEFAULT_CLASSES;
+  const res = await apiRequest<{ items: any[] }>(`${BASE}/masters/classes?pageSize=200`);
+  return res.items.map((it) => ({
+    id: it.id,
+    code: it.code,
+    name: it.name,
+    course: it.course ? { id: it.courseId ?? "", code: it.course.code } : null,
+    semester: it.semester ? { id: it.semesterId ?? "", label: it.semester.label } : null,
+    cadetCount: it._count?.allocations ?? 0,
+    active: it.active !== false,
+  }));
 }
 
+/** Real curriculum versions with their subject/credit rows. Also refreshes DEFAULT_CURRICULUM in place. */
 export async function fetchCurriculum(): Promise<CurriculumMappingItem[]> {
-  return DEFAULT_CURRICULUM;
+  const list = await apiRequest<{ items: any[] }>(`${BASE}/masters/curricula`);
+  const details = await Promise.all(list.items.slice(0, 40).map((c) => apiRequest<any>(`${BASE}/masters/curricula/${encodeURIComponent(c.id)}`)));
+  const out: CurriculumMappingItem[] = details.map((d) => ({
+    id: d.id,
+    streamId: d.streamId,
+    version: d.version,
+    label: d.label,
+    status: d.status,
+    subjects: d.subjects.map((s: any) => ({
+      id: s.id, semesterId: s.semesterId, semesterLabel: s.semester?.label ?? "", subjectId: s.subjectId,
+      code: s.subject?.code ?? "", name: s.subject?.name ?? "", credits: Number(s.credits), isElective: Boolean(s.isElective),
+    })),
+  }));
+  DEFAULT_CURRICULUM.splice(0, DEFAULT_CURRICULUM.length, ...out);
+  return out;
 }

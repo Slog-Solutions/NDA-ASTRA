@@ -19,8 +19,10 @@ import {
   fetchSemesters,
   fetchSquadrons,
   fetchClasses,
+  fetchCurriculum,
   DEFAULT_ACADEMIC_STATS,
 } from "../services/academic.service";
+import { errorMessage } from "../../../lib/api";
 
 export function useAcademicSetup(initialTab: AcademicTabKey = "subjects") {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -31,10 +33,10 @@ export function useAcademicSetup(initialTab: AcademicTabKey = "subjects") {
 
   // Subject Table State
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
-  const [totalSubjects, setTotalSubjects] = useState(128);
+  const [totalSubjects, setTotalSubjects] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [totalPages, setTotalPages] = useState(13);
+  const [totalPages, setTotalPages] = useState(1);
 
   // Filter State
   const [filters, setFilters] = useState<SubjectFilterParams>({
@@ -54,6 +56,7 @@ export function useAcademicSetup(initialTab: AcademicTabKey = "subjects") {
   const [classes, setClasses] = useState<ClassGroupItem[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Keep URL search param in sync with active tab
   const handleSelectTab = (tab: AcademicTabKey) => {
@@ -77,6 +80,7 @@ export function useAcademicSetup(initialTab: AcademicTabKey = "subjects") {
           fetchSemesters(),
           fetchSquadrons(),
           fetchClasses(),
+          fetchCurriculum().catch(() => []), // refreshes the curriculum list the Curriculum view reads
         ]);
 
       setStats(statsRes);
@@ -88,6 +92,9 @@ export function useAcademicSetup(initialTab: AcademicTabKey = "subjects") {
       setSemesters(semRes);
       setSquadrons(sqnRes);
       setClasses(clsRes);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(errorMessage(err, "Could not load academic setup"));
     } finally {
       setIsLoading(false);
     }
@@ -116,6 +123,7 @@ export function useAcademicSetup(initialTab: AcademicTabKey = "subjects") {
 
   return {
     activeTab,
+    loadError,
     setActiveTab: handleSelectTab,
     stats,
     subjects,

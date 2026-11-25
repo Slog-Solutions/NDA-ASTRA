@@ -5,19 +5,13 @@ import {
   FacultyFiltersState,
   FacultyTabType,
 } from "../types/faculty.types";
-import {
-  fetchFacultyStats,
-  fetchFacultyList,
-} from "../services/faculty.service";
+import { fetchFacultyStats, fetchFacultyList, loadDepartmentOptions } from "../services/faculty.service";
+import { errorMessage } from "../../../lib/api";
 
 export function useFacultyManagement(initialTab: FacultyTabType = "directory") {
   const [activeTab, setActiveTab] = useState<FacultyTabType>(initialTab);
-  const [stats, setStats] = useState<FacultyStats>({
-    totalFaculty: 162,
-    activeInstructors: 134,
-    subjectAssignments: 286,
-    classAssignments: 56,
-  });
+  const [stats, setStats] = useState<FacultyStats>({ totalFaculty: 0, activeInstructors: 0, subjectAssignments: 0, classAssignments: 0 });
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<FacultyFiltersState>({
     department: "ALL",
@@ -31,8 +25,8 @@ export function useFacultyManagement(initialTab: FacultyTabType = "directory") {
   });
 
   const [facultyList, setFacultyList] = useState<FacultyMember[]>([]);
-  const [totalFaculty, setTotalFaculty] = useState(162);
-  const [totalPages, setTotalPages] = useState(17);
+  const [totalFaculty, setTotalFaculty] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedFaculty, setSelectedFaculty] = useState<FacultyMember | null>(null);
 
@@ -48,13 +42,15 @@ export function useFacultyManagement(initialTab: FacultyTabType = "directory") {
       const [statsData, listData] = await Promise.all([
         fetchFacultyStats(),
         fetchFacultyList(filters),
-      ]);
+        loadDepartmentOptions(), // fills the department options the drawers read
+      ]).then(([a, b]) => [a, b] as const);
       setStats(statsData);
       setFacultyList(listData.items);
       setTotalFaculty(listData.total);
       setTotalPages(listData.totalPages);
-    } catch {
-      // handled in service
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(errorMessage(err, "Could not load faculty"));
     } finally {
       setIsLoading(false);
     }
@@ -96,6 +92,7 @@ export function useFacultyManagement(initialTab: FacultyTabType = "directory") {
     totalFaculty,
     totalPages,
     isLoading,
+    loadError,
     selectedFaculty,
     setSelectedFaculty,
     handleSelectFaculty,

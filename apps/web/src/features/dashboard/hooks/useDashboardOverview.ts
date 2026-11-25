@@ -4,6 +4,7 @@ import {
   fetchAcademicYears,
   type DashboardFilterParams,
 } from "../services/dashboard.service";
+import { errorMessage } from "../../../lib/api";
 import type { DashboardOverviewResponse } from "../types/dashboard.types";
 
 export function useDashboardOverview() {
@@ -11,7 +12,7 @@ export function useDashboardOverview() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [academicYears, setAcademicYears] = useState<{ id: string; label: string; isCurrent: boolean }[]>([]);
-  const [selectedYear, setSelectedYear] = useState<string>("2024-25");
+  const [selectedYear, setSelectedYear] = useState<string>("");
 
   const loadAcademicYears = useCallback(async () => {
     try {
@@ -19,13 +20,9 @@ export function useDashboardOverview() {
       setAcademicYears(years);
       const cur = years.find((y) => y.isCurrent) || years[0];
       if (cur) setSelectedYear(cur.id);
-    } catch {
-      // Fallback years
-      setAcademicYears([
-        { id: "2024-25", label: "2024–25", isCurrent: false },
-        { id: "2025-26", label: "2025–26", isCurrent: false },
-        { id: "2026-27", label: "2026–27", isCurrent: true },
-      ]);
+    } catch (err) {
+      setAcademicYears([]); // no placeholder years: an unreachable master means an empty selector
+      setError(errorMessage(err, "Could not load academic years"));
     }
   }, []);
 
@@ -36,8 +33,8 @@ export function useDashboardOverview() {
       const res = await fetchDashboardOverview(params);
       setData(res);
     } catch (err: unknown) {
-      console.warn("Using offline fallback dashboard data", err);
-      // Fallback authentic data is supported in components directly
+      setData(null);
+      setError(errorMessage(err, "Could not load the dashboard"));
     } finally {
       setIsLoading(false);
     }
@@ -48,7 +45,7 @@ export function useDashboardOverview() {
   }, [loadAcademicYears]);
 
   useEffect(() => {
-    loadData({ academicYearId: selectedYear });
+    loadData(selectedYear ? { academicYearId: selectedYear } : undefined);
   }, [loadData, selectedYear]);
 
   return {

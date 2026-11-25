@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { apiRequest, setCsrfToken } from "../lib/api";
+import { apiRequest, setCsrfToken, setUnauthorizedHandler } from "../lib/api";
 import { resolveLandingRoute } from "../lib/rbac";
 import type { AuthenticatedUser, MeResponse, LoginResponse } from "../features/auth/types";
 
@@ -42,6 +42,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     void refreshMe();
   }, [refreshMe]);
+
+  // an expired or revoked session on ANY request signs the user out of the UI
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setPermissions([]);
+      setMustChangePassword(false);
+      setCsrfToken(null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   const login = async (username: string, password: string) => {
     // 1. Post credentials
