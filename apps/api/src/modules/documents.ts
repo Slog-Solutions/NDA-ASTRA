@@ -7,6 +7,7 @@ import { prisma } from "../db.js";
 import { asyncHandler, badRequest, forbidden, HttpError, notFound, parse } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
+import { assertCadetInScope, assertRunInScope } from "../policies/cadetScope.js";
 import { sha256 } from "../security/crypto.js";
 import { MIME, render, type Column, type Format, type TableDoc } from "../documents/render.js";
 
@@ -17,10 +18,11 @@ const NOTICE = "TEMPLATE PENDING NDA APPROVAL — NOT AN OFFICIAL DOCUMENT";
 const q = z.object({ format: z.enum(["pdf", "html", "xlsx", "docx", "csv"]).default("pdf"), runId: z.string().optional(), assessmentId: z.string().optional() });
 const n = (d: unknown) => (d === null || d === undefined ? null : Number(d));
 
-async function publishedRun(runId: string | undefined, allowUnpublished: boolean) {
+async function publishedRun(runId: string | undefined, allowUnpublished: boolean, auth: import("../types.js").AuthContext) {
   if (!runId) throw badRequest("runId is required");
   const run = await prisma.resultCompilationRun.findUnique({ where: { id: runId }, });
   if (!run) throw notFound("Result run not found");
+  await assertRunInScope(auth, run);
   if (run.state !== "PUBLISHED" && !allowUnpublished) throw forbidden("Official documents can only be generated from PUBLISHED results");
   return run;
 }
@@ -76,7 +78,7 @@ documentsRouter.get(
   requirePermission("documents.generate"),
   asyncHandler(async (req, res) => {
     const f = parse(q, req.query);
-    const run = await publishedRun(f.runId, req.auth!.permissions.has("results.read_unpublished"));
+    const run = await publishedRun(f.runId, req.auth!.permissions.has("results.read_unpublished"), req.auth!);
     const rows = await prisma.subjectResult.findMany({ where: { runId: run.id }, include: { cadet: { select: { academyNumber: true, fullName: true } }, subject: { select: { code: true } } }, orderBy: [{ cadet: { academyNumber: "asc" } }, { subject: { code: "asc" } }] });
     await emit(req, res, "grades-register", run.id, {
       title: "Grades Register", subtitle: run.scopeLabel, notice: run.allPoliciesConfirmed ? NOTICE : `${NOTICE} · NON-CONFIRMED GRADING POLICY`,
@@ -91,7 +93,7 @@ documentsRouter.get(
   requirePermission("documents.generate"),
   asyncHandler(async (req, res) => {
     const f = parse(q, req.query);
-    const run = await publishedRun(f.runId, req.auth!.permissions.has("results.read_unpublished"));
+    const run = await publishedRun(f.runId, req.auth!.permissions.has("results.read_unpublished"), req.auth!);
     const [rows, sem] = await Promise.all([
       prisma.subjectResult.findMany({ where: { runId: run.id }, include: { cadet: { select: { academyNumber: true, fullName: true } }, subject: { select: { code: true } } } }),
       prisma.semesterResult.findMany({ where: { runId: run.id } }),
@@ -117,6 +119,7 @@ documentsRouter.get(
   requirePermission("documents.generate"),
   asyncHandler(async (req, res) => {
     const f = parse(q, req.query);
+    await assertCadetInScope(req.auth!, req.params.cadetId!);
     const cadet = await prisma.cadet.findUnique({ where: { id: req.params.cadetId! } });
     if (!cadet) throw notFound("Cadet not found");
     const v = await prisma.resultPublicationVersion.findMany({ where: { cadetId: cadet.id }, include: { publication: { include: { run: { select: { scopeLabel: true } } } } }, orderBy: { createdAt: "asc" } });

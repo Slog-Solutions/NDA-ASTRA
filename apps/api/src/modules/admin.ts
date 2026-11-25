@@ -155,6 +155,33 @@ adminRouter.put(
   }),
 );
 
+/**
+ * Every currently valid session (for the Security & Sessions screen). Never exposes the cookie token, its hash or the
+ * CSRF token. `current` marks the caller's own session so the UI can warn before it is revoked.
+ */
+adminRouter.get(
+  "/sessions",
+  requirePermission("sessions.manage"),
+  asyncHandler(async (req, res) => {
+    const q = parse(pageQuery, req.query);
+    const now = new Date();
+    const where = { revokedAt: null, expiresAt: { gt: now }, absoluteExpiresAt: { gt: now } };
+    const [rows, total] = await Promise.all([
+      prisma.session.findMany({
+        where, orderBy: { lastSeenAt: "desc" }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
+        select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, absoluteExpiresAt: true, ip: true, userAgent: true, user: { select: { id: true, username: true, displayName: true, roleAssignments: { where: { revokedAt: null }, select: { role: { select: { code: true } } } } } } },
+      }),
+      prisma.session.count({ where }),
+    ]);
+    const items = rows.map((s) => ({
+      id: s.id, userId: s.user.id, username: s.user.username, displayName: s.user.displayName, roles: s.user.roleAssignments.map((r) => r.role.code),
+      ip: s.ip, userAgent: s.userAgent?.slice(0, 160) ?? null, createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, expiresAt: s.expiresAt, absoluteExpiresAt: s.absoluteExpiresAt,
+      current: s.id === req.auth!.sessionId,
+    }));
+    res.json(paged(items, total, q.page, q.pageSize));
+  }),
+);
+
 adminRouter.get(
   "/users/:id/sessions",
   requirePermission("sessions.manage"),

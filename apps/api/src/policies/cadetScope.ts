@@ -31,4 +31,18 @@ export async function assertCadetInScope(auth: AuthContext, cadetId: string) {
   if (n === 0) throw notFound("Cadet not found");
 }
 
+/**
+ * A result run belongs to one class. Class-scoped users (instructors) may read reports/documents derived from a run
+ * only for a class they are actively assigned to; for any other class the run is reported as not found.
+ */
+export async function assertRunInScope(auth: AuthContext, run: { classGroupId: string | null }) {
+  if (ADMINISTRATIVE.some((p) => auth.permissions.has(p)) || !auth.facultyId) return;
+  const [subj, cls] = await Promise.all([
+    prisma.facultySubjectAssignment.findMany({ where: { facultyId: auth.facultyId, endedAt: null }, select: { classGroupId: true } }),
+    prisma.facultyClassAssignment.findMany({ where: { facultyId: auth.facultyId, endedAt: null }, select: { classGroupId: true } }),
+  ]);
+  const ids = new Set([...subj, ...cls].map((x) => x.classGroupId));
+  if (!run.classGroupId || !ids.has(run.classGroupId)) throw notFound("Result run not found");
+}
+
 export { forbidden };

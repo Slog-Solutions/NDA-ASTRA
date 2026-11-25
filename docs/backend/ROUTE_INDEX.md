@@ -1,6 +1,6 @@
 # Route index (generated)
 
-Generated from source by `infra/scripts/gen-route-index.mjs` — **178 endpoints**. Every route also requires an authenticated session without a pending forced password change (except `/auth/*`) and, for POST/PUT/PATCH/DELETE, the `X-CSRF-Token` header. Each URL is also served under the `/api` alias. "Scope enforced in handler" means record-level checks (assignment, lock, publication, cadet scope) apply on top of the permission. Request schemas are the Zod source verbatim.
+Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints**. Every route also requires an authenticated session without a pending forced password change (except `/auth/*`) and, for POST/PUT/PATCH/DELETE, the `X-CSRF-Token` header. Each URL is also served under the `/api` alias. "Scope enforced in handler" means record-level checks (assignment, lock, publication, cadet scope) apply on top of the permission. Request schemas are the Zod source verbatim.
 
 
 ## /admin
@@ -68,6 +68,11 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **178 endpoints
 - **Permission:** all of: `audit.read`
 - **Source:** `modules/academicExtras.ts`
 - **Request** — `query: pageQuery.extend({ type: z.string().optional(), severity: z.string().optional(), userId: z.string().optional() })`
+
+### `GET /api/v1/admin/sessions`
+- **Permission:** all of: `sessions.manage`
+- **Source:** `modules/admin.ts`
+- **Request** — `query: pageQuery`
 
 ### `POST /api/v1/admin/sessions/:id/revoke`
 - **Permission:** all of: `sessions.manage`
@@ -846,6 +851,11 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **178 endpoints
 ### `GET /api/v1/results/publications`
 - **Permission:** all of: `results.review`
 - **Source:** `modules/moderation.ts`
+
+### `GET /api/v1/results/reconciliation`
+- **Permission:** all of: `results.review`
+- **Source:** `modules/results.ts`
+- **Request** — `query: z.object({ severity: z.enum(["BLOCKING", "WARNING"]).optional() })`
 
 ### `GET /api/v1/results/review`
 - **Permission:** all of: `results.review`

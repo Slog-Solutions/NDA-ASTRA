@@ -51,3 +51,10 @@ Nothing below is an official NDA policy. Each item names what the software does 
 | 40 | **External (off-LAN) publication** of results and the identity check for cadets (beyond Academy No. + DOB) | not implemented; requires written authorisation; the administrative system stays LAN-only |
 | 41 | Faculty **designation** vocabulary and the HoF / Course-OIC appointment procedure | designation is free text; HoF/OIC are class assignments |
 | 42 | **Schedule removal** policy (whether a draft timetable may be deleted vs cancelled with history) | currently: unpublished schedules may be removed with an audited reason; published ones must be unpublished first |
+| 43 | **Session timeout directive.** The admin UI states "15 Minutes Inactivity" | no NDA directive supplied. Backend defaults: 30 min idle / 10 h absolute, configurable (`SESSION_IDLE_MINUTES`, `SESSION_ABSOLUTE_HOURS`). The UI must display the configured value, not an assumed one |
+| 44 | **Terminal / MAC binding** for Result Admin machines | the UI claims it is active; the backend has no MAC binding (only trusted-network IP rules). Needs an NDA specification before it can be built or claimed |
+| 45 | **HSM / PKI signing and the Certificate Key** (hardware key prompt on moderation and publication) | not implemented; `POST /moderation/certificate-key/verify` returns 501. No HSM interface specification exists |
+| 46 | **Backup hardware** (controllers, NAS/tape, off-site) | the backend writes encrypted, verified dump files to a configurable directory; no hardware is assumed. The UI's "redundant hardware controllers" text is not a system fact |
+| 47 | **Self-service password reset** channel and identity verification | not built (offline LAN, no e-mail). Admin-issued temporary credentials + forced change are implemented |
+| 48 | **External integrations** (JNU degree registry, biometric terminals, HSM) | no interface specifications; only mock `e-dossier` / `reception` adapters exist |
+| 49 | **Which roles may read published result reports of any class** | proposed: administrative roles (`marks.read_all` etc.) see all; instructors only classes they are assigned to |

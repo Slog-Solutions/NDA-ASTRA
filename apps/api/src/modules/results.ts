@@ -82,6 +82,32 @@ resultsRouter.get(
   }),
 );
 
+/**
+ * Cross-run reconciliation: every BLOCKING/WARNING issue from the validation report of each run that has not
+ * reached a terminal state, plus whether the run is stale. Read-only; nothing here resolves an issue.
+ */
+resultsRouter.get(
+  "/reconciliation",
+  requirePermission("results.review"),
+  asyncHandler(async (req, res) => {
+    const q = parse(z.object({ severity: z.enum(["BLOCKING", "WARNING"]).optional() }), req.query);
+    const runs = await prisma.resultCompilationRun.findMany({ where: { state: { in: ["VALIDATION_FAILED", "COMPILED", "UNDER_REVIEW", "MODERATION_PENDING", "APPROVED"] } }, orderBy: { startedAt: "desc" }, take: 50 });
+    const items: Record<string, unknown>[] = [];
+    const runsOut = [];
+    for (const r of runs) {
+      const stale = ["COMPILED", "UNDER_REVIEW", "APPROVED"].includes(r.state) ? await isRunStale(r.id) : false;
+      runsOut.push({ runId: r.id, scope: r.scopeLabel, state: r.state, version: r.version, stale, blocking: r.blockingCount, warning: r.warningCount });
+      const rep = r.validationReport as { issues?: { code: string; severity: string; message: string; count?: number; subjectCode?: string; cadets?: unknown[] }[] } | null;
+      for (const i of rep?.issues ?? []) {
+        if (i.severity === "INFO" || (q.severity && i.severity !== q.severity)) continue;
+        items.push({ runId: r.id, scope: r.scopeLabel, state: r.state, code: i.code, severity: i.severity, message: i.message, subjectCode: i.subjectCode ?? null, count: i.count ?? null, cadets: (i.cadets ?? []).slice(0, 10) });
+      }
+      if (stale) items.push({ runId: r.id, scope: r.scopeLabel, state: r.state, code: "STALE_RESULT_RUN", severity: "BLOCKING", message: "Marks, absence resolutions, assessments, credits or roster changed after this run was compiled. Recompile before approval.", subjectCode: null, count: null, cadets: [] });
+    }
+    res.json({ runs: runsOut, items, total: items.length });
+  }),
+);
+
 resultsRouter.get(
   "/",
   requirePermission("results.review"),

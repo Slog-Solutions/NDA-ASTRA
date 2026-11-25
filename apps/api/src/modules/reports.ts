@@ -5,7 +5,7 @@ import { prisma } from "../db.js";
 import { asyncHandler, forbidden, HttpError, notFound, parse, badRequest } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
-import { cadetScopeWhere } from "../policies/cadetScope.js";
+import { assertCadetInScope, assertRunInScope, cadetScopeWhere } from "../policies/cadetScope.js";
 import { FORMATS, MIME, render, type Column, type Format, type TableDoc } from "../documents/render.js";
 
 export const reportsRouter = Router();
@@ -46,6 +46,7 @@ async function runFor(f: Filters, req: Request) {
   if (!f.runId) throw badRequest("runId is required for this report");
   const run = await prisma.resultCompilationRun.findUnique({ where: { id: f.runId } });
   if (!run) throw notFound("Result run not found");
+  await assertRunInScope(req.auth!, run);
   if (run.state !== "PUBLISHED" && !req.auth!.permissions.has("results.read_unpublished"))
     throw forbidden("This result has not been published and you may not view unpublished results");
   return run;
@@ -185,8 +186,9 @@ export const REPORTS: ReportDef[] = [
     } },
   { code: "academic-history", title: "Cadet academic history (published results)", group: "academic", needs: ["cadetId"],
     columns: [{ key: "run", label: "Result run", width: 24 }, { key: "published", label: "Published" }, { key: "subject", label: "Subject" }, { key: "percent", label: "%" }, { key: "grade", label: "Grade" }],
-    build: async (f) => {
+    build: async (f, req) => {
       if (!f.cadetId) throw badRequest("cadetId is required");
+      await assertCadetInScope(req.auth!, f.cadetId);
       const v = await prisma.resultPublicationVersion.findMany({ where: { cadetId: f.cadetId }, include: { publication: { include: { run: { select: { scopeLabel: true } } } } }, orderBy: { createdAt: "asc" } });
       return { rows: v.flatMap((x) => ((x.payload as { subjects?: any[] }).subjects ?? []).map((s) => ({ run: x.publication.run.scopeLabel, published: x.publication.publishedAt, subject: s.subject, percent: s.percent, grade: s.grade }))) };
     } },
