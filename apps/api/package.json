@@ -13,6 +13,7 @@
     "db:start": "tsx src/dev/embedded-pg.ts",
     "seed": "tsx src/seed/index.ts",
     "reset-demo": "tsx src/seed/reset-demo.ts",
+    "dev-passwords": "tsx src/cli/set-dev-passwords.ts",
     "bootstrap": "tsx src/cli/bootstrap.ts",
     "db:migrate": "dotenv -e ../../.env -- prisma migrate deploy --schema ../../prisma/schema.prisma",
     "db:migrate:dev": "dotenv -e ../../.env -- prisma migrate dev --schema ../../prisma/schema.prisma",

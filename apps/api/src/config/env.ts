@@ -24,6 +24,8 @@ const schema = z.object({
   /** per-IP cap on login requests per 15 minutes (abuse guard; separate from the per-username lockout) */
   LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).default(50),
   STORAGE_DIR: z.string().default("./storage"),
+  /** DEV ONLY: one fixed password for every demo account. Forbidden in production. */
+  DEMO_PASSWORD: z.string().min(1).optional(),
   ALLOW_DEMO_SEED: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
 });
 
@@ -37,6 +39,10 @@ if (!parsed.success) {
 export const env = parsed.data;
 
 if (env.NODE_ENV === "production") {
+  if (env.DEMO_PASSWORD) {
+    console.error("DEMO_PASSWORD must not be set in production");
+    process.exit(1);
+  }
   if (env.ALLOW_DEMO_SEED) {
     console.error("ALLOW_DEMO_SEED must be false in production");
     process.exit(1);

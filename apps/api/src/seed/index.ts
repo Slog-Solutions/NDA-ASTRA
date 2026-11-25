@@ -71,18 +71,18 @@ export async function seedDemo() {
   const roles = new Map((await prisma.role.findMany()).map((r) => [r.code, r.id]));
   const creds: string[] = ["# DEMO credentials (fictional users, dev only). Regenerated on every seed.", ""];
   const mk = async (username: string, displayName: string, role: string) => {
-    const pw = generateTemporaryPassword();
+    const pw = env.DEMO_PASSWORD ?? generateTemporaryPassword();
     const u = await prisma.user.create({ data: { username, displayName, passwordHash: await hashPassword(pw), isDemo: true, roleAssignments: { create: [{ roleId: roles.get(role)! }] } } });
     creds.push(`${username.padEnd(22)} ${pw}   (${role})`);
     return u;
   };
-  await mk("demo.resultadmin", "Demo Result Admin", "RESULT_ADMIN");
-  await mk("demo.examadmin", "Demo Exam Admin", "EXAM_ADMIN");
-  await mk("demo.techadmin", "Demo Technical Admin", "TECH_ADMIN");
-  await mk("demo.principal", "Demo Principal", "PRINCIPAL");
-  await mk("demo.dcci", "Demo DCCI", "DCCI");
-  const i1 = await mk("demo.instructor1", "Demo Instructor One", "INSTRUCTOR");
-  const i2 = await mk("demo.instructor2", "Demo Instructor Two", "INSTRUCTOR");
+  await mk("admin", "Demo Result Admin", "RESULT_ADMIN");
+  await mk("examadmin", "Demo Exam Admin", "EXAM_ADMIN");
+  await mk("techadmin", "Demo Technical Admin", "TECH_ADMIN");
+  await mk("principal", "Demo Principal", "PRINCIPAL");
+  await mk("dcci", "Demo DCCI", "DCCI");
+  const i1 = await mk("instructor1", "Demo Instructor One", "INSTRUCTOR");
+  const i2 = await mk("instructor2", "Demo Instructor Two", "INSTRUCTOR");
   const f1 = await prisma.faculty.create({ data: { userId: i1.id, fullName: "Demo Instructor One", employeeNo: "DEMO-F1", isDemo: true } });
   const f2 = await prisma.faculty.create({ data: { userId: i2.id, fullName: "Demo Instructor Two", employeeNo: "DEMO-F2", isDemo: true } });
   // Instructor 1 owns Maths + Physics for class A; Instructor 2 owns English only → scope tests
