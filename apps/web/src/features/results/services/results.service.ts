@@ -57,15 +57,8 @@ export async function fetchResultsKpiStats(): Promise<ResultsKpiStats> {
     apiRequest<{ total?: number }>("/api/v1/results/reconciliation"),
   ]);
   const byState = statusRes.byState ?? {};
-  const compiledBatches =
-    (byState.COMPILED ?? 0) +
-    (byState.UNDER_REVIEW ?? 0) +
-    (byState.MODERATION_PENDING ?? 0) +
-    (byState.APPROVED ?? 0) +
-    (byState.PUBLISHED ?? 0);
-
   return {
-    compiledBatches,
+    compiledBatches: byState.COMPILED ?? 0,
     pendingModeration: byState.MODERATION_PENDING ?? 0,
     publishedBatches: byState.PUBLISHED ?? 0,
     reconciliationDiscrepancies: reconRes.total ?? 0,
@@ -89,15 +82,15 @@ export async function fetchCompilationBatches(): Promise<CompilationBatch[]> {
     withheldCount: 0,
     averageSgpa: 0,
     highestSgpa: 0,
-    compiledAt: r.startedAt ? new Date(r.startedAt).toLocaleString() : "—",
+    compiledAt: r.startedAtIst || (r.startedAt ? new Date(r.startedAt).toLocaleString() : "—"),
     compiledBy: r.startedById ?? "System",
     isPublished: r.state === "PUBLISHED",
-    publishedAt: r.finishedAt ? new Date(r.finishedAt).toLocaleString() : undefined,
+    publishedAt: r.finishedAtIst || (r.finishedAt ? new Date(r.finishedAt).toLocaleString() : undefined),
   }));
 }
 
 export async function fetchGradingPolicies(): Promise<GradingPolicy[]> {
-  const res = await apiRequest<{ items?: any[] }>("/api/v1/policies/versions");
+  const res = await apiRequest<{ items?: any[] }>("/api/v1/grading-policies/versions");
   return (res.items ?? []).map((v) => ({
     id: v.id,
     code: v.policy?.code ?? v.id,

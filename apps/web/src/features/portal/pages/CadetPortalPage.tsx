@@ -4,6 +4,7 @@ import { apiRequest, errorMessage } from "../../../lib/api";
 import { Award, User, LogOut, AlertCircle, Loader2, RefreshCw, Info } from "lucide-react";
 
 interface PortalSubjectResult {
+  subject?: string;
   subjectCode?: string;
   subjectName?: string;
   credits?: number | null;
@@ -245,43 +246,42 @@ export const CadetPortalPage: React.FC = () => {
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-[#FAF6EE] text-[#5C4533] font-bold border-b border-[#E8DEC8]">
-                          <th className="py-2.5 px-4 w-28">Subject Code</th>
-                          <th className="py-2.5 px-4">Subject Title</th>
-                          <th className="py-2.5 px-4 text-center w-20">Credits</th>
+                          <th className="py-2.5 px-4">Subject</th>
+                          <th className="py-2.5 px-4 text-center w-24">Percentage</th>
                           <th className="py-2.5 px-4 text-center w-20">Grade</th>
                           <th className="py-2.5 px-4 text-center w-24">Grade Points</th>
-                          <th className="py-2.5 px-4 text-center w-28">Marks</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EFE5D4] text-[#2A1810]">
                         {(currentResult.subjects ?? []).length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="py-6 px-4 text-center text-[#7A6451]">
+                            <td colSpan={4} className="py-6 px-4 text-center text-[#7A6451]">
                               No subject breakdown included in this publication payload.
                             </td>
                           </tr>
                         ) : (
                           (currentResult.subjects ?? []).map((sub, i) => (
-                            <tr key={`${sub.subjectCode ?? i}`} className="hover:bg-[#F6EFE5] transition-colors">
+                            <tr key={`${sub.subject ?? sub.subjectCode ?? i}`} className="hover:bg-[#F6EFE5] transition-colors">
                               <td className="py-3 px-4 font-mono font-bold text-[#7A1526]">
-                                {sub.subjectCode ?? "—"}
+                                {sub.subject ?? sub.subjectCode ?? "—"}
+                                {sub.subjectName ? (
+                                  <span className="ml-2 font-sans font-normal text-[#2A1810]">
+                                    {sub.subjectName}
+                                  </span>
+                                ) : null}
                               </td>
-                              <td className="py-3 px-4 font-medium">{sub.subjectName ?? "—"}</td>
                               <td className="py-3 px-4 text-center font-mono">
-                                {sub.credits ?? "—"}
+                                {sub.percent !== null && sub.percent !== undefined
+                                  ? `${sub.percent}%`
+                                  : sub.totalMarks !== null && sub.totalMarks !== undefined
+                                  ? sub.totalMarks
+                                  : "—"}
                               </td>
                               <td className="py-3 px-4 text-center font-mono font-bold text-[#7A1526] text-sm">
                                 {sub.incomplete ? "INC" : (sub.grade ?? "—")}
                               </td>
                               <td className="py-3 px-4 text-center font-mono font-semibold">
                                 {sub.gradePoint ?? "—"}
-                              </td>
-                              <td className="py-3 px-4 text-center font-mono">
-                                {sub.totalMarks !== null && sub.totalMarks !== undefined
-                                  ? sub.maxMarks
-                                    ? `${sub.totalMarks} / ${sub.maxMarks}`
-                                    : sub.totalMarks
-                                  : "—"}
                               </td>
                             </tr>
                           ))

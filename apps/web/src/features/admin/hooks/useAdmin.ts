@@ -10,7 +10,7 @@ import {
 } from "../types/admin.types";
 import {
   fetchAdminUsers,
-  fetchUserSessions,
+  fetchActiveSessions,
   revokeSession,
   fetchNetworkRules,
   fetchAuditLogs,
@@ -44,8 +44,9 @@ export function useAdmin(initialTab: AdminTabType = "users") {
   };
 
   const loadData = useCallback(async () => {
-    const [uData, nData, aData, bData, iData, sysData] = await Promise.all([
+    const [uData, sData, nData, aData, bData, iData, sysData] = await Promise.all([
       fetchAdminUsers().catch(() => []),
+      fetchActiveSessions().catch(() => []),
       fetchNetworkRules().catch(() => []),
       fetchAuditLogs().catch(() => []),
       fetchBackups().catch(() => ({ items: [], engine: "unavailable", settings: {} })),
@@ -54,22 +55,13 @@ export function useAdmin(initialTab: AdminTabType = "users") {
     ]);
 
     setUsers(uData);
+    setSessions(sData);
     setNetworkRules(nData);
     setAuditLogs(aData);
     setBackups(bData.items);
     setBackupEngine(bData.engine);
     setIntegrations(iData);
     setSystemInfo(sysData);
-
-    // Fetch sessions for active users (up to first 10 to avoid excessive calls)
-    if (uData.length > 0) {
-      const sessLists = await Promise.all(
-        uData.slice(0, 10).map((u) => fetchUserSessions(u.id).catch(() => []))
-      );
-      setSessions(sessLists.flat());
-    } else {
-      setSessions([]);
-    }
   }, []);
 
   useEffect(() => {

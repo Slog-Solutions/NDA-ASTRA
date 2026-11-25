@@ -37,18 +37,17 @@ export async function fetchAdminUsers(): Promise<AdminUser[]> {
   }));
 }
 
-export async function fetchUserSessions(userId: string): Promise<SecuritySession[]> {
-  const res = await apiRequest<{ items?: any[] } | any[]>(`/api/v1/admin/users/${encodeURIComponent(userId)}/sessions`);
-  const list = Array.isArray(res) ? res : res.items ?? [];
-  return list.map((s) => ({
+export async function fetchActiveSessions(): Promise<SecuritySession[]> {
+  const res = await apiRequest<{ items?: any[] }>("/api/v1/admin/sessions?page=1&pageSize=100");
+  return (res.items ?? []).map((s) => ({
     id: s.id,
     userId: s.userId,
-    username: s.user?.username ?? userId,
-    ipAddress: s.ipAddress ?? "—",
+    username: s.username ?? s.displayName ?? s.userId,
+    ipAddress: s.ip ?? "—",
     userAgent: s.userAgent ?? "—",
     loginTime: s.createdAt ? new Date(s.createdAt).toLocaleString() : "—",
     lastActivity: s.lastSeenAt ? new Date(s.lastSeenAt).toLocaleString() : "—",
-    isCurrentSession: Boolean(s.isCurrent),
+    isCurrentSession: Boolean(s.current),
   }));
 }
 
@@ -64,16 +63,16 @@ export async function fetchNetworkRules(): Promise<NetworkRuleItem[]> {
 }
 
 export async function fetchAuditLogs(): Promise<AuditLogEntry[]> {
-  const res = await apiRequest<{ items?: any[] }>("/api/v1/admin/audit-events?pageSize=100");
+  const res = await apiRequest<{ items?: any[] }>("/api/v1/admin/audit-events?page=1&pageSize=100");
   return (res.items ?? []).map((a) => ({
     id: a.id,
-    timestamp: a.createdAt ? new Date(a.createdAt).toLocaleString() : "—",
-    actorUsername: a.actor?.username ?? a.actorId ?? "system",
+    timestamp: a.at ? new Date(a.at).toLocaleString() : a.createdAt ? new Date(a.createdAt).toLocaleString() : "—",
+    actorUsername: a.actorUsername ?? a.actor?.username ?? a.actorId ?? "system",
     actorRole: a.actorRole ?? "—",
     action: a.action,
     entityType: a.entityType ?? "—",
     entityId: a.entityId ?? "—",
-    ipAddress: a.ipAddress ?? "—",
+    ipAddress: a.ip ?? a.ipAddress ?? "—",
     requestId: a.requestId ?? "—",
     reason: a.reason ?? undefined,
   }));
