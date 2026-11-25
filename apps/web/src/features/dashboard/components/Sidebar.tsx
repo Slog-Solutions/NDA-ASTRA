@@ -4,16 +4,17 @@ import {
   LayoutDashboard,
   Users,
   GraduationCap,
-  UserCheck,
-  CalendarCheck,
-  FileEdit,
+  UserRoundCheck,
+  CalendarDays,
+  FilePenLine,
   Award,
   ShieldCheck,
-  BarChart3,
+  ChartColumn,
+  Files,
   FileText,
   Settings,
   ChevronDown,
-  CalendarDays,
+  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import { fetchAcademicYears } from "../services/dashboard.service";
@@ -80,7 +81,7 @@ const standardNavItems: NavItem[] = [
     id: "faculty",
     label: "Faculty & Instructors",
     path: "/faculty",
-    icon: UserCheck,
+    icon: UserRoundCheck,
     hasSubmenu: true,
     subItems: [
       { id: "instructor-directory", label: "Instructor Directory", path: "/faculty" },
@@ -94,7 +95,7 @@ const standardNavItems: NavItem[] = [
     id: "examinations",
     label: "Examinations",
     path: "/examinations/schedules",
-    icon: CalendarCheck,
+    icon: CalendarDays,
     hasSubmenu: true,
     subItems: [
       { id: "exam-types", label: "Exam Types", path: "/examinations/types" },
@@ -108,7 +109,7 @@ const standardNavItems: NavItem[] = [
     id: "marks",
     label: "Marks Management",
     path: "/marks/entry",
-    icon: FileEdit,
+    icon: FilePenLine,
     hasSubmenu: true,
     subItems: [
       { id: "marks-entry", label: "Marks Entry", path: "/marks/entry" },
@@ -149,7 +150,7 @@ const standardNavItems: NavItem[] = [
     id: "reports",
     label: "Reports & Analytics",
     path: "/reports",
-    icon: BarChart3,
+    icon: ChartColumn,
     hasSubmenu: true,
     subItems: [
       { id: "reports-center", label: "Report Centre", path: "/reports" },
@@ -163,7 +164,7 @@ const standardNavItems: NavItem[] = [
     id: "documents",
     label: "Documents & Registers",
     path: "/documents",
-    icon: FileText,
+    icon: Files,
     hasSubmenu: true,
     subItems: [
       { id: "doc-registers", label: "Official Document Registers", path: "/documents" },
@@ -198,34 +199,40 @@ const cadetNavItems: NavItem[] = [
 
 /** Decorative parade silhouette anchored to the bottom of the sidebar. Local SVG: no network, no insignia. */
 const SidebarArtwork: React.FC = () => (
-  <svg viewBox="0 0 264 118" preserveAspectRatio="xMidYMax slice" className="w-full h-full block" aria-hidden="true" focusable="false">
+  <svg viewBox="0 0 264 150" preserveAspectRatio="xMidYMax slice" className="w-full h-full block" aria-hidden="true" focusable="false">
     <defs>
-      <radialGradient id="nda-glow" cx="50%" cy="100%" r="85%">
-        <stop offset="0%" stopColor="#F0662F" stopOpacity="1" />
-        <stop offset="38%" stopColor="#A4261F" stopOpacity="0.7" />
+      <radialGradient id="nda-glow" cx="50%" cy="100%" r="95%">
+        <stop offset="0%" stopColor="#FF7A33" stopOpacity="1" />
+        <stop offset="30%" stopColor="#D23F25" stopOpacity="0.85" />
+        <stop offset="65%" stopColor="#8E1E22" stopOpacity="0.4" />
         <stop offset="100%" stopColor="#390812" stopOpacity="0" />
       </radialGradient>
       <linearGradient id="nda-ground" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stopColor="#4A0E16" />
-        <stop offset="100%" stopColor="#1F0408" />
+        <stop offset="100%" stopColor="#1A0306" />
       </linearGradient>
       <g id="nda-soldier">
         <circle cx="0" cy="-27" r="3.4" />
         <path d="M-4.5 -23 h9 l1.6 13 h-3.2 l-0.6 12 h-3.2 l-0.2 -9 l-0.2 9 h-3.2 l-0.6 -12 h-3.2 z" />
-        <path d="M5.5 -21 L9.5 -33" stroke="#1A0307" strokeWidth="1.3" strokeLinecap="round" fill="none" />
+        <path d="M5.5 -21 L10 -34" stroke="#120204" strokeWidth="1.3" strokeLinecap="round" fill="none" />
       </g>
     </defs>
-    <rect width="264" height="118" fill="url(#nda-glow)" />
-    <path d="M0 104 Q60 94 120 101 T264 98 V118 H0 Z" fill="url(#nda-ground)" />
-    <g fill="#140205">
-      <use href="#nda-soldier" transform="translate(62 112) scale(1.75)" />
-      <use href="#nda-soldier" transform="translate(104 110) scale(1.75)" />
-      <use href="#nda-soldier" transform="translate(146 111) scale(1.75)" />
-      <use href="#nda-soldier" transform="translate(190 112) scale(1.75)" />
-      <path d="M104 62 V30" stroke="#140205" strokeWidth="1.8" />
-      <path d="M104 30 q12 -3 18 3 q-6 4 -18 3 z" fill="#D63A2B" />
+    <rect width="264" height="150" fill="url(#nda-glow)" />
+    <path d="M0 122 Q40 112 90 118 T180 114 T264 116 V150 H0 Z" fill="#5B1218" opacity="0.7" />
+    <path d="M0 132 Q70 122 130 130 T264 126 V150 H0 Z" fill="url(#nda-ground)" />
+    <g fill="#2A070B" opacity="0.85">
+      <use href="#nda-soldier" transform="translate(40 128) scale(1.05)" />
+      <use href="#nda-soldier" transform="translate(222 127) scale(1.05)" />
     </g>
-</svg>
+    <g fill="#120204">
+      <use href="#nda-soldier" transform="translate(66 144) scale(1.85)" />
+      <use href="#nda-soldier" transform="translate(106 142) scale(1.85)" />
+      <use href="#nda-soldier" transform="translate(148 143) scale(1.85)" />
+      <use href="#nda-soldier" transform="translate(190 144) scale(1.85)" />
+      <path d="M106 80 V50" stroke="#120204" strokeWidth="1.8" />
+      <path d="M106 50 q13 -3 19 3 q-6 4 -19 3 z" fill="#E04A2F" />
+    </g>
+  </svg>
 );
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -313,7 +320,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     title={isCollapsed ? item.label : undefined}
                     onClick={() => { if (item.hasSubmenu) setOpen((p) => ({ ...p, [item.id]: true })); if (window.innerWidth < 768 && !item.hasSubmenu) onCloseMobile?.(); }}
                     aria-current={parentActive && !item.hasSubmenu ? "page" : undefined}
-                    className={`flex-1 min-w-0 flex items-center gap-3 h-10 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0BE48] ${isCollapsed ? "justify-center" : "pl-3"}`}
+                    className={`flex-1 min-w-0 flex items-center gap-3 h-[40px] rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0BE48] ${isCollapsed ? "justify-center" : "pl-3"}`}
                   >
                     <Icon className={`w-[19px] h-[19px] shrink-0 ${parentActive ? "text-[#F0BE48]" : "text-[#E8D6C4]"}`} strokeWidth={1.7} />
                     {!isCollapsed && <span className={`truncate text-[14.5px] ${parentActive ? "font-semibold text-white" : "text-[#F3E8DA]"}`}>{item.label}</span>}
@@ -326,7 +333,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClick={() => setOpen((p) => ({ ...p, [item.id]: !p[item.id] }))}
                       className="h-10 w-9 flex items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0BE48]"
                     >
-                      <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${parentActive ? "text-[#F0BE48]" : "text-[#D8B9B6]"} ${isOpen ? "rotate-180" : ""}`} />
+                      <ChevronRight className={`w-4 h-4 transition-transform duration-200 ${parentActive ? "text-[#F0BE48]" : "text-[#D8B9B6]"} ${isOpen ? "rotate-90" : ""}`} />
                     </button>
                   )}
                 </div>
@@ -399,7 +406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Artwork: purely decorative, hidden on short viewports so navigation always keeps the room */}
-        {!isCollapsed && <div className="hidden [@media(min-height:820px)]:block shrink-0 h-[124px] pointer-events-none" aria-hidden="true"><SidebarArtwork /></div>}
+        {!isCollapsed && <div className="hidden [@media(min-height:800px)]:block shrink-0 h-[110px] [@media(min-height:880px)]:h-[150px] overflow-hidden pointer-events-none" aria-hidden="true"><SidebarArtwork /></div>}
       </aside>
     </>
   );
