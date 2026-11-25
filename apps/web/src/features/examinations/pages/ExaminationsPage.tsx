@@ -1,292 +1,83 @@
-import React, { useState } from "react";
-import { Sidebar } from "../../dashboard/components/Sidebar";
-import { TopNav } from "../../dashboard/components/TopNav";
-import { ExaminationHeaderBanner } from "../components/ExaminationHeaderBanner";
-import { ExaminationKpiGrid } from "../components/ExaminationKpiGrid";
-import { ExaminationNavTabs } from "../components/ExaminationNavTabs";
-import { ExaminationFilterBar } from "../components/ExaminationFilterBar";
-import { ExaminationScheduleTable } from "../components/ExaminationScheduleTable";
-import { ScheduleExamModal } from "../components/ScheduleExamModal";
-import { ExamDetailDrawer } from "../components/ExamDetailDrawer";
-import { BulkScheduleImportModal } from "../components/BulkScheduleImportModal";
+import React, { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Calendar, Layers, ClipboardList, CheckSquare, Scale, BookOpen, SlidersHorizontal } from "lucide-react";
+import { NdaPageShell, NdaHero, NdaKpiRow } from "../../../components/NdaPageShell";
+import { NdaTabs } from "../../../components/NdaUi";
+import { MasterCrudView, type MasterSpec } from "../../academics/components/views/MasterCrudView";
+import { ScheduleView } from "../components/ScheduleView";
+import { AssessmentWeightageView, ExamStatusView, SubjectMaxMarksView } from "../components/AssessmentViews";
+import { invalidateExams, loadExamSnapshot } from "../services/examination.service";
+import { errorMessage } from "../../../lib/api";
+import { useAuth } from "../../../context/AuthContext";
+import type { ExamSnapshot, ExamTabType } from "../types/examination.types";
 
-// Sub-modules views
-import { ExamTypesView } from "../components/views/ExamTypesView";
-import { AssessmentWeightageView } from "../components/views/AssessmentWeightageView";
-import { SubjectMaxMarksView } from "../components/views/SubjectMaxMarksView";
-import { ExamStatusControlView } from "../components/views/ExamStatusControlView";
+type Key = "types" | "schedules" | "assessments" | "max-marks" | "status";
+const TABS: { id: Key; label: string; crumb: string; icon: React.ElementType }[] = [
+  { id: "types", label: "Exam Types", crumb: "Exam Types", icon: Layers },
+  { id: "schedules", label: "Exam Schedule", crumb: "Exam Schedule", icon: Calendar },
+  { id: "assessments", label: "Assessment & Weightage", crumb: "Assessment & Weightage", icon: Scale },
+  { id: "max-marks", label: "Subject Max Marks", crumb: "Subject Max Marks", icon: BookOpen },
+  { id: "status", label: "Exam Status & Control", crumb: "Exam Status & Control", icon: SlidersHorizontal },
+];
+const ALIAS: Record<string, Key> = { schedule: "schedules", weightage: "assessments" };
 
-import { useExaminations } from "../hooks/useExaminations";
-import { ExamTabType, ExamScheduleItem } from "../types/examination.types";
+const mono = "font-mono font-semibold text-[#7A1526] whitespace-nowrap";
+const TYPES_SPEC: MasterSpec = {
+  path: "examination-types", title: "Exam Types Management", subtitle: "Configure the examination categories used across academic programmes. Types are deactivated, never deleted, because assessments refer to them.",
+  noun: "exam types", singular: "Exam Type", icon: null, hasActive: true, lookups: [],
+  cols: [
+    { header: "Code", cell: (r) => <span className={mono}>{r.code}</span> },
+    { header: "Exam type name", cell: (r) => <span className="font-semibold">{r.name}</span> },
+  ],
+  fields: [
+    { key: "code", label: "Code", type: "text", required: true, upper: true },
+    { key: "name", label: "Exam type name", type: "text", required: true },
+  ],
+};
 
-interface ExaminationsPageProps {
-  initialTab?: ExamTabType;
-}
+export const ExaminationsPage: React.FC<{ initialTab?: ExamTabType }> = ({ initialTab = "schedule" }) => {
+  const { tab } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+  const raw = tab ?? initialTab;
+  const active: Key = (TABS.some((t) => t.id === raw) ? raw : ALIAS[raw] ?? "schedules") as Key;
+  const { permissions } = useAuth();
+  const can = (p: string) => permissions.includes(p);
 
-export const ExaminationsPage: React.FC<ExaminationsPageProps> = ({
-  initialTab = "schedule",
-}) => {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [snap, setSnap] = useState<ExamSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setSnap(await loadExamSnapshot()); setError(null); }
+    catch (e) { setSnap(null); setError(errorMessage(e, "Could not load examination data")); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const changed = useCallback(() => { invalidateExams(); void load(); }, [load]);
+  const retry = changed;
 
-  const {
-    activeTab,
-    setActiveTab,
-    stats,
-    filters,
-    schedules,
-    totalSchedules,
-    isLoading,
-    examTypes,
-    weightages,
-    maxMarksList,
-    statusControls,
-    selectedSchedule,
-    setSelectedSchedule,
-    isScheduleModalOpen,
-    setIsScheduleModalOpen,
-    isEditModalOpen,
-    setIsEditModalOpen,
-    isDetailDrawerOpen,
-    setIsDetailDrawerOpen,
-    isImportModalOpen,
-    setIsImportModalOpen,
-    toastMessage,
-    showToast,
-    handleFilterChange,
-    handleResetFilters,
-    handleSaveSchedule,
-    handleDeleteSchedule,
-    handleUpdateStatus,
-    refresh,
-  } = useExaminations(initialTab);
-
-  const handleToggleTheme = () => {
-    setIsDarkMode(!isDarkMode);
-    if (!isDarkMode) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
-  };
-
-  const handleExportCSV = () => {
-    const headers = [
-      "Exam Code",
-      "Subject Code",
-      "Subject Name",
-      "Exam Type",
-      "Date",
-      "Day",
-      "Time",
-      "Duration",
-      "Max Marks",
-      "Status",
-    ];
-    const rows = schedules.map((s) => [
-      s.examCode,
-      s.subjectCode,
-      `"${s.subjectName}"`,
-      s.examType,
-      s.displayDate,
-      s.day,
-      s.time,
-      s.duration,
-      s.maxMarks,
-      s.status,
-    ]);
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `NDA_Exam_Schedule_${new Date().toISOString().slice(0, 10)}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const published = snap?.schedules.filter((s) => s.published).length ?? 0;
+  const open = snap?.assessments.filter((a) => a.status === "OPEN").length ?? 0;
+  const closed = snap?.assessments.filter((a) => a.status === "CLOSED" || a.status === "LOCKED").length ?? 0;
+  const view = { snap, loading, error, onRetry: retry, onChanged: changed, canManage: can("examination.manage"), canSchedule: can("examination.schedule") };
 
   return (
-    <div className="min-h-screen bg-[#F5EDE1] dark:bg-[#140D0C] flex flex-col font-sans transition-colors duration-200">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-[#7A1526] text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold border border-[#C5A059]/40 animate-in fade-in slide-in-from-top-2">
-          {toastMessage}
-        </div>
-      )}
+    <NdaPageShell crumbs={["Examinations", TABS.find((t) => t.id === active)!.crumb]}>
+      <NdaHero icon={<Calendar />} title="Examination Management" subtitle="Configure examinations, set assessment structures, schedule exams and monitor execution." />
+      <NdaKpiRow loading={loading && !snap} error={snap ? null : error} onRetry={retry} cards={[
+        { title: "Exam Types", value: snap?.examTypes.length, sub: `${snap?.examTypes.filter((t) => t.active).length ?? 0} active`, icon: <Layers strokeWidth={1.8} />, iconBg: "bg-[#7A1526]", tint: "bg-white" },
+        { title: "Scheduled Exams", value: snap?.schedules.length, sub: `${published} published, ${(snap?.schedules.length ?? 0) - published} draft`, icon: <Calendar strokeWidth={1.8} />, iconBg: "bg-[#1E4E8C]", tint: "bg-[#F6F9FE]" },
+        { title: "Assessments Open", value: open, sub: "Marks entry open now", icon: <ClipboardList strokeWidth={1.8} />, iconBg: "bg-[#B87A28]", tint: "bg-[#FFFAF0]" },
+        { title: "Assessments Closed", value: closed, sub: `Entry closed or locked (of ${snap?.assessments.length ?? 0})`, icon: <CheckSquare strokeWidth={1.8} />, iconBg: "bg-[#237844]", tint: "bg-[#F5FBF7]" },
+      ]} />
+      <NdaTabs label="Examination management sections" tabs={TABS} active={active} onSelect={(k) => navigate(`/examinations/${k}`)} />
 
-      {/* Global Left Maroon Sidebar */}
-      <Sidebar
-        isCollapsed={sidebarCollapsed}
-        isMobileOpen={isMobileOpen}
-        onCloseMobile={() => setIsMobileOpen(false)}
-        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
-      />
-
-      {/* Main Workspace Area */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ml-0 ${
-          sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"
-        }`}
-      >
-        {/* Ivory Top Navigation */}
-        <TopNav
-          onToggleSidebar={() => {
-            if (window.innerWidth < 768) {
-              setIsMobileOpen(!isMobileOpen);
-            } else {
-              setSidebarCollapsed(!sidebarCollapsed);
-            }
-          }}
-          isDarkMode={isDarkMode}
-          onToggleTheme={handleToggleTheme}
-        />
-
-        {/* Scrollable Main Content Canvas */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1780px] w-full mx-auto">
-          {/* Maroon Academy Header Banner */}
-          <ExaminationHeaderBanner />
-
-          {/* Four Academic KPI Metric Cards */}
-          <ExaminationKpiGrid
-            stats={stats}
-            onSelectMetric={(id) => {
-              if (id === "types") setActiveTab("types");
-              else if (id === "scheduled") setActiveTab("schedule");
-              else if (id === "ongoing") setActiveTab("status");
-              else if (id === "completed") setActiveTab("status");
-            }}
-          />
-
-          {/* Horizontal Examination Navigation Tabs */}
-          <ExaminationNavTabs
-            activeTab={activeTab}
-            onTabChange={(tab) => setActiveTab(tab)}
-          />
-
-          {/* Module Content Area */}
-          {activeTab === "schedule" && (
-            <div>
-              <ExaminationFilterBar
-                filters={filters}
-                onFilterChange={handleFilterChange}
-                onScheduleClick={() => {
-                  setSelectedSchedule(null);
-                  setIsScheduleModalOpen(true);
-                }}
-                onImportClick={() => setIsImportModalOpen(true)}
-                onExportClick={handleExportCSV}
-              />
-
-              <ExaminationScheduleTable
-                schedules={schedules}
-                total={totalSchedules}
-                currentPage={filters.page}
-                pageSize={filters.pageSize}
-                onPageChange={(p) => handleFilterChange("page", p)}
-                onPageSizeChange={(sz) => handleFilterChange("pageSize", sz)}
-                onView={(sch) => {
-                  setSelectedSchedule(sch);
-                  setIsDetailDrawerOpen(true);
-                }}
-                onEdit={(sch) => {
-                  setSelectedSchedule(sch);
-                  setIsEditModalOpen(true);
-                }}
-                onDelete={handleDeleteSchedule}
-                onStatusChange={handleUpdateStatus}
-              />
-            </div>
-          )}
-
-          {activeTab === "types" && (
-            <ExamTypesView
-              types={examTypes}
-              onAddType={(newT) => {
-                showToast(`New exam type "${newT.name}" created.`);
-              }}
-            />
-          )}
-
-          {activeTab === "weightage" && (
-            <AssessmentWeightageView weightages={weightages} />
-          )}
-
-          {activeTab === "max-marks" && (
-            <SubjectMaxMarksView maxMarksList={maxMarksList} />
-          )}
-
-          {activeTab === "status" && (
-            <ExamStatusControlView
-              statusControls={statusControls}
-              onUpdateStatus={handleUpdateStatus}
-            />
-          )}
-
-          {/* Institutional Developer Attribution Footer */}
-          <footer
-            className="mt-8 py-4 flex items-center justify-center select-none"
-            aria-label="Application Credits"
-          >
-            <div className="flex items-center justify-center w-full max-w-xl">
-              <div
-                className="flex-1 h-px bg-gradient-to-r from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-              <span className="font-serif italic text-[#7C6E65] dark:text-[#D4AF37] text-xs px-4 tracking-wider whitespace-nowrap">
-                Developed by SLOG Solutions Pvt. Ltd.
-              </span>
-              <div
-                className="flex-1 h-px bg-gradient-to-l from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-            </div>
-          </footer>
-        </main>
-      </div>
-
-      {/* Schedule Modal (Create) */}
-      <ScheduleExamModal
-        isOpen={isScheduleModalOpen}
-        onClose={() => setIsScheduleModalOpen(false)}
-        onSave={handleSaveSchedule}
-        initialData={null}
-      />
-
-      {/* Schedule Modal (Edit) */}
-      <ScheduleExamModal
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        onSave={handleSaveSchedule}
-        initialData={selectedSchedule}
-      />
-
-      {/* Detail Inspection Drawer */}
-      <ExamDetailDrawer
-        isOpen={isDetailDrawerOpen}
-        onClose={() => setIsDetailDrawerOpen(false)}
-        schedule={selectedSchedule}
-        onEdit={(sch) => {
-          setSelectedSchedule(sch);
-          setIsEditModalOpen(true);
-        }}
-      />
-
-      {/* Bulk Import Modal */}
-      <BulkScheduleImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onSuccess={() => {
-          showToast("Master timetable imported successfully.");
-          refresh();
-        }}
-      />
-    </div>
+      {active === "types" && <MasterCrudView spec={TYPES_SPEC} canManage={can("examination.manage")} onChanged={changed} />}
+      {active === "schedules" && <ScheduleView {...view} />}
+      {active === "assessments" && <AssessmentWeightageView {...view} />}
+      {active === "max-marks" && <SubjectMaxMarksView {...view} />}
+      {active === "status" && <ExamStatusView {...view} />}
+    </NdaPageShell>
   );
 };
 

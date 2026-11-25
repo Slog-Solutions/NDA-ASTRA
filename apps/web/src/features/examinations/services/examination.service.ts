@@ -1,268 +1,153 @@
 /**
- * Examination service — real API only. A failure throws; an empty result is empty.
- * Nothing here fabricates identifiers, counts, codes or people. Fields the API does not supply are
- * returned as empty strings / undefined so the UI can show "—" instead of an invented value.
+ * Examination service: real API only. Failures throw; empty stays empty.
+ * Facts about the backend model that the screens rely on:
+ *  - a schedule has NO status other than published / draft, and no code; its maximum marks come from a linked assessment;
+ *  - an assessment carries the maximum marks, weightage and the lifecycle PLANNED > OPEN > CLOSED > LOCKED (or CANCELLED);
+ *  - theory/practical maxima are not modelled anywhere, so they are never shown.
  */
 import { apiRequest } from "../../../lib/api";
-import type {
-  AssessmentWeightageItem,
-  ExamAssessmentCategory,
-  ExamFiltersState,
-  ExamKpiStats,
-  ExamScheduleItem,
-  ExamScheduleStatus,
-  ExamStatusControlItem,
-  ExamTypeItem,
-  SubjectMaxMarksItem,
-} from "../types/examination.types";
+import type { AssessmentRow, AssessmentStatus, ExamSnapshot, ExamTypeRow, ScheduleRow } from "../types/examination.types";
 
 const BASE = "/api/v1";
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** The schedule API carries IST strings (`startsAtIst`: "YYYY-MM-DD HH:mm"); fall back to the ISO instant. */
-function splitIst(s: any, field: "startsAt" | "endsAt") {
-  const ist: string | undefined = s[`${field}Ist`];
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(ist ?? "");
-  if (m) return { date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}`, y: +m[1]!, mo: +m[2]! - 1, d: +m[3]! };
-  const d = new Date(s[field]);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}`, y: d.getFullYear(), mo: d.getMonth(), d: d.getDate() };
-}
-
-const categoryOf = (name: string | undefined): ExamAssessmentCategory => {
-  const n = (name ?? "").toLowerCase();
-  if (n.includes("practical")) return "Practical";
-  if (n.includes("viva")) return "Viva Voce";
-  if (n.includes("continuous") || n.includes("assessment")) return "Cont. Assessment";
-  return "Theory";
-};
-
-function durationText(a: string, b: string): string {
-  const [ah, am] = a.split(":").map(Number) as [number, number];
-  const [bh, bm] = b.split(":").map(Number) as [number, number];
-  const mins = bh * 60 + bm - (ah * 60 + am);
-  if (!Number.isFinite(mins) || mins <= 0) return "";
-  const h = Math.floor(mins / 60), m = mins % 60;
-  return `${h ? `${h} Hour${h > 1 ? "s" : ""}` : ""}${h && m ? " " : ""}${m ? `${m} min` : ""}`;
-}
-
-function mapSchedule(s: any): ExamScheduleItem {
-  const st = splitIst(s, "startsAt");
-  const en = splitIst(s, "endsAt");
-  const status: ExamScheduleStatus = s.published ? "Scheduled" : "Draft";
-  const dt = new Date(Date.UTC(st.y, st.mo, st.d));
-  return {
-    id: s.id,
-    examCode: "", // the API has no exam code; none is invented
-    subjectCode: s.subject?.code ?? "",
-    subjectName: s.title,
-    examType: categoryOf(s.examType?.name),
-    date: st.date,
-    displayDate: `${String(st.d).padStart(2, "0")} ${MONTHS[st.mo]} ${st.y}`,
-    day: DAYS[dt.getUTCDay()]!,
-    time: `${st.time} – ${en.time}`,
-    duration: durationText(st.time, en.time),
-    maxMarks: 0,
-    status,
-    academicYear: "",
-    stream: "",
-    course: "",
-    semester: "",
-    classGroup: s.classGroup?.code,
-    venue: s.venue ?? undefined,
-  };
-}
-
-// ── Schedules ────────────────────────────────────────────────────────────
-export async function fetchExamSchedules(filters: Partial<ExamFiltersState>): Promise<{ items: ExamScheduleItem[]; total: number; page: number; pageSize: number; totalPages: number }> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/examination-schedules`);
-  let items = res.items.map(mapSchedule);
-  // the schedules endpoint is not paginated server-side: filter/paginate the real list here
-  if (filters.q) {
-    const q = filters.q.toLowerCase();
-    items = items.filter((s) => s.subjectName.toLowerCase().includes(q) || s.subjectCode.toLowerCase().includes(q) || (s.venue ?? "").toLowerCase().includes(q));
-  }
-  if (filters.status && filters.status !== "ALL" && filters.status !== "All") items = items.filter((s) => s.status.toLowerCase() === filters.status!.toLowerCase());
-  const page = filters.page || 1;
-  const pageSize = filters.pageSize || 10;
-  return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, totalPages: Math.max(1, Math.ceil(items.length / pageSize)) };
-}
-
-/** What the server needs to create a schedule. The caller must supply real master ids; none is guessed. */
-export interface CreateScheduleInput extends Partial<ExamScheduleItem> {
-  examTypeId: string;
-  classGroupId?: string;
-  subjectId?: string;
-  semesterId?: string;
-  assessmentId?: string;
-  /** "HH:mm" local (IST) start and end; required so start and end are distinct */
-  startTime: string;
-  endTime: string;
-}
-
-const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-export async function createExamSchedule(data: CreateScheduleInput): Promise<ExamScheduleItem> {
-  if (!data.examTypeId) throw new Error("Select an examination type.");
-  if (!data.date) throw new Error("Select the examination date.");
-  if (!hhmm.test(data.startTime) || !hhmm.test(data.endTime)) throw new Error("Enter valid start and end times (HH:mm).");
-  if (data.startTime >= data.endTime) throw new Error("The end time must be after the start time.");
-  const created = await apiRequest<any>(`${BASE}/examination-schedules`, {
-    method: "POST",
-    body: JSON.stringify({
-      examTypeId: data.examTypeId,
-      title: data.subjectName || data.subjectCode || "Examination",
-      startsAt: `${data.date}T${data.startTime}`, // zone-less ⇒ read by the server as IST
-      endsAt: `${data.date}T${data.endTime}`,
-      ...(data.venue ? { venue: data.venue } : {}),
-      ...(data.classGroupId ? { classGroupId: data.classGroupId } : {}),
-      ...(data.subjectId ? { subjectId: data.subjectId } : {}),
-      ...(data.semesterId ? { semesterId: data.semesterId } : {}),
-      ...(data.assessmentId ? { assessmentId: data.assessmentId } : {}),
-    }),
-  });
-  return mapSchedule(created);
-}
-
-export async function updateExamSchedule(id: string, data: Partial<CreateScheduleInput> & { reason?: string }): Promise<ExamScheduleItem> {
-  const body: Record<string, unknown> = {};
-  if (data.subjectName) body.title = data.subjectName;
-  if (data.venue !== undefined) body.venue = data.venue || null;
-  if (data.examTypeId) body.examTypeId = data.examTypeId;
-  if (data.date && data.startTime && data.endTime) {
-    if (!hhmm.test(data.startTime) || !hhmm.test(data.endTime) || data.startTime >= data.endTime) throw new Error("The end time must be after the start time.");
-    body.startsAt = `${data.date}T${data.startTime}`;
-    body.endsAt = `${data.date}T${data.endTime}`;
-  }
-  if (data.reason) body.reason = data.reason;
-  const updated = await apiRequest<any>(`${BASE}/examination-schedules/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
-  return mapSchedule(updated);
-}
-
-/** Removes an UNPUBLISHED schedule on the server (audited). Published schedules must be unpublished first. */
-export async function deleteExamSchedule(id: string, reason: string): Promise<void> {
-  await apiRequest(`${BASE}/examination-schedules/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ reason }) });
-}
-
-export async function setSchedulePublished(id: string, publish: boolean, reason?: string): Promise<void> {
-  await apiRequest(`${BASE}/examination-schedules/${encodeURIComponent(id)}/${publish ? "publish" : "unpublish"}`, { method: "POST", body: JSON.stringify(reason ? { reason } : {}) });
-}
-
-// ── Examination types ────────────────────────────────────────────────────
-export async function fetchExamTypes(): Promise<ExamTypeItem[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/examination-types`);
-  return res.items.map((it) => ({
-    id: it.id,
-    code: it.code,
-    name: it.name,
-    category: "THEORY" as const, // the master has no category field; callers must not read meaning into this
-    description: "",
-    linkedAssessmentsCount: 0,
-    defaultDurationMinutes: 0,
-    status: it.active === false ? ("INACTIVE" as const) : ("ACTIVE" as const),
-  }));
-}
-
-// ── Assessments-derived views ────────────────────────────────────────────
-interface AssessmentRow {
-  id: string; title: string; maxMarks: number; weightage: number; status: string; version: number;
-  subject?: { code: string; name: string }; examType?: { name: string };
-  classGroup?: { code: string; course?: { code: string; stream?: { name: string } } };
-  semester?: { label: string; academicYear?: { label: string } };
-  policyVersion?: { version: number; status: string } | null;
-}
-
-async function fetchAssessments(): Promise<AssessmentRow[]> {
-  const out: AssessmentRow[] = [];
-  for (let page = 1; page <= 10; page++) {
-    const r = await apiRequest<{ items: AssessmentRow[]; pages: number }>(`${BASE}/examinations/assessments?pageSize=200&page=${page}`);
+async function all<T = any>(path: string): Promise<T[]> {
+  const out: T[] = [];
+  const sep = path.includes("?") ? "&" : "?";
+  for (let p = 1; ; p++) {
+    const r = await apiRequest<{ items: T[]; pages: number }>(`${BASE}${path}${sep}page=${p}&pageSize=200`);
     out.push(...r.items);
-    if (page >= r.pages) break;
+    if (p >= r.pages || r.items.length === 0) break;
   }
   return out;
 }
 
-export async function fetchAssessmentWeightages(): Promise<AssessmentWeightageItem[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/assessment-weightages`);
-  return res.items.map((g, i) => ({
-    id: `${g.classGroup}:${g.subject?.code}:${i}`, // composite of real keys; the API has no group id
-    subjectCode: g.subject?.code ?? "",
-    subjectName: g.subject?.name ?? "",
-    stream: "",
-    course: g.classGroup ?? "",
-    semester: g.semester ?? "",
-    assessments: g.assessments.map((a: any) => ({ type: a.title, maxMarks: a.maxMarks, weightage: a.weightage })),
-    totalWeightage: g.totalWeightage,
-    policyVersion: "",
-    status: "DRAFT" as const,
-  }));
+let cache: { at: number; value: Promise<ExamSnapshot> } | null = null;
+export const invalidateExams = () => { cache = null; };
+
+export function loadExamSnapshot(): Promise<ExamSnapshot> {
+  if (cache && Date.now() - cache.at < 15_000) return cache.value;
+  const value = build();
+  cache = { at: Date.now(), value };
+  value.catch(() => { if (cache?.value === value) cache = null; });
+  return value;
 }
 
-export async function fetchSubjectMaxMarks(): Promise<SubjectMaxMarksItem[]> {
-  return (await fetchAssessments()).map((a) => ({
-    id: a.id,
-    subjectCode: a.subject?.code ?? "",
-    subjectName: a.subject?.name ?? "",
-    stream: a.classGroup?.course?.stream?.name ?? "",
-    course: a.classGroup?.course?.code ?? "",
-    semester: a.semester?.label ?? "",
-    assessmentType: a.examType?.name ?? a.title,
-    maxMarks: a.maxMarks,
-    weightage: a.weightage,
-    policyVersion: a.policyVersion ? `v${a.policyVersion.version} (${a.policyVersion.status})` : "",
-    status: a.status === "LOCKED" ? ("LOCKED" as const) : ("ACTIVE" as const),
-  }));
-}
+async function build(): Promise<ExamSnapshot> {
+  const [types, sched, assess, classes, courses, streams, years, semesters, subjects] = await Promise.all([
+    all(`/masters/examination-types`),
+    apiRequest<{ items: any[] }>(`${BASE}/examination-schedules`),
+    all(`/assessments`),
+    all(`/masters/classes`),
+    all(`/masters/courses`),
+    all(`/masters/academic-streams`),
+    all(`/masters/academic-years`),
+    all(`/masters/semesters`),
+    all(`/masters/subjects`),
+  ]);
+  const streamName = new Map(streams.map((s) => [s.id as string, s.name as string]));
+  const courseById = new Map(courses.map((c) => [c.id as string, c]));
+  const classById = new Map(classes.map((c) => [c.id as string, c]));
+  const semById = new Map(semesters.map((s) => [s.id as string, s]));
+  const yearLabel = new Map(years.map((y) => [y.id as string, y.label as string]));
+  const subjById = new Map(subjects.map((s) => [s.id as string, s]));
+  const assessById = new Map(assess.map((a) => [a.id as string, a]));
 
-const entryStatus = (s: any): ExamStatusControlItem["marksEntryStatus"] =>
-  s.lock?.locked ? "LOCKED" : s.submitted > 0 && s.drafts === 0 && s.complete ? "SUBMITTED" : s.entered > 0 ? "IN_PROGRESS" : "NOT_STARTED";
+  const ctx = (classId: string | null, semesterId: string | null) => {
+    const cls = classId ? classById.get(classId) : undefined;
+    const course = cls?.courseId ? courseById.get(cls.courseId) : undefined;
+    const semId = semesterId ?? cls?.semesterId ?? null;
+    const sem = semId ? semById.get(semId) : undefined;
+    return {
+      courseId: course?.id ?? null, courseCode: course?.code ?? null,
+      streamId: course?.streamId ?? null, streamName: course?.streamId ? streamName.get(course.streamId) ?? null : null,
+      semesterId: semId, semesterLabel: sem?.label ?? null,
+      academicYearId: sem?.academicYearId ?? null, academicYearLabel: sem?.academicYearId ? yearLabel.get(sem.academicYearId) ?? null : null,
+    };
+  };
 
-export async function fetchExamStatusControls(): Promise<ExamStatusControlItem[]> {
-  const rows = (await fetchAssessments()).slice(0, 100);
-  const settled = await Promise.allSettled(rows.map((a) => apiRequest<any>(`${BASE}/marks/assessments/${encodeURIComponent(a.id)}/status`)));
-  const out: ExamStatusControlItem[] = [];
-  rows.forEach((a, i) => {
-    const r = settled[i]!;
-    if (r.status !== "fulfilled") return; // no marks status for this user/assessment: omit rather than invent
-    out.push({
-      id: a.id,
-      examCode: "",
-      subjectCode: a.subject?.code ?? "",
-      subjectName: a.subject?.name ?? a.title,
-      course: a.classGroup?.course?.code ?? "",
-      classGroup: a.classGroup?.code ?? "",
-      scheduledDate: "",
-      status: a.status === "CANCELLED" ? "Cancelled" : a.status === "CLOSED" || a.status === "LOCKED" ? "Completed" : "Scheduled",
-      marksEntryStatus: entryStatus(r.value),
-      cadetCount: r.value.rosterSize,
-      submittedCount: r.value.submitted + r.value.locked,
-    });
+  const schedules: ScheduleRow[] = sched.items.map((s) => {
+    const subj = s.subjectId ? subjById.get(s.subjectId) : undefined;
+    const a = s.assessmentId ? assessById.get(s.assessmentId) : undefined;
+    return {
+      id: s.id, title: s.title, examTypeId: s.examTypeId, examTypeName: s.examType?.name ?? "",
+      subjectId: s.subjectId ?? null, subjectCode: s.subject?.code ?? subj?.code ?? null, subjectName: subj?.name ?? null,
+      classGroupId: s.classGroupId ?? null, classCode: s.classGroup?.code ?? null,
+      ...ctx(s.classGroupId ?? null, s.semesterId ?? null),
+      assessmentId: s.assessmentId ?? null, maxMarks: a ? Number(a.maxMarks) : null,
+      startsAt: s.startsAt, endsAt: s.endsAt, venue: s.venue ?? null, notes: s.notes ?? null,
+      published: !!s.published, publishedAt: s.publishedAt ?? null,
+    };
   });
-  return out;
-}
 
-export async function fetchExamKpiStats(): Promise<ExamKpiStats> {
-  const [types, schedules, assessments] = await Promise.all([fetchExamTypes(), apiRequest<{ items: any[] }>(`${BASE}/examination-schedules`), fetchAssessments()]);
-  const now = Date.now();
+  const assessments: AssessmentRow[] = assess.map((a) => {
+    const c = a.classGroup;
+    const stream = c?.course?.stream;
+    return {
+      id: a.id, title: a.title, category: a.category ?? null,
+      subjectId: a.subjectId, subjectCode: a.subject?.code ?? "", subjectName: a.subject?.name ?? "",
+      classGroupId: a.classGroupId, classCode: c?.code ?? "",
+      courseId: c?.course?.id ?? null, courseCode: c?.course?.code ?? null,
+      streamId: stream?.id ?? null, streamName: stream?.name ?? null,
+      semesterId: a.semesterId, semesterLabel: a.semester?.label ?? "",
+      academicYearId: a.semester?.academicYear?.id ?? null, academicYearLabel: a.semester?.academicYear?.label ?? null,
+      examTypeId: a.examTypeId, examTypeName: a.examType?.name ?? "",
+      maxMarks: Number(a.maxMarks), weightage: Number(a.weightage), status: a.status as AssessmentStatus, version: a.version ?? 1,
+      entryOpensAt: a.entryOpensAt ?? null, entryClosesAt: a.entryClosesAt ?? null, autoLockAt: a.autoLockAt ?? null,
+    };
+  });
+
   return {
-    examTypes: types.filter((t) => t.status === "ACTIVE").length,
-    scheduledExams: schedules.items.filter((s) => new Date(s.endsAt).getTime() > now).length,
-    ongoingExams: schedules.items.filter((s) => new Date(s.startsAt).getTime() <= now && new Date(s.endsAt).getTime() > now).length,
-    completedExams: assessments.filter((a) => a.status === "CLOSED" || a.status === "LOCKED").length,
+    examTypes: types.map((t): ExamTypeRow => ({ id: t.id, code: t.code, name: t.name, active: t.active !== false })),
+    streams: streams.map((s) => ({ id: s.id, name: s.name })),
+    courses: courses.map((c) => ({ id: c.id, code: c.code, name: c.name, streamId: c.streamId ?? null })),
+    years: years.map((y) => ({ id: y.id, label: y.label })),
+    semesters: semesters.map((s) => ({ id: s.id, label: s.label, academicYearId: s.academicYearId ?? null })),
+    classes: classes.map((c) => ({ id: c.id, code: c.code, name: c.name, active: c.active !== false, courseId: c.courseId ?? null, semesterId: c.semesterId ?? null })),
+    subjects: subjects.map((s) => ({ id: s.id, code: s.code, name: s.name, active: s.active !== false })),
+    schedules, assessments,
+    schedulesTruncated: sched.items.length >= 500,
   };
 }
 
-/** Assessment lifecycle (OPEN/CLOSED/LOCKED/CANCELLED). Throws if the server refuses the transition. */
-export async function updateAssessmentStatus(assessmentId: string, status: "OPEN" | "CLOSED" | "LOCKED" | "CANCELLED", reason?: string): Promise<void> {
-  await apiRequest(`${BASE}/examinations/assessments/${encodeURIComponent(assessmentId)}/status`, { method: "POST", body: JSON.stringify({ status, ...(reason ? { reason } : {}) }) });
-}
+/* ───────────── writes ───────────── */
+const w = async <T,>(p: Promise<T>) => { const r = await p; invalidateExams(); return r; };
 
-/** Kept for hook compatibility; maps UI labels onto real assessment states. Fails loudly for unmapped values. */
-export async function updateExamStatus(id: string, status: ExamScheduleItem["status"], notes?: string): Promise<{ id: string; status: ExamScheduleItem["status"] }> {
-  const map: Partial<Record<ExamScheduleItem["status"], "OPEN" | "CLOSED" | "CANCELLED">> = { Scheduled: "OPEN", Completed: "CLOSED", Cancelled: "CANCELLED" };
-  const to = map[status];
-  if (!to) throw new Error(`"${status}" is not a state the server supports.`);
-  await updateAssessmentStatus(id, to, notes);
-  return { id, status };
+export interface ScheduleInput {
+  examTypeId: string; title: string; startsAt: string; endsAt: string;
+  classGroupId?: string | null; subjectId?: string | null; semesterId?: string | null; assessmentId?: string | null;
+  venue?: string | null; notes?: string | null; reason?: string;
 }
+/** `startsAt` / `endsAt` are "YYYY-MM-DDTHH:mm" with no zone: the server reads them as Asia/Kolkata. */
+export const createSchedule = (b: ScheduleInput) => w(apiRequest<any>(`${BASE}/examination-schedules`, { method: "POST", body: JSON.stringify(b) }));
+export const updateSchedule = (id: string, b: Partial<ScheduleInput>) => w(apiRequest<any>(`${BASE}/examination-schedules/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(b) }));
+export const deleteSchedule = (id: string, reason: string) => w(apiRequest<any>(`${BASE}/examination-schedules/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ reason }) }));
+export const setSchedulePublished = (id: string, publish: boolean, reason?: string) =>
+  w(apiRequest<any>(`${BASE}/examination-schedules/${encodeURIComponent(id)}/${publish ? "publish" : "unpublish"}`, { method: "POST", body: JSON.stringify(reason ? { reason } : {}) }));
+
+export interface AssessmentInput {
+  subjectId: string; classGroupId: string; semesterId: string; examTypeId: string; title: string;
+  category?: string; maxMarks: number; weightage: number;
+}
+export const createAssessment = (b: AssessmentInput) => w(apiRequest<any>(`${BASE}/assessments`, { method: "POST", body: JSON.stringify(b) }));
+export const amendAssessment = (id: string, b: { maxMarks?: number; weightage?: number; reason: string }) =>
+  w(apiRequest<any>(`${BASE}/assessments/${encodeURIComponent(id)}/amendments`, { method: "POST", body: JSON.stringify(b) }));
+export const setAssessmentStatus = (id: string, status: AssessmentStatus, reason?: string) =>
+  w(apiRequest<any>(`${BASE}/assessments/${encodeURIComponent(id)}/status`, { method: "POST", body: JSON.stringify({ status, ...(reason ? { reason } : {}) }) }));
+
+/* ───────────── IST helpers ───────────── */
+const TZ = "Asia/Kolkata";
+const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, ...o });
+export const istDate = (iso: string) => fmt({ day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso));
+export const istDay = (iso: string) => fmt({ weekday: "short" }).format(new Date(iso));
+export const istTime = (iso: string) => fmt({ hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+export const istDateTime = (iso: string) => `${istDate(iso)}, ${istTime(iso)}`;
+/** "YYYY-MM-DDTHH:mm" in IST for a datetime-local input. */
+export const istInput = (iso: string) => {
+  const p = Object.fromEntries(fmt({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
+};
+export const duration = (a: string, b: string) => {
+  const m = Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60000);
+  const h = Math.floor(m / 60), r = m % 60;
+  return h && r ? `${h} h ${r} min` : h ? `${h} h` : `${r} min`;
+};
