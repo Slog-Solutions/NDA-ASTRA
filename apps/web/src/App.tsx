@@ -27,8 +27,9 @@ import { resolveLandingRoute } from "./lib/rbac";
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
   requiredPermission?: string;
+  anyPermissions?: string[];
   allowWhenMustChangePassword?: boolean;
-}> = ({ children, requiredPermission, allowWhenMustChangePassword = false }) => {
+}> = ({ children, requiredPermission, anyPermissions, allowWhenMustChangePassword = false }) => {
   const { isAuthenticated, isLoading, mustChangePassword, permissions } = useAuth();
   const location = useLocation();
 
@@ -52,6 +53,10 @@ const ProtectedRoute: React.FC<{
   }
 
   if (requiredPermission && !permissions.includes(requiredPermission)) {
+    return <Navigate to="/access-denied" replace />;
+  }
+
+  if (anyPermissions && anyPermissions.length > 0 && !anyPermissions.some((p) => permissions.includes(p))) {
     return <Navigate to="/access-denied" replace />;
   }
 
@@ -209,7 +214,7 @@ export const App: React.FC = () => {
           <Route
             path="/results"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute anyPermissions={["results.review", "results.compile", "grading.read"]}>
                 <ResultsGradingPage initialTab="overview" />
               </ProtectedRoute>
             }
@@ -217,7 +222,7 @@ export const App: React.FC = () => {
           <Route
             path="/results/:tab"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute anyPermissions={["results.review", "results.compile", "grading.read"]}>
                 <ResultsGradingPage />
               </ProtectedRoute>
             }
@@ -227,7 +232,7 @@ export const App: React.FC = () => {
           <Route
             path="/moderation"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute anyPermissions={["results.review", "results.moderate"]}>
                 <ModerationApprovalPage />
               </ProtectedRoute>
             }
@@ -235,7 +240,7 @@ export const App: React.FC = () => {
           <Route
             path="/moderation/:tab"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute anyPermissions={["results.review", "results.moderate"]}>
                 <ModerationApprovalPage />
               </ProtectedRoute>
             }
@@ -291,7 +296,7 @@ export const App: React.FC = () => {
           <Route
             path="/admin"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute anyPermissions={["users.read", "roles.manage", "sessions.manage", "audit.read", "backups.read", "settings.manage", "integrations.manage"]}>
                 <AdministrationPage />
               </ProtectedRoute>
             }
@@ -299,7 +304,7 @@ export const App: React.FC = () => {
           <Route
             path="/admin/:tab"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute anyPermissions={["users.read", "roles.manage", "sessions.manage", "audit.read", "backups.read", "settings.manage", "integrations.manage"]}>
                 <AdministrationPage />
               </ProtectedRoute>
             }

@@ -23,6 +23,9 @@ import {
 
 export function useAdmin(initialTab: AdminTabType = "users") {
   const [activeTab, setActiveTab] = useState<AdminTabType>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [sessions, setSessions] = useState<SecuritySession[]>([]);

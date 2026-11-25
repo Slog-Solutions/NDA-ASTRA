@@ -42,7 +42,7 @@ interface NavItem {
   icon: React.ElementType;
   hasSubmenu?: boolean;
   subItems?: SubItem[];
-  permission?: string;
+  anyPermissions?: string[];
 }
 
 const standardNavItems: NavItem[] = [
@@ -52,6 +52,7 @@ const standardNavItems: NavItem[] = [
     label: "Cadet Registry",
     path: "/cadets",
     icon: Users,
+    anyPermissions: ["cadet.read"],
     hasSubmenu: true,
     subItems: [
       { id: "all-cadets", label: "All Cadets", path: "/cadets" },
@@ -247,8 +248,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { user, permissions } = useAuth();
   const isCadet = user?.roles?.includes("CADET");
   /* Entries whose route already demands a permission are hidden from people who lack it (the route would refuse them anyway). */
-  const NAV_PERMISSION: Record<string, string> = { cadets: "cadet.read", academics: "academic.read", faculty: "faculty.read", examinations: "examination.read", marks: "marks.read", reports: "reports.view", documents: "documents.generate" };
-  const navItems = isCadet ? cadetNavItems : standardNavItems.filter((i) => !NAV_PERMISSION[i.id] || permissions.includes(NAV_PERMISSION[i.id]!));
+  const NAV_ANY_PERMISSIONS: Record<string, string[]> = {
+    cadets: ["cadet.read"],
+    academics: ["academic.read"],
+    faculty: ["faculty.read"],
+    examinations: ["examination.read"],
+    marks: ["marks.read"],
+    results: ["results.review", "results.compile", "grading.read"],
+    moderation: ["results.review", "results.moderate"],
+    reports: ["reports.view"],
+    documents: ["documents.generate"],
+    admin: ["users.read", "roles.manage", "sessions.manage", "audit.read", "backups.read", "settings.manage", "integrations.manage"],
+  };
+  const navItems = isCadet
+    ? cadetNavItems
+    : standardNavItems.filter(
+        (i) => !NAV_ANY_PERMISSIONS[i.id] || NAV_ANY_PERMISSIONS[i.id]!.some((p) => permissions.includes(p))
+      );
 
   /* Academic years come from the real master; none are invented. The choice is remembered, and is informational:
      pages scope their own data with their own filters. */

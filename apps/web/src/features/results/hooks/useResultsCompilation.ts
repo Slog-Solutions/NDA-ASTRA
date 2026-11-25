@@ -23,6 +23,9 @@ import {
 
 export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
   const [activeTab, setActiveTab] = useState<ResultsTabType>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [stats, setStats] = useState<ResultsKpiStats>({
     compiledBatches: 0,
     pendingModeration: 0,
