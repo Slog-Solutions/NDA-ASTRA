@@ -1,0 +1,119 @@
+export type ResultLifecycleState =
+  | "Draft"
+  | "Submitted"
+  | "Validated"
+  | "Preliminary"
+  | "Under Review"
+  | "Moderated"
+  | "Approved"
+  | "Published";
+
+export type ResultsTabType =
+  | "overview"
+  | "compile"
+  | "policies"
+  | "reconciliation"
+  | "publication"
+  | "history";
+
+export interface ResultsKpiStats {
+  compiledBatches: number;
+  pendingModeration: number;
+  publishedBatches: number;
+  reconciliationDiscrepancies: number;
+}
+
+export interface AcademicScopeSelection {
+  academicYear: string;
+  course: string;
+  stream: string;
+  semester: string;
+  examType: string;
+}
+
+export interface GradingPolicy {
+  id: string;
+  code: string;
+  name: string;
+  version: string;
+  status: "Draft" | "Confirmed" | "Retired";
+  approvedBy?: string;
+  approvedDate?: string;
+  gradeBands: {
+    grade: string;
+    points: number;
+    minMarks: number;
+    maxMarks: number;
+    description: string;
+  }[];
+  passingGrade: string;
+  roundingRule: "ROUND_HALF_UP" | "FLOOR" | "CEIL";
+}
+
+export interface CompilationReadinessItem {
+  key: string;
+  label: string;
+  status: "READY" | "WARNING" | "BLOCKED";
+  message: string;
+  count?: number;
+}
+
+export interface CompilationBatch {
+  id: string;
+  batchCode: string;
+  academicYear: string;
+  course: string;
+  stream: string;
+  semester: string;
+  lifecycleState: ResultLifecycleState;
+  policyCode: string;
+  totalCadets: number;
+  passedCount: number;
+  failedCount: number;
+  withheldCount: number;
+  averageSgpa: number;
+  highestSgpa: number;
+  compiledAt: string;
+  compiledBy: string;
+  isPublished: boolean;
+  publishedAt?: string;
+}
+
+export interface CadetResultSummary {
+  cadetId: string;
+  academyNo: string;
+  cadetName: string;
+  squadron: string;
+  totalCredits: number;
+  earnedCredits: number;
+  sgpa: number;
+  cgpa: number;
+  resultStatus: "PASS" | "FAIL" | "WITHHELD" | "RELEGATED";
+  withheldReason?: string;
+  subjects: {
+    subjectCode: string;
+    subjectName: string;
+    credits: number;
+    totalMarks: number;
+    grade: string;
+    gradePoints: number;
+  }[];
+}
+
+export interface ReconciliationDiscrepancy {
+  id: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  category:
+    | "MISSING_MARKS"
+    | "INVALID_MARKS"
+    | "UNSUBMITTED_ASSESSMENT"
+    | "UNRESOLVED_CORRECTION"
+    | "CURRICULUM_GAP"
+    | "CREDIT_MISMATCH";
+  subjectCode: string;
+  subjectName: string;
+  cadetRef?: string;
+  description: string;
+  actionRequired: string;
+  isResolved: boolean;
+}

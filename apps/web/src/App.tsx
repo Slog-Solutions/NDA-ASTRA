@@ -1,28 +1,58 @@
 import React from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { LoginPage } from "./features/auth/LoginPage";
+import { ChangePasswordPage } from "./features/auth/pages/ChangePasswordPage";
+import { PasswordResetPage } from "./features/auth/pages/PasswordResetPage";
+import { SessionExpiredPage } from "./features/auth/pages/SessionExpiredPage";
+import { AccessDeniedPage } from "./features/auth/pages/AccessDeniedPage";
+import { AccountLockedPage } from "./features/auth/pages/AccountLockedPage";
+import { ServiceUnavailablePage } from "./features/auth/pages/ServiceUnavailablePage";
+import { NotFoundPage } from "./features/auth/pages/NotFoundPage";
+
 import { DashboardPage } from "./pages/DashboardPage";
 import { CadetRegistryPage } from "./pages/CadetRegistryPage";
 import { AcademicSetupPage } from "./pages/AcademicSetupPage";
 import { FacultyManagementPage } from "./pages/FacultyManagementPage";
 import { ExaminationsManagementPage } from "./pages/ExaminationsManagementPage";
 import { MarksManagementPage } from "./pages/MarksManagementPage";
+import { ResultsGradingPage } from "./pages/ResultsGradingPage";
+import { ModerationApprovalPage } from "./pages/ModerationApprovalPage";
+import { ReportsAnalyticsPage } from "./pages/ReportsAnalyticsPage";
+import { DocumentsRegistersPage } from "./pages/DocumentsRegistersPage";
+import { CadetPortalPage } from "./pages/CadetPortalPage";
+import { AdministrationPage } from "./pages/AdministrationPage";
 import { resolveLandingRoute } from "./lib/rbac";
 
-const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+const ProtectedRoute: React.FC<{
+  children: React.ReactNode;
+  requiredPermission?: string;
+  allowWhenMustChangePassword?: boolean;
+}> = ({ children, requiredPermission, allowWhenMustChangePassword = false }) => {
+  const { isAuthenticated, isLoading, mustChangePassword, permissions } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#120E0D] flex items-center justify-center text-[#C5A059] font-serif">
-        Loading NDA-ERMS...
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-2 border-[#C5A059] border-t-transparent rounded-full animate-spin" />
+          <span className="text-sm tracking-widest uppercase">Loading NDA-ERMS Secure Session...</span>
+        </div>
       </div>
     );
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (mustChangePassword && !allowWhenMustChangePassword && location.pathname !== "/change-password") {
+    return <Navigate to="/change-password" replace />;
+  }
+
+  if (requiredPermission && !permissions.includes(requiredPermission)) {
+    return <Navigate to="/access-denied" replace />;
   }
 
   return <>{children}</>;
@@ -44,243 +74,233 @@ const AuthRedirect: React.FC = () => {
 };
 
 export const App: React.FC = () => {
+  const isDev = Boolean(import.meta.env.DEV);
+
   return (
     <BrowserRouter>
       <AuthProvider>
         <Routes>
+          {/* Public & Authentication Utility Routes */}
           <Route path="/login" element={<AuthRedirect />} />
           <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route
+            path="/change-password"
+            element={
+              <ProtectedRoute allowWhenMustChangePassword={true}>
+                <ChangePasswordPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/reset-password" element={<PasswordResetPage />} />
+          <Route path="/session-expired" element={<SessionExpiredPage />} />
+          <Route path="/access-denied" element={<AccessDeniedPage />} />
+          <Route path="/account-locked" element={<AccountLockedPage />} />
+          <Route path="/service-unavailable" element={<ServiceUnavailablePage />} />
 
-          {/* Direct Workspace Preview for Verification */}
-          <Route path="/preview-dashboard" element={<DashboardPage />} />
-          <Route path="/preview-cadets" element={<CadetRegistryPage />} />
-          <Route path="/preview-academics" element={<AcademicSetupPage initialTab="subjects" />} />
-          <Route path="/preview-faculty" element={<FacultyManagementPage initialTab="directory" />} />
-          <Route path="/preview-examinations" element={<ExaminationsManagementPage initialTab="schedule" />} />
-          <Route path="/preview-marks" element={<MarksManagementPage initialTab="entry" />} />
+          {/* Development Previews (Accessible in DEV only) */}
+          {isDev && (
+            <>
+              <Route path="/preview-dashboard" element={<DashboardPage />} />
+              <Route path="/preview-cadets" element={<CadetRegistryPage />} />
+              <Route path="/preview-academics" element={<AcademicSetupPage initialTab="subjects" />} />
+              <Route path="/preview-faculty" element={<FacultyManagementPage initialTab="directory" />} />
+              <Route path="/preview-examinations" element={<ExaminationsManagementPage initialTab="schedule" />} />
+              <Route path="/preview-marks" element={<MarksManagementPage initialTab="entry" />} />
+              <Route path="/preview-results" element={<ResultsGradingPage initialTab="overview" />} />
+              <Route path="/preview-moderation" element={<ModerationApprovalPage />} />
+              <Route path="/preview-reports" element={<ReportsAnalyticsPage />} />
+              <Route path="/preview-documents" element={<DocumentsRegistersPage />} />
+              <Route path="/preview-cadet-portal" element={<CadetPortalPage />} />
+              <Route path="/preview-admin" element={<AdministrationPage />} />
+            </>
+          )}
 
-          {/* Marks Management & Entry Routes */}
-          <Route
-            path="/marks"
-            element={
-              <ProtectedRoute>
-                <MarksManagementPage initialTab="entry" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/marks/entry"
-            element={
-              <ProtectedRoute>
-                <MarksManagementPage initialTab="entry" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/marks/submissions"
-            element={
-              <ProtectedRoute>
-                <MarksManagementPage initialTab="status" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/marks/corrections"
-            element={
-              <ProtectedRoute>
-                <MarksManagementPage initialTab="corrections" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/marks/locks"
-            element={
-              <ProtectedRoute>
-                <MarksManagementPage initialTab="locks" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/marks/audit"
-            element={
-              <ProtectedRoute>
-                <MarksManagementPage initialTab="audit" />
-              </ProtectedRoute>
-            }
-          />
-
-          {/* Examinations & Scheduling Routes */}
-          <Route
-            path="/examinations"
-            element={
-              <ProtectedRoute>
-                <ExaminationsManagementPage initialTab="schedule" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/examinations/schedules"
-            element={
-              <ProtectedRoute>
-                <ExaminationsManagementPage initialTab="schedule" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/examinations/types"
-            element={
-              <ProtectedRoute>
-                <ExaminationsManagementPage initialTab="types" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/examinations/assessments"
-            element={
-              <ProtectedRoute>
-                <ExaminationsManagementPage initialTab="weightage" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/examinations/max-marks"
-            element={
-              <ProtectedRoute>
-                <ExaminationsManagementPage initialTab="max-marks" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/examinations/status"
-            element={
-              <ProtectedRoute>
-                <ExaminationsManagementPage initialTab="status" />
-              </ProtectedRoute>
-            }
-          />
-
-          {/* Academic Setup & Master Management Routes */}
-          <Route
-            path="/academics"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="subjects" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/subjects"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="subjects" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/streams"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="streams" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/courses"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="courses" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/semesters"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="semesters" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/squadrons"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="squadrons" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/classes"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="classes" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/curriculum"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="curriculum" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/academics/class-allotment-rules"
-            element={
-              <ProtectedRoute>
-                <AcademicSetupPage initialTab="class-allotment-rules" />
-              </ProtectedRoute>
-            }
-          />
-
-          {/* Cadet Registry Route */}
+          {/* Operational Module: Cadet Registry */}
           <Route
             path="/cadets"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute requiredPermission="cadet.read">
+                <CadetRegistryPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/cadets/*"
+            element={
+              <ProtectedRoute requiredPermission="cadet.read">
                 <CadetRegistryPage />
               </ProtectedRoute>
             }
           />
 
-          {/* Faculty & Instructor Management Routes */}
+          {/* Operational Module: Academic Setup */}
+          <Route
+            path="/academics"
+            element={
+              <ProtectedRoute requiredPermission="academic.read">
+                <AcademicSetupPage initialTab="subjects" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/academics/:tab"
+            element={
+              <ProtectedRoute requiredPermission="academic.read">
+                <AcademicSetupPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Faculty & Instructors */}
           <Route
             path="/faculty"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute requiredPermission="faculty.read">
                 <FacultyManagementPage initialTab="directory" />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/faculty/subject-assignments"
+            path="/faculty/:tab"
             element={
-              <ProtectedRoute>
-                <FacultyManagementPage initialTab="subject-assignments" />
+              <ProtectedRoute requiredPermission="faculty.read">
+                <FacultyManagementPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Examinations */}
+          <Route
+            path="/examinations"
+            element={
+              <ProtectedRoute requiredPermission="examination.read">
+                <ExaminationsManagementPage initialTab="schedule" />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/faculty/class-assignments"
+            path="/examinations/:tab"
             element={
-              <ProtectedRoute>
-                <FacultyManagementPage initialTab="class-assignments" />
+              <ProtectedRoute requiredPermission="examination.read">
+                <ExaminationsManagementPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Marks Management */}
+          <Route
+            path="/marks"
+            element={
+              <ProtectedRoute requiredPermission="marks.read">
+                <MarksManagementPage initialTab="entry" />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/faculty/supervisors"
+            path="/marks/:tab"
+            element={
+              <ProtectedRoute requiredPermission="marks.read">
+                <MarksManagementPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Results & Grading */}
+          <Route
+            path="/results"
             element={
               <ProtectedRoute>
-                <FacultyManagementPage initialTab="supervisors" />
+                <ResultsGradingPage initialTab="overview" />
               </ProtectedRoute>
             }
           />
           <Route
-            path="/faculty/accounts"
+            path="/results/:tab"
             element={
               <ProtectedRoute>
-                <FacultyManagementPage initialTab="accounts" />
+                <ResultsGradingPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Moderation & Approval */}
+          <Route
+            path="/moderation"
+            element={
+              <ProtectedRoute>
+                <ModerationApprovalPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/moderation/:tab"
+            element={
+              <ProtectedRoute>
+                <ModerationApprovalPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Reports & Analytics */}
+          <Route
+            path="/reports"
+            element={
+              <ProtectedRoute requiredPermission="reports.view">
+                <ReportsAnalyticsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/reports/:tab"
+            element={
+              <ProtectedRoute requiredPermission="reports.view">
+                <ReportsAnalyticsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Documents & Registers */}
+          <Route
+            path="/documents"
+            element={
+              <ProtectedRoute requiredPermission="documents.generate">
+                <DocumentsRegistersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/documents/:tab"
+            element={
+              <ProtectedRoute requiredPermission="documents.generate">
+                <DocumentsRegistersPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Cadet Self-Service Portal */}
+          <Route
+            path="/cadet-portal"
+            element={
+              <ProtectedRoute>
+                <CadetPortalPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Operational Module: Administration */}
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <AdministrationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/:tab"
+            element={
+              <ProtectedRoute>
+                <AdministrationPage />
               </ProtectedRoute>
             }
           />
@@ -367,8 +387,8 @@ export const App: React.FC = () => {
             }
           />
 
-          {/* Catch-all */}
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          {/* Institutional 404 Catch-all */}
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

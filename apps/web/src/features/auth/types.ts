@@ -2,6 +2,7 @@ export interface AuthenticatedUser {
   id: string;
   username: string;
   displayName: string;
+  fullName?: string;
   roles: string[];
   facultyId: string | null;
 }
