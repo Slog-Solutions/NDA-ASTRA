@@ -1,141 +1,102 @@
-export type MarksTabType =
-  | "entry"
-  | "status"
-  | "corrections"
-  | "locks"
-  | "audit";
+/** Route segments under /marks/:tab. "submissions" is the sidebar's path for the Entry Status tab. */
+export type MarksTabType = "entry" | "status" | "submissions" | "corrections" | "locks" | "audit";
 
-export interface MarksKpiStats {
-  pendingEntry: number;
-  inProgress: number;
-  submitted: number;
-  locked: number;
+export interface AssessmentLite {
+  id: string;
+  title: string;
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+  classGroupId: string;
+  classCode: string;
+  className: string;
+  examTypeId: string;
+  examTypeName: string;
+  semesterId: string;
+  maxMarks: number;
+  status: string;
+  entryOpensAt: string | null;
+  entryClosesAt: string | null;
+  autoLockAt: string | null;
+  /** Resolved from the masters; null when the masters are not readable by this user. */
+  courseId: string | null;
+  streamId: string | null;
+  academicYearId: string | null;
+  semesterLabel: string | null;
 }
 
-export interface AcademicFiltersState {
-  academicYear: string;
-  stream: string;
-  course: string;
-  semester: string;
-  examination: string;
-  assessment: string;
-  subject: string;
+export interface MarksLookups {
+  years: { id: string; label: string }[];
+  streams: { id: string; name: string }[];
+  courses: { id: string; code: string; name: string; streamId: string | null }[];
+  semesters: { id: string; label: string; academicYearId: string | null }[];
+  classes: { id: string; code: string; name: string; courseId: string | null }[];
+  subjects: { id: string; code: string; name: string }[];
+  /** false when the academic masters could not be read: context filters then fall back to what the assessments themselves carry. */
+  mastersLoaded: boolean;
 }
 
-export type CadetMarkEntryStatus =
-  | "Entered"
-  | "Absent"
-  | "ATC"
-  | "Not Entered"
-  | "Validation Error"
-  | "Submitted"
-  | "Locked";
+export interface MarksSnapshot extends MarksLookups {
+  assessments: AssessmentLite[];
+}
 
-export interface CadetMarkRow {
-  cadetId: string;
-  /** server id of the saved entry (required to request a correction) */
-  entryId?: string;
-  serialNo: number;
-  academyNo: string;
-  cadetName: string;
+export interface EntryRecord {
+  id: string;
   marks: number | null;
-  displayMarks: string;
   isAbsent: boolean;
   isAtc: boolean;
-  status: CadetMarkEntryStatus;
-  version?: number;
-  remarks?: string;
-  hasError?: boolean;
-  errorMessage?: string;
-  originalMarks?: number | null;
+  status: "DRAFT" | "SUBMITTED" | "LOCKED" | string;
+  version: number;
 }
+export interface RosterRow { cadetId: string; academyNumber: string; fullName: string; entry: EntryRecord | null }
 
-export interface AssessmentDetail {
-  id: string;
-  subjectCode: string;
-  subjectName: string;
-  examType: string;
-  maxMarks: number;
-  entryWindow: string;
-  currentStatus: "Draft" | "In Progress" | "Submitted" | "Locked";
-  assignedInstructor: string;
-  classGroup: string;
-  isLocked: boolean;
-  lockReason?: string;
+export interface LockState { locked: boolean; reason: string | null; source?: string }
+export interface Roster {
+  assessment: {
+    id: string; title: string; maxMarks: number; status: string; version: number;
+    subject: { code: string; name: string }; classGroup: { code: string; name: string }; examType: string;
+    entryClosesAt: string | null; autoLockAt: string | null;
+  };
+  lock: LockState;
   canEnter: boolean;
-  totalCadets: number;
-  enteredCadets: number;
-  absentCadets: number;
-  atcCadets: number;
+  rows: RosterRow[];
 }
 
-export interface MarksStatusOverviewItem {
-  id: string;
-  academicYear: string;
-  stream: string;
-  course: string;
-  semester: string;
-  subjectCode: string;
-  subjectName: string;
-  assessmentType: string;
-  instructorName: string;
-  eligibleCadets: number;
-  entriesCompleted: number;
-  missingEntries: number;
-  submissionStatus: "PENDING" | "DRAFT" | "SUBMITTED" | "OVERDUE";
-  lockStatus: "OPEN" | "LOCKED" | "DEADLINE_PASSED";
-  deadline: string;
-  isOverdue: boolean;
+export interface EntryStatus {
+  assessmentId: string;
+  rosterSize: number;
+  entered: number;
+  missing: { cadetId: string; academyNumber: string; fullName: string }[];
+  drafts: number;
+  submitted: number;
+  locked: number;
+  absent: number;
+  atc: number;
+  unresolvedAbsentees: number;
+  complete: boolean;
+  submittedAt: string | null;
+  lock: LockState;
 }
 
-export interface MarksCorrectionItem {
-  id: string;
-  marksEntryId: string;
-  academyNo: string;
-  cadetName: string;
-  subjectCode: string;
-  subjectName: string;
-  assessmentTitle: string;
-  previousMarks: number | null;
-  previousAbsent: boolean;
-  newMarks: number | null;
-  newAbsent: boolean;
-  reason: string;
-  requestedBy: string;
-  requestedAt: string;
-  status: "PENDING" | "APPLIED" | "REJECTED";
-  approvedBy?: string | null;
-  decidedAt?: string | null;
-  decisionNote?: string | null;
+export interface StatusRow { assessment: AssessmentLite; status: EntryStatus | null; error: string | null }
+
+export interface CorrectionRow {
+  id: string; status: string; reason: string; decisionNote: string | null;
+  previousMarks: number | null; previousAbsent: boolean; newMarks: number | null; newAbsent: boolean;
+  requestedAt: string; decidedAt: string | null; requestedById: string; approvedById: string | null;
+  cadetName: string; academyNumber: string; subjectCode: string; assessmentTitle: string;
+  requestedBy: string; approvedBy: string | null;
 }
 
-export interface MarksLockRecord {
-  id: string;
-  scope: "GLOBAL" | "ASSESSMENT" | "CLASS_SUBJECT" | "USER";
-  title: string;
-  subjectCode?: string;
-  classCode?: string;
-  lockedBy: string;
-  lockedAt: string;
-  reason: string;
-  active: boolean;
-  unlockedAt?: string | null;
-  unlockedBy?: string | null;
-  unlockReason?: string | null;
+export interface LockRow {
+  id: string; scope: string; active: boolean; reason: string | null; approvalRef: string | null;
+  lockedAt: string; effectiveFrom: string | null; unlockedAt: string | null; unlockReason: string | null; unlockApprovalRef: string | null;
+  lockedBy: string; target: string;
 }
 
-export interface MarksAuditEvent {
-  id: string;
-  timestamp: string;
-  actorName: string;
-  actorRole: string;
-  action: string;
-  assessmentTitle: string;
-  subjectCode: string;
-  cadetRef?: string;
-  previousValue?: string;
-  newValue?: string;
-  reason?: string;
-  ipAddress?: string;
+export interface AuditRow {
+  id: string; at: string; seq: number; action: string; cadetId: string | null;
+  previousMarks: number | null; newMarks: number | null; previousFlags: string | null; newFlags: string | null;
+  actorUsername: string | null; actorRoles: string | null; authContext: string | null; lockContext: string | null;
+  reason: string | null; approvalRef: string | null;
 }
-

@@ -1,262 +1,162 @@
 /**
- * Marks service — talks to the real API only.
- *
- * Rules (see docs/backend/FRONTEND_HANDOFF.md):
- *  - a failed call THROWS (ApiException). Nothing here converts a failure into success.
- *  - an empty API result is returned as empty, never replaced by sample data.
- *  - no identifier or total is invented on the client.
+ * Marks service: real API only. Failures throw; nothing is invented.
+ * Counting unit for the dashboard cards is the ASSESSMENT (one subject, one class, one component), because that is
+ * what the server tracks entry, submission and lock state for.
  */
 import { apiRequest } from "../../../lib/api";
 import type {
-  AssessmentDetail,
-  CadetMarkRow,
-  MarksAuditEvent,
-  MarksCorrectionItem,
-  MarksKpiStats,
-  MarksLockRecord,
-  MarksStatusOverviewItem,
+  AssessmentLite, AuditRow, CorrectionRow, EntryStatus, LockRow, MarksLookups, MarksSnapshot, Roster, StatusRow,
 } from "../types/marks.types";
 
 const BASE = "/api/v1";
+const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
-/** An assessment the signed-in user may see (record-level scoped by the server). */
-export interface AssessmentOption {
-  id: string;
-  title: string;
-  subjectCode: string;
-  subjectName: string;
-  classCode: string;
-  examType: string;
-  maxMarks: number;
-  status: string;
-  entryClosesAtIst: string | null;
+async function all<T = any>(path: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let p = 1; ; p++) {
+    const r = await apiRequest<{ items: T[]; pages: number }>(`${BASE}${path}?page=${p}&pageSize=200`);
+    out.push(...r.items);
+    if (p >= r.pages || r.items.length === 0) break;
+  }
+  return out;
 }
 
-// ── Assessments (selector) ───────────────────────────────────────────────
-export async function fetchAssessmentOptions(): Promise<AssessmentOption[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/marks/assessments`);
-  return res.items.map((a) => ({
-    id: a.id,
-    title: a.title,
-    subjectCode: a.subject?.code ?? "",
-    subjectName: a.subject?.name ?? "",
-    classCode: a.classGroup?.code ?? "",
-    examType: a.examType?.name ?? "",
-    maxMarks: Number(a.maxMarks),
-    status: a.status,
-    entryClosesAtIst: a.entryClosesAtIst ?? null,
-  }));
+let cache: { at: number; value: Promise<MarksSnapshot> } | null = null;
+export const invalidateMarks = () => { cache = null; };
+export function loadMarksSnapshot(): Promise<MarksSnapshot> {
+  if (cache && Date.now() - cache.at < 15_000) return cache.value;
+  const value = build();
+  cache = { at: Date.now(), value };
+  value.catch(() => { if (cache?.value === value) cache = null; });
+  return value;
 }
 
-// ── Roster / entry grid ──────────────────────────────────────────────────
-const rowStatus = (entry: any): CadetMarkRow["status"] => {
-  if (!entry) return "Not Entered";
-  if (entry.status === "LOCKED") return "Locked";
-  if (entry.status === "SUBMITTED") return "Submitted";
-  if (entry.isAbsent) return "Absent";
-  if (entry.isAtc) return "ATC";
-  return entry.marks !== null && entry.marks !== undefined ? "Entered" : "Not Entered";
-};
+async function build(): Promise<MarksSnapshot> {
+  // assessments are the authority (server-scoped to what this user may see); masters only add context for the filters
+  const list = await apiRequest<{ items: any[] }>(`${BASE}/marks/assessments`);
+  let m: MarksLookups = { years: [], streams: [], courses: [], semesters: [], classes: [], subjects: [], mastersLoaded: false };
+  try {
+    const [years, streams, courses, semesters, classes, subjects] = await Promise.all([
+      all("/masters/academic-years"), all("/masters/academic-streams"), all("/masters/courses"), all("/masters/semesters"), all("/masters/classes"), all("/masters/subjects"),
+    ]);
+    m = {
+      years: years.map((y) => ({ id: y.id, label: y.label })),
+      streams: streams.map((s) => ({ id: s.id, name: s.name })),
+      courses: courses.map((c) => ({ id: c.id, code: c.code, name: c.name, streamId: c.streamId ?? null })),
+      semesters: semesters.map((s) => ({ id: s.id, label: s.label, academicYearId: s.academicYearId ?? null })),
+      classes: classes.map((c) => ({ id: c.id, code: c.code, name: c.name, courseId: (c.courseId ?? null) as string | null })),
+      subjects: subjects.map((s) => ({ id: s.id, code: s.code, name: s.name })),
+      mastersLoaded: true,
+    };
+  } catch { /* the filters degrade to assessment-derived options */ }
+  const classCourse = new Map(m.classes.map((c) => [c.id, c.courseId]));
+  const courseStream = new Map(m.courses.map((c) => [c.id, c.streamId]));
+  const semYear = new Map(m.semesters.map((s) => [s.id, s]));
 
-export async function fetchAssessmentRoster(assessmentId: string): Promise<{ assessment: AssessmentDetail; rows: CadetMarkRow[] }> {
-  const res = await apiRequest<{ assessment: any; lock: { locked: boolean; reason?: string }; canEnter: boolean; rows: { cadet: any; entry: any }[] }>(
-    `${BASE}/marks/assessments/${encodeURIComponent(assessmentId)}/roster`,
-  );
-  const rows: CadetMarkRow[] = res.rows.map((r, i) => ({
-    cadetId: r.cadet.id,
-    entryId: r.entry?.id,
-    serialNo: i + 1,
-    academyNo: r.cadet.academyNumber,
-    cadetName: r.cadet.fullName,
-    marks: r.entry?.marks ?? null,
-    displayMarks: r.entry?.isAbsent ? "AB" : r.entry?.isAtc ? "ATC" : r.entry?.marks !== null && r.entry?.marks !== undefined ? String(r.entry.marks) : "",
-    isAbsent: Boolean(r.entry?.isAbsent),
-    isAtc: Boolean(r.entry?.isAtc),
-    status: rowStatus(r.entry),
-    // undefined (not 1) when no entry exists yet: the server then treats the row as new
-    version: r.entry?.version,
-  }));
-  const a = res.assessment;
-  const anySubmitted = rows.some((r) => r.status === "Submitted" || r.status === "Locked");
-  const assessment: AssessmentDetail = {
-    id: a.id,
-    subjectCode: a.subject?.code ?? "",
-    subjectName: a.subject?.name ?? "",
-    examType: a.examType ?? "",
-    maxMarks: Number(a.maxMarks),
-    entryWindow: a.entryClosesAtIst ? `Closes ${a.entryClosesAtIst}` : "No closing time set",
-    currentStatus: res.lock.locked ? "Locked" : anySubmitted ? "Submitted" : rows.some((r) => r.status !== "Not Entered") ? "In Progress" : "Draft",
-    assignedInstructor: "", // not supplied by the roster endpoint; the UI must not show an invented name
-    classGroup: a.classGroup?.name ?? a.classGroup?.code ?? "",
-    isLocked: Boolean(res.lock.locked),
-    lockReason: res.lock.reason,
-    canEnter: res.canEnter,
-    totalCadets: rows.length,
-    enteredCadets: rows.filter((r) => r.status === "Entered" || r.status === "Submitted" || r.status === "Locked").length,
-    absentCadets: rows.filter((r) => r.isAbsent).length,
-    atcCadets: rows.filter((r) => r.isAtc).length,
-  };
-  return { assessment, rows };
-}
-
-export interface SavedEntry {
-  cadetId: string;
-  id: string;
-  version: number;
-}
-
-/** All-or-nothing on the server. Throws ApiException (409 ROW_ERRORS carries per-row details). */
-export async function saveDraftMarks(assessmentId: string, entries: CadetMarkRow[]): Promise<{ savedCount: number; saved: SavedEntry[] }> {
-  const payload = entries
-    .filter((e) => !e.hasError && e.status !== "Submitted" && e.status !== "Locked")
-    .map((e) => ({
-      cadetId: e.cadetId,
-      marks: e.isAbsent || e.isAtc ? null : e.marks,
-      isAbsent: e.isAbsent,
-      isAtc: e.isAtc,
-      ...(e.version !== undefined ? { expectedVersion: e.version } : {}),
-    }));
-  if (payload.length === 0) return { savedCount: 0, saved: [] };
-  const res = await apiRequest<{ saved: SavedEntry[] }>(`${BASE}/marks/assessments/${encodeURIComponent(assessmentId)}/entries`, {
-    method: "PUT",
-    body: JSON.stringify({ entries: payload }),
-  });
-  return { savedCount: res.saved.length, saved: res.saved };
-}
-
-/** Throws on failure (422 MISSING_MARKS lists the cadets still blank). Returns the server-created submission id. */
-export async function submitMarks(assessmentId: string, note?: string): Promise<{ submissionId: string }> {
-  const res = await apiRequest<{ submission: { id: string } }>(`${BASE}/marks/assessments/${encodeURIComponent(assessmentId)}/submit`, {
-    method: "POST",
-    body: JSON.stringify(note ? { note } : {}),
-  });
-  return { submissionId: res.submission.id };
-}
-
-// ── Status overview / KPIs (derived from real per-assessment status) ──────
-export async function fetchMarksStatusOverview(options: AssessmentOption[]): Promise<MarksStatusOverviewItem[]> {
-  return Promise.all(
-    options.slice(0, 50).map(async (o) => {
-      const s = await apiRequest<any>(`${BASE}/marks/assessments/${encodeURIComponent(o.id)}/status`);
-      const submitted = s.submitted + s.locked > 0 && s.drafts === 0 && s.complete;
-      const item: MarksStatusOverviewItem = {
-        id: o.id,
-        academicYear: "",
-        stream: "",
-        course: "",
-        semester: "",
-        subjectCode: o.subjectCode,
-        subjectName: o.subjectName,
-        assessmentType: o.examType,
-        instructorName: "",
-        eligibleCadets: s.rosterSize,
-        entriesCompleted: s.entered,
-        missingEntries: s.missing.length,
-        submissionStatus: submitted ? "SUBMITTED" : s.drafts > 0 ? "DRAFT" : "PENDING",
-        lockStatus: s.lock?.locked ? "LOCKED" : "OPEN",
-        deadline: o.entryClosesAtIst ?? "",
-        isOverdue: false,
+  const assessments: AssessmentLite[] = list.items
+    .filter((a) => a.status !== "CANCELLED")
+    .map((a) => {
+      const courseId = classCourse.get(a.classGroupId) ?? null;
+      const sem = semYear.get(a.semesterId);
+      return {
+        id: a.id, title: a.title, subjectId: a.subjectId, subjectCode: a.subject?.code ?? "", subjectName: a.subject?.name ?? "",
+        classGroupId: a.classGroupId, classCode: a.classGroup?.code ?? "", className: a.classGroup?.name ?? "",
+        examTypeId: a.examTypeId, examTypeName: a.examType?.name ?? "", semesterId: a.semesterId,
+        maxMarks: Number(a.maxMarks), status: a.status, entryOpensAt: a.entryOpensAt ?? null, entryClosesAt: a.entryClosesAt ?? null, autoLockAt: a.autoLockAt ?? null,
+        courseId, streamId: courseId ? courseStream.get(courseId) ?? null : null, academicYearId: sem?.academicYearId ?? null, semesterLabel: sem?.label ?? null,
       };
-      return item;
-    }),
-  );
+    });
+  return { ...m, assessments };
 }
 
-export function deriveKpis(items: MarksStatusOverviewItem[]): MarksKpiStats {
+/* ───────────── roster / status / writes ───────────── */
+export async function fetchRoster(assessmentId: string): Promise<Roster> {
+  const r = await apiRequest<any>(`${BASE}/marks/assessments/${encodeURIComponent(assessmentId)}/roster`);
   return {
-    pendingEntry: items.filter((i) => i.submissionStatus === "PENDING").length,
-    inProgress: items.filter((i) => i.submissionStatus === "DRAFT").length,
-    submitted: items.filter((i) => i.submissionStatus === "SUBMITTED").length,
-    locked: items.filter((i) => i.lockStatus === "LOCKED").length,
+    assessment: { ...r.assessment, maxMarks: Number(r.assessment.maxMarks) },
+    lock: { locked: !!r.lock?.locked, reason: r.lock?.reason ?? null, source: r.lock?.source },
+    canEnter: !!r.canEnter,
+    rows: r.rows.map((x: any) => ({
+      cadetId: x.cadet.id, academyNumber: x.cadet.academyNumber, fullName: x.cadet.fullName,
+      entry: x.entry ? { id: x.entry.id, marks: num(x.entry.marks), isAbsent: !!x.entry.isAbsent, isAtc: !!x.entry.isAtc, status: x.entry.status, version: x.entry.version } : null,
+    })),
   };
 }
 
-// ── Corrections ──────────────────────────────────────────────────────────
-export async function fetchMarksCorrections(): Promise<MarksCorrectionItem[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/marks/corrections`);
-  return res.items.map((it) => ({
-    id: it.id,
-    marksEntryId: it.marksEntryId,
-    academyNo: it.entry?.cadet?.academyNumber ?? "",
-    cadetName: it.entry?.cadet?.fullName ?? "",
-    subjectCode: it.entry?.assessment?.subject?.code ?? "",
-    subjectName: "",
-    assessmentTitle: it.entry?.assessment?.title ?? "",
-    previousMarks: it.previousMarks,
-    previousAbsent: Boolean(it.previousAbsent),
-    newMarks: it.newMarks,
-    newAbsent: Boolean(it.newAbsent),
-    reason: it.reason,
-    requestedBy: it.requestedBy?.displayName ?? "",
-    requestedAt: it.requestedAtIst ?? it.requestedAt,
-    status: it.status,
-    approvedBy: it.approvedBy?.displayName ?? null,
-    decidedAt: it.decidedAtIst ?? it.decidedAt ?? null,
-    decisionNote: it.decisionNote ?? null,
+export async function fetchEntryStatus(assessmentId: string): Promise<EntryStatus> {
+  const s = await apiRequest<any>(`${BASE}/marks/assessments/${encodeURIComponent(assessmentId)}/status`);
+  return { ...s, lock: { locked: !!s.lock?.locked, reason: s.lock?.reason ?? null } };
+}
+
+export interface DraftEntry { cadetId: string; marks: number | null; isAbsent: boolean; isAtc: boolean; expectedVersion?: number }
+export const saveDraft = (assessmentId: string, entries: DraftEntry[]) =>
+  apiRequest<{ saved: unknown[] }>(`${BASE}/marks/assessments/${encodeURIComponent(assessmentId)}/entries`, { method: "PUT", body: JSON.stringify({ entries }) });
+export const submitMarks = (assessmentId: string, note?: string) =>
+  apiRequest<{ submission: { id: string; entryCount: number } }>(`${BASE}/marks/assessments/${encodeURIComponent(assessmentId)}/submit`, { method: "POST", body: JSON.stringify(note ? { note } : {}) });
+
+/** Status of every visible assessment, fetched with bounded concurrency. A failed row is reported, not hidden or zeroed. */
+export async function fetchStatusRows(assessments: AssessmentLite[]): Promise<StatusRow[]> {
+  const out: StatusRow[] = new Array(assessments.length);
+  let i = 0;
+  const worker = async () => {
+    for (;;) {
+      const k = i++;
+      if (k >= assessments.length) return;
+      const a = assessments[k]!;
+      try { out[k] = { assessment: a, status: await fetchEntryStatus(a.id), error: null }; }
+      catch (e) { out[k] = { assessment: a, status: null, error: e instanceof Error ? e.message : "Failed" }; }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return out;
+}
+
+/* ───────────── corrections ───────────── */
+export async function fetchCorrections(): Promise<CorrectionRow[]> {
+  const r = await apiRequest<{ items: any[] }>(`${BASE}/marks/corrections`);
+  return r.items.map((c) => ({
+    id: c.id, status: c.status, reason: c.reason, decisionNote: c.decisionNote ?? null,
+    previousMarks: num(c.previousMarks), previousAbsent: !!c.previousAbsent, newMarks: num(c.newMarks), newAbsent: !!c.newAbsent,
+    requestedAt: c.requestedAt, decidedAt: c.decidedAt ?? null, requestedById: c.requestedById, approvedById: c.approvedById ?? null,
+    cadetName: c.entry?.cadet?.fullName ?? "", academyNumber: c.entry?.cadet?.academyNumber ?? "",
+    subjectCode: c.entry?.assessment?.subject?.code ?? "", assessmentTitle: c.entry?.assessment?.title ?? "",
+    requestedBy: c.requestedBy?.displayName ?? "", approvedBy: c.approvedBy?.displayName ?? null,
   }));
 }
+export const requestCorrection = (b: { marksEntryId: string; newMarks: number | null; newAbsent: boolean; reason: string }) =>
+  apiRequest<{ correction: { status: string } }>(`${BASE}/marks/corrections`, { method: "POST", body: JSON.stringify(b) });
+export const decideCorrection = (id: string, approve: boolean, note?: string) =>
+  apiRequest(`${BASE}/marks/corrections/${encodeURIComponent(id)}/decide`, { method: "POST", body: JSON.stringify({ approve, ...(note ? { note } : {}) }) });
 
-export async function requestMarksCorrection(data: { marksEntryId: string; newMarks: number | null; newAbsent: boolean; reason: string }): Promise<void> {
-  await apiRequest(`${BASE}/marks/corrections`, { method: "POST", body: JSON.stringify(data) });
-}
-
-export async function decideMarksCorrection(id: string, approve: boolean, note?: string): Promise<void> {
-  await apiRequest(`${BASE}/marks/corrections/${encodeURIComponent(id)}/decide`, { method: "POST", body: JSON.stringify({ approve, ...(note ? { note } : {}) }) });
-}
-
-// ── Locks ────────────────────────────────────────────────────────────────
-export async function fetchMarksLocks(): Promise<MarksLockRecord[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/locks`);
-  return res.items.map((l) => ({
-    id: l.id,
-    scope: l.scope,
-    title: l.assessment?.title ?? l.scope,
-    subjectCode: l.assessment?.subject?.code,
-    classCode: l.assessment?.classGroup?.code,
+/* ───────────── locks ───────────── */
+export async function fetchLocks(): Promise<LockRow[]> {
+  const r = await apiRequest<{ items: any[] }>(`${BASE}/locks`);
+  return r.items.map((l) => ({
+    id: l.id, scope: l.scope, active: !!l.active, reason: l.reason ?? null, approvalRef: l.approvalRef ?? null,
+    lockedAt: l.lockedAt, effectiveFrom: l.effectiveFrom ?? null, unlockedAt: l.unlockedAt ?? null, unlockReason: l.unlockReason ?? null, unlockApprovalRef: l.unlockApprovalRef ?? null,
     lockedBy: l.lockedBy?.displayName ?? "",
-    lockedAt: l.lockedAtIst ?? l.lockedAt,
-    reason: l.reason,
-    active: l.active,
-    unlockedAt: l.unlockedAtIst ?? l.unlockedAt ?? null,
-    unlockedBy: l.unlockedBy?.displayName,
-    unlockReason: l.unlockReason,
+    target: l.assessment ? `${l.assessment.subject?.code ?? ""} · ${l.assessment.title} · ${l.assessment.classGroup?.code ?? ""}` : l.targetUser?.displayName ?? l.scope.replace(/_/g, " ").toLowerCase(),
   }));
 }
-
-export interface CreateLockInput {
-  scope: "GLOBAL" | "ACADEMIC_YEAR" | "COURSE" | "SEMESTER" | "SUBJECT" | "CLASS" | "CLASS_SUBJECT" | "ASSESSMENT" | "USER";
-  assessmentId?: string;
-  classGroupId?: string;
-  subjectId?: string;
-  targetUserId?: string;
-  reason: string;
-  approvalRef?: string;
+export interface LockInput {
+  scope: string; reason: string; assessmentId?: string; classGroupId?: string; subjectId?: string; academicYearId?: string; courseId?: string; semesterId?: string;
+  effectiveFrom?: string; approvalRef?: string;
 }
+export const createLock = (b: LockInput) => apiRequest<{ lock: { id: string } }>(`${BASE}/locks`, { method: "POST", body: JSON.stringify(b) });
+export const unlock = (id: string, reason: string, approvalRef?: string) =>
+  apiRequest(`${BASE}/locks/${encodeURIComponent(id)}/unlock`, { method: "POST", body: JSON.stringify({ reason, ...(approvalRef ? { approvalRef } : {}) }) });
 
-export async function createMarksLock(data: CreateLockInput): Promise<{ id: string }> {
-  const res = await apiRequest<{ lock: { id: string } }>(`${BASE}/locks`, { method: "POST", body: JSON.stringify(data) });
-  return { id: res.lock.id };
-}
-
-export async function unlockMarks(id: string, reason: string, approvalRef?: string): Promise<void> {
-  await apiRequest(`${BASE}/locks/${encodeURIComponent(id)}/unlock`, { method: "POST", body: JSON.stringify({ reason, ...(approvalRef ? { approvalRef } : {}) }) });
-}
-
-// ── Audit history (real, per assessment) ─────────────────────────────────
-export async function fetchAuditHistory(assessmentId: string): Promise<MarksAuditEvent[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/marks/audit?assessmentId=${encodeURIComponent(assessmentId)}&pageSize=100`);
-  return res.items.map((a) => ({
-    id: a.id,
-    timestamp: a.atIst ?? a.at,
-    actorName: a.actorName ?? a.actorId ?? "",
-    actorRole: a.actorRole ?? "",
-    action: a.action,
-    assessmentTitle: "",
-    subjectCode: "",
-    cadetRef: a.cadetId,
-    previousValue: a.previousMarks === null || a.previousMarks === undefined ? undefined : String(a.previousMarks),
-    newValue: a.newMarks === null || a.newMarks === undefined ? undefined : String(a.newMarks),
-    reason: a.reason ?? undefined,
-    ipAddress: a.ip ?? undefined,
-  }));
+/* ───────────── audit ───────────── */
+export async function fetchAudit(assessmentId: string, page: number, pageSize: number, action?: string): Promise<{ items: AuditRow[]; total: number }> {
+  const qs = new URLSearchParams({ assessmentId, page: String(page), pageSize: String(pageSize) });
+  if (action) qs.set("action", action);
+  const r = await apiRequest<{ items: any[]; total: number }>(`${BASE}/marks/audit?${qs.toString()}`);
+  return {
+    total: r.total,
+    items: r.items.map((a) => ({
+      id: a.id, at: a.at, seq: a.seq, action: a.action, cadetId: a.cadetId ?? null, previousMarks: num(a.previousMarks), newMarks: num(a.newMarks),
+      previousFlags: a.previousFlags ?? null, newFlags: a.newFlags ?? null, actorUsername: a.actorUsername ?? null, actorRoles: a.actorRoles ?? null,
+      authContext: a.authContext ?? null, lockContext: a.lockContext ?? null, reason: a.reason ?? null, approvalRef: a.approvalRef ?? null,
+    })),
+  };
 }
