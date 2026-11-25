@@ -5,7 +5,7 @@ import {
   createSubject, updateSubject, mapSubjectToCurriculum, updateMappingCredits, type CurriculumOption,
 } from "../services/academic.service";
 import { apiRequest, errorMessage } from "../../../lib/api";
-import { EmptyState, FieldLabel, NotConfigured, Overlay, Pager, StatusPill, ghostBtn, iconBtn, inputCls, primaryBtn } from "./AcademicUi";
+import { EmptyState, FieldLabel, NotConfigured, Overlay, Pager, StatusPill, ghostBtn, iconBtn, inputCls, primaryBtn } from "../../../components/NdaUi";
 
 interface Props {
   subjects: SubjectItem[];

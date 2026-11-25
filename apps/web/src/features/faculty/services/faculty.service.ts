@@ -1,261 +1,169 @@
 /**
- * Faculty service — real API only. Failures throw; empty results stay empty.
- * No employee numbers, e-mail addresses, departments, supervisors or counts are invented.
+ * Faculty service: real API only. Failures throw; empty results stay empty.
+ * Everything the screens show (department, role, streams, classes, counts) is DERIVED from the server's records:
+ *  - a "subject assignment" is (faculty, subject, class group);
+ *  - a "class assignment" is (faculty, class group, role INSTRUCTOR | COURSE_OIC | HOF) and is a separate record type;
+ *  - a person's role is the highest class role they hold, otherwise Instructor;
+ *  - stream and course come from the class group's course.
  */
-import { apiRequest, errorMessage } from "../../../lib/api";
+import { apiRequest } from "../../../lib/api";
 import type {
-  ClassAssignmentRecord,
-  FacultyAccountItem,
-  FacultyFiltersState,
-  FacultyMember,
-  FacultyStats,
-  SubjectAssignmentRecord,
-  SupervisorRecord,
+  ClassAssignment, ClassRef, ClassRole, Dept, DerivedRole, FacultyRow, FacultySnapshot,
+  RoleOption, SubjectAssignment, UserAccount,
 } from "../types/faculty.types";
 
 const BASE = "/api/v1";
 
-/**
- * Department names for the existing drawers/filters. These are loaded from the real department master
- * (see `loadDepartmentOptions`) — the array starts empty and is filled in place, so nothing is invented.
- * TODO(frontend): components should take these as props from `useFacultyManagement().departments`.
- */
-export const DEFAULT_DEPARTMENTS: string[] = [];
-/** Designation is free text on the server; these are UI suggestions only and are not validated. */
-export const DEFAULT_DESIGNATIONS: string[] = ["Professor", "Associate Professor", "Assistant Professor", "Visiting Lecturer", "Chief Instructor"];
-
-interface DepartmentRow { id: string; code: string; name: string }
-let departmentCache: DepartmentRow[] = [];
-
-export async function loadDepartmentOptions(): Promise<DepartmentRow[]> {
-  const res = await apiRequest<{ items: DepartmentRow[] }>(`${BASE}/masters/departments?pageSize=200`);
-  departmentCache = res.items;
-  DEFAULT_DEPARTMENTS.splice(0, DEFAULT_DEPARTMENTS.length, ...res.items.map((d) => d.name));
-  return res.items;
-}
-
-async function departmentIdFor(name: string): Promise<string> {
-  if (departmentCache.length === 0) await loadDepartmentOptions();
-  const hit = departmentCache.find((d) => d.name === name || d.code === name);
-  if (!hit) throw new Error(`Department "${name}" does not exist. Choose one from the department list.`);
-  return hit.id;
+async function all<T = any>(path: string): Promise<T[]> {
+  const out: T[] = [];
+  const sep = path.includes("?") ? "&" : "?";
+  for (let p = 1; ; p++) {
+    const r = await apiRequest<{ items: T[]; pages: number }>(`${BASE}${path}${sep}page=${p}&pageSize=200`);
+    out.push(...r.items);
+    if (p >= r.pages || r.items.length === 0) break;
+  }
+  return out;
 }
 
 const dateOnly = (v: unknown) => (v ? String(v).slice(0, 10) : "");
+const ROLE_RANK: Record<ClassRole, number> = { HOF: 3, COURSE_OIC: 2, INSTRUCTOR: 1 };
+const ROLE_LABEL: Record<ClassRole, DerivedRole> = { HOF: "HoF", COURSE_OIC: "Course OIC", INSTRUCTOR: "Instructor" };
+export const roleLabel = (r: ClassRole) => ROLE_LABEL[r];
 
-function mapFaculty(it: any, subjectsByFaculty: Map<string, string[]>, classesByFaculty: Map<string, string[]>): FacultyMember {
-  const active = it.active !== false;
-  return {
-    id: it.id,
-    employeeId: it.employeeNo ?? "",
-    fullName: it.fullName,
-    rank: it.rank ?? undefined,
-    department: it.departments?.[0]?.department?.name ?? it.departments?.[0]?.department?.code ?? "",
-    designation: it.designation ?? "",
-    assignedSubjects: subjectsByFaculty.get(it.id) ?? [],
-    assignedClasses: classesByFaculty.get(it.id) ?? [],
-    role: "Instructor", // faculty records carry no HoF/OIC role; supervisor roles come from class assignments
-    status: active ? "Active" : "Inactive",
-    email: it.email ?? undefined,
-    phone: it.phone ?? undefined,
-    userId: it.userId ?? undefined,
-    username: it.user?.username,
-    accountStatus: it.user ? (it.user.status === "ACTIVE" ? "ACTIVE" : it.user.status === "PENDING_PASSWORD_CHANGE" ? "PENDING_PASSWORD_RESET" : "INACTIVE") : "UNLINKED",
-    qualifications: it.qualifications ?? undefined,
-    specialization: it.specialization ?? undefined,
-    activeSubjectCount: it._count?.subjects,
-  };
+let cache: { at: number; value: Promise<FacultySnapshot> } | null = null;
+export function invalidateFaculty() { cache = null; }
+
+/** One consistent snapshot of faculty + assignments + the masters needed to resolve them. Cached 15 s. */
+export function loadFacultySnapshot(): Promise<FacultySnapshot> {
+  if (cache && Date.now() - cache.at < 15_000) return cache.value;
+  const value = build();
+  cache = { at: Date.now(), value };
+  value.catch(() => { if (cache?.value === value) cache = null; });
+  return value;
 }
 
-async function assignmentIndexes() {
-  const [subj, cls] = await Promise.all([
-    apiRequest<{ items: any[] }>(`${BASE}/faculty/assignments`),
-    apiRequest<{ items: any[] }>(`${BASE}/faculty/class-assignments`),
+async function build(): Promise<FacultySnapshot> {
+  const [fac, subjA, clsA, classesRaw, coursesRaw, streamsRaw, depts, subjects] = await Promise.all([
+    all(`/faculty`),
+    apiRequest<{ items: any[] }>(`${BASE}/faculty/assignments?activeOnly=false`),
+    apiRequest<{ items: any[] }>(`${BASE}/faculty/class-assignments?activeOnly=false`),
+    all(`/masters/classes`),
+    all(`/masters/courses`),
+    all(`/masters/academic-streams`),
+    all<Dept>(`/masters/departments`),
+    all(`/masters/subjects`),
   ]);
-  const s = new Map<string, string[]>();
-  for (const a of subj.items) s.set(a.facultyId, [...new Set([...(s.get(a.facultyId) ?? []), a.subject?.code].filter(Boolean))]);
-  const c = new Map<string, string[]>();
-  for (const a of cls.items) c.set(a.facultyId, [...new Set([...(c.get(a.facultyId) ?? []), a.classGroup?.code].filter(Boolean))]);
-  return { subj: subj.items, cls: cls.items, s, c };
-}
-
-export async function fetchFacultyStats(): Promise<FacultyStats> {
-  const [list, idx] = await Promise.all([apiRequest<{ total: number; items: any[] }>(`${BASE}/faculty?pageSize=200`), assignmentIndexes()]);
-  return {
-    totalFaculty: list.total,
-    activeInstructors: list.items.filter((f) => f.active !== false && f.user?.status === "ACTIVE").length,
-    subjectAssignments: idx.subj.length,
-    classAssignments: idx.cls.length,
-  };
-}
-
-export async function fetchFacultyList(params: Partial<FacultyFiltersState>): Promise<{ items: FacultyMember[]; total: number; page: number; pageSize: number; totalPages: number }> {
-  const q = new URLSearchParams();
-  if (params.q) q.set("q", params.q);
-  q.set("page", String(params.page || 1));
-  q.set("pageSize", String(params.pageSize || 10));
-  const [res, idx] = await Promise.all([
-    apiRequest<{ items: any[]; total: number; page: number; pageSize: number; pages: number }>(`${BASE}/faculty?${q.toString()}`),
-    assignmentIndexes(),
-  ]);
-  let items = res.items.map((it) => mapFaculty(it, idx.s, idx.c));
-  // department/status filters are applied to the returned page; the API has no such filters yet
-  if (params.department && params.department !== "ALL") items = items.filter((f) => f.department === params.department);
-  if (params.status && params.status !== "ALL") items = items.filter((f) => f.status === params.status);
-  return { items, total: res.total, page: res.page, pageSize: res.pageSize, totalPages: res.pages };
-}
-
-export interface CreateFacultyInput {
-  fullName: string;
-  employeeNo: string;
-  rank?: string;
-  department: string;
-  designation: string;
-  role?: "Instructor" | "HoF" | "Course OIC";
-  email?: string;
-  phone?: string;
-  qualifications?: string;
-  specialization?: string;
-}
-
-/** Creates the faculty record on the server and returns what the server stored. Throws on any failure. */
-export async function createFacultyMember(data: CreateFacultyInput): Promise<FacultyMember> {
-  const departmentId = await departmentIdFor(data.department);
-  const created = await apiRequest<any>(`${BASE}/faculty`, {
-    method: "POST",
-    body: JSON.stringify({
-      fullName: data.fullName,
-      employeeNo: data.employeeNo || undefined,
-      rank: data.rank || undefined,
-      designation: data.designation || undefined,
-      email: data.email || undefined,
-      phone: data.phone || undefined,
-      qualifications: data.qualifications || undefined,
-      specialization: data.specialization || undefined,
-      departmentIds: [departmentId],
-    }),
-  });
-  return mapFaculty({ ...created, departments: [{ department: { name: data.department } }] }, new Map(), new Map());
-}
-
-export async function updateFacultyMember(id: string, data: Partial<CreateFacultyInput> & { active?: boolean }): Promise<void> {
-  const body: Record<string, unknown> = { ...data };
-  delete body.department;
-  delete body.role;
-  if (data.department) body.departmentIds = [await departmentIdFor(data.department)];
-  await apiRequest(`${BASE}/faculty/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
-}
-
-export async function fetchSubjectAssignments(facultyId?: string): Promise<SubjectAssignmentRecord[]> {
-  const q = facultyId ? `?facultyId=${encodeURIComponent(facultyId)}&activeOnly=false` : "?activeOnly=false";
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/faculty/assignments${q}`);
-  return res.items.map((it) => ({
-    id: it.id,
-    facultyId: it.facultyId,
-    facultyName: it.faculty?.fullName ?? "",
-    facultyEmpId: it.faculty?.employeeNo ?? "",
-    department: "",
-    subjectId: it.subjectId,
-    subjectCode: it.subject?.code ?? "",
-    subjectName: it.subject?.name ?? "",
-    stream: "",
-    course: "",
-    semester: 0,
-    classGroupName: it.classGroup?.code ?? "",
-    fromDate: dateOnly(it.fromDate),
-    endedAt: it.endedAt ?? null,
-    status: it.endedAt ? ("CONCLUDED" as const) : ("ACTIVE" as const),
-  }));
-}
-
-export async function createSubjectAssignment(data: { facultyId: string; subjectId: string; classGroupId: string }): Promise<void> {
-  await apiRequest(`${BASE}/faculty/assignments`, { method: "POST", body: JSON.stringify(data) });
-}
-
-export async function endSubjectAssignment(assignmentId: string): Promise<void> {
-  await apiRequest(`${BASE}/faculty/assignments/${encodeURIComponent(assignmentId)}/end`, { method: "POST" });
-}
-
-export async function fetchClassAssignments(): Promise<ClassAssignmentRecord[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/faculty/class-assignments`);
-  return res.items.map((a) => ({
-    id: a.id,
-    classGroupId: a.classGroupId,
-    classCode: a.classGroup?.code ?? "",
-    className: a.classGroup?.name ?? "",
-    course: "",
-    semester: 0,
-    subjectCode: "",
-    subjectName: a.role,
-    facultyId: a.facultyId,
-    facultyName: a.faculty?.fullName ?? "",
-    facultyEmpId: a.faculty?.employeeNo ?? "",
-    workloadHours: 0, // the API does not track workload; 0 means "not recorded"
-    status: a.endedAt ? ("REPLACED" as const) : ("ACTIVE" as const),
-  }));
-}
-
-export async function createClassAssignment(data: { facultyId: string; classGroupId: string; role: "INSTRUCTOR" | "COURSE_OIC" | "HOF" }): Promise<void> {
-  await apiRequest(`${BASE}/faculty/class-assignments`, { method: "POST", body: JSON.stringify(data) });
-}
-
-export async function endClassAssignment(id: string): Promise<void> {
-  await apiRequest(`${BASE}/faculty/class-assignments/${encodeURIComponent(id)}/end`, { method: "POST" });
-}
-
-/** HoF / Course-OIC responsibilities are the class assignments with those roles. */
-export async function fetchSupervisors(): Promise<SupervisorRecord[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/faculty/class-assignments`);
-  const sup = res.items.filter((a) => a.role === "HOF" || a.role === "COURSE_OIC");
-  return sup.map((a) => ({
-    id: a.id,
-    facultyId: a.facultyId,
-    name: a.faculty?.fullName ?? "",
-    employeeId: a.faculty?.employeeNo ?? "",
-    designation: "",
-    role: a.role === "HOF" ? ("HoF" as const) : ("Course OIC" as const),
-    department: "",
-    assignedScope: a.classGroup?.code ?? "",
-    instructorsCount: res.items.filter((x) => x.classGroupId === a.classGroupId && x.role === "INSTRUCTOR").length,
-    classesCount: 1,
-    marksProgress: 0, // not computed by this view; see the marks status overview for real progress
-    status: "ACTIVE" as const,
-  }));
-}
-
-const userStatus = (s: string): FacultyAccountItem["status"] =>
-  s === "ACTIVE" ? "ACTIVE" : s === "LOCKED" ? "LOCKED" : s === "DISABLED" ? "INACTIVE" : s === "SUSPENDED" ? "SUSPENDED" : "INACTIVE";
-
-export async function fetchFacultyAccounts(): Promise<FacultyAccountItem[]> {
-  const res = await apiRequest<{ items: any[] }>(`${BASE}/admin/users?pageSize=100`);
-  return res.items.map((u) => ({
-    id: u.id,
-    userId: u.id,
-    username: u.username,
-    displayName: u.displayName,
-    employeeId: u.employeeId ?? undefined,
-    email: u.email ?? undefined,
-    roles: (u.roles ?? u.roleAssignments?.map((r: any) => r.role ?? r) ?? []).map((r: any) => (typeof r === "string" ? r : r.name ?? r.code)),
-    status: userStatus(u.status),
-    mustChangePassword: Boolean(u.mustChangePassword),
-    lastLoginAt: u.lastLoginAt ?? null,
-    createdAt: dateOnly(u.createdAt),
-  }));
-}
-
-/**
- * Resets the credentials on the server. The temporary password is shown ONCE to the administrator, who must hand it
- * over through an approved channel; the system does not dispatch it anywhere. A failure is reported as a failure.
- */
-export async function resetTemporaryPassword(userId: string): Promise<{ success: boolean; message: string; temporaryPassword?: string }> {
-  try {
-    const res = await apiRequest<{ temporaryPassword: string }>(`${BASE}/admin/users/${encodeURIComponent(userId)}/reset-credentials`, { method: "POST" });
+  const streamName = new Map(streamsRaw.map((s) => [s.id, s.name as string]));
+  const courses = coursesRaw.map((c) => ({ id: c.id as string, code: c.code as string, name: c.name as string, streamId: (c.streamId ?? null) as string | null }));
+  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const classes: ClassRef[] = classesRaw.map((c) => {
+    const course = courseById.get(c.courseId);
     return {
-      success: true,
-      temporaryPassword: res.temporaryPassword,
-      message: `Temporary password: ${res.temporaryPassword} - shown once. Hand it over through an approved channel; the user must change it at next sign-in.`,
+      id: c.id, code: c.code, name: c.name, active: c.active !== false,
+      courseId: c.courseId ?? null, courseCode: course?.code ?? null,
+      streamId: course?.streamId ?? null, streamName: course?.streamId ? streamName.get(course.streamId) ?? null : null,
+      semesterLabel: c.semester?.label ?? null,
     };
-  } catch (e) {
-    return { success: false, message: `Password was NOT reset: ${errorMessage(e)}` };
-  }
+  });
+  const classById = new Map(classes.map((c) => [c.id, c]));
+  const deptById = new Map(depts.map((d) => [d.id, d]));
+
+  const subjectAssignments: SubjectAssignment[] = subjA.items.map((a) => {
+    const c = classById.get(a.classGroupId);
+    return {
+      id: a.id, facultyId: a.facultyId, facultyName: a.faculty?.fullName ?? "", employeeNo: null,
+      subjectId: a.subjectId, subjectCode: a.subject?.code ?? "", subjectName: a.subject?.name ?? "",
+      classGroupId: a.classGroupId, classCode: a.classGroup?.code ?? c?.code ?? "",
+      courseCode: c?.courseCode ?? null, streamName: c?.streamName ?? null, semesterLabel: c?.semesterLabel ?? null,
+      fromDate: dateOnly(a.fromDate), endedAt: a.endedAt ?? null,
+    };
+  });
+  const classAssignments: ClassAssignment[] = clsA.items.map((a) => {
+    const c = classById.get(a.classGroupId);
+    return {
+      id: a.id, facultyId: a.facultyId, facultyName: a.faculty?.fullName ?? "", employeeNo: null,
+      classGroupId: a.classGroupId, classCode: a.classGroup?.code ?? c?.code ?? "", className: a.classGroup?.name ?? c?.name ?? "",
+      courseCode: c?.courseCode ?? null, streamName: c?.streamName ?? null, semesterLabel: c?.semesterLabel ?? null,
+      role: a.role as ClassRole, fromDate: dateOnly(a.fromDate), endedAt: a.endedAt ?? null,
+    };
+  });
+
+  const empById = new Map(fac.map((f) => [f.id, f.employeeNo ?? null]));
+  for (const a of subjectAssignments) a.employeeNo = empById.get(a.facultyId) ?? null;
+  for (const a of classAssignments) a.employeeNo = empById.get(a.facultyId) ?? null;
+
+  const faculty: FacultyRow[] = fac.map((f) => {
+    const subjects = subjectAssignments.filter((a) => a.facultyId === f.id && !a.endedAt);
+    const classesA = classAssignments.filter((a) => a.facultyId === f.id && !a.endedAt);
+    const top = classesA.reduce<ClassRole | null>((best, a) => (!best || ROLE_RANK[a.role] > ROLE_RANK[best] ? a.role : best), null);
+    const classIds = new Set([...subjects.map((s) => s.classGroupId), ...classesA.map((c) => c.classGroupId)]);
+    const refs = [...classIds].map((id) => classById.get(id)).filter(Boolean) as ClassRef[];
+    return {
+      id: f.id, employeeNo: f.employeeNo ?? null, fullName: f.fullName, rank: f.rank ?? null, designation: f.designation ?? null,
+      email: f.email ?? null, phone: f.phone ?? null, qualifications: f.qualifications ?? null, specialization: f.specialization ?? null,
+      active: f.active !== false,
+      departments: (f.departments ?? []).map((d: any) => deptById.get(d.departmentId) ?? { id: d.departmentId, code: d.department?.code ?? "", name: d.department?.code ?? "" }),
+      userId: f.userId ?? null, username: f.user?.username ?? null, accountStatus: f.user?.status ?? null,
+      subjects, classes: classesA,
+      role: top ? ROLE_LABEL[top] : "Instructor",
+      streamIds: [...new Set(refs.map((r) => r.streamId).filter(Boolean) as string[])],
+      courseIds: [...new Set(refs.map((r) => r.courseId).filter(Boolean) as string[])],
+    };
+  });
+
+  return {
+    faculty, subjectAssignments, classAssignments, classes,
+    streams: streamsRaw.map((s) => ({ id: s.id, name: s.name })),
+    courses, departments: depts,
+    subjects: subjects.map((s) => ({ id: s.id, code: s.code, name: s.name, active: s.active !== false })),
+    truncated: subjA.items.length >= 500 || clsA.items.length >= 500,
+  };
 }
+
+/* ───────────── writes (each invalidates the snapshot) ───────────── */
+const w = async <T,>(p: Promise<T>) => { const r = await p; invalidateFaculty(); return r; };
+
+export interface FacultyInput {
+  fullName: string; employeeNo?: string; rank?: string; designation?: string; email?: string; phone?: string;
+  qualifications?: string; specialization?: string; departmentIds: string[]; active?: boolean;
+}
+const clean = (d: FacultyInput) => {
+  const b: Record<string, unknown> = { fullName: d.fullName, departmentIds: d.departmentIds };
+  for (const k of ["employeeNo", "rank", "designation", "email", "phone", "qualifications", "specialization"] as const) if (d[k]?.trim()) b[k] = d[k]!.trim();
+  return b;
+};
+export const createFaculty = (d: FacultyInput) => w(apiRequest<any>(`${BASE}/faculty`, { method: "POST", body: JSON.stringify(clean(d)) }));
+export const updateFaculty = (id: string, d: FacultyInput) =>
+  w(apiRequest<any>(`${BASE}/faculty/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ ...clean(d), active: d.active ?? true }) }));
+
+export const createSubjectAssignment = (b: { facultyId: string; subjectId: string; classGroupId: string }) =>
+  w(apiRequest(`${BASE}/faculty/assignments`, { method: "POST", body: JSON.stringify(b) }));
+export const endSubjectAssignment = (id: string) => w(apiRequest(`${BASE}/faculty/assignments/${encodeURIComponent(id)}/end`, { method: "POST" }));
+export const createClassAssignment = (b: { facultyId: string; classGroupId: string; role: ClassRole }) =>
+  w(apiRequest(`${BASE}/faculty/class-assignments`, { method: "POST", body: JSON.stringify(b) }));
+export const endClassAssignment = (id: string) => w(apiRequest(`${BASE}/faculty/class-assignments/${encodeURIComponent(id)}/end`, { method: "POST" }));
+
+/* ───────────── accounts ───────────── */
+export async function fetchAccounts(): Promise<UserAccount[]> {
+  const users = await all(`/admin/users`);
+  return users
+    .filter((u) => u.faculty?.id)
+    .map((u) => ({
+      id: u.id, username: u.username, displayName: u.displayName, employeeId: u.employeeId ?? null, email: u.email ?? null,
+      status: u.status, mustChangePassword: Boolean(u.mustChangePassword), lastLoginAt: u.lastLoginAt ?? null,
+      roles: (u.roleAssignments ?? []).map((r: any) => ({ code: r.role.code, name: r.role.name })), facultyId: u.faculty.id,
+    }));
+}
+export async function fetchRoles(): Promise<RoleOption[]> {
+  const r = await apiRequest<{ roles: RoleOption[] }>(`${BASE}/admin/roles`);
+  return r.roles;
+}
+/** Returns the one-time temporary password. The caller must show it once and never store it. */
+export const createLogin = (facultyId: string, username: string) =>
+  w(apiRequest<{ username: string; temporaryPassword: string }>(`${BASE}/faculty/${encodeURIComponent(facultyId)}/create-login`, { method: "POST", body: JSON.stringify({ username }) }));
+export const resetCredentials = (userId: string) =>
+  apiRequest<{ temporaryPassword: string }>(`${BASE}/admin/users/${encodeURIComponent(userId)}/reset-credentials`, { method: "POST" });
+export const setAccountStatus = (userId: string, status: "ACTIVE" | "DISABLED", reason: string) =>
+  w(apiRequest(`${BASE}/admin/users/${encodeURIComponent(userId)}/status`, { method: "POST", body: JSON.stringify({ status, reason }) }));
+export const setAccountRoles = (userId: string, roleCodes: string[]) =>
+  w(apiRequest(`${BASE}/admin/users/${encodeURIComponent(userId)}/roles`, { method: "PUT", body: JSON.stringify({ roleCodes }) }));

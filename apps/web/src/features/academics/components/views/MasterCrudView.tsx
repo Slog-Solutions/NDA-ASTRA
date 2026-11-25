@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Search, RotateCcw, Edit2, X } from "lucide-react";
 import { apiRequest, errorMessage } from "../../../../lib/api";
-import { EmptyState, FieldLabel, NotConfigured, Overlay, Pager, StatusPill, ghostBtn, iconBtn, inputCls, primaryBtn } from "../AcademicUi";
+import { EmptyState, FieldLabel, NotConfigured, Overlay, Pager, StatusPill, ghostBtn, iconBtn, inputCls, primaryBtn } from "../../../../components/NdaUi";
 
 type Row = Record<string, any>;
 type Opt = { value: string; label: string };

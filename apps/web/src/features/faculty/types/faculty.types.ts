@@ -1,114 +1,104 @@
-export type FacultyAcademicRole = "Instructor" | "HoF" | "Course OIC";
-export type FacultyStatus = "Active" | "Inactive" | "On Leave";
+export type FacultyTabType = "directory" | "subject-assignments" | "class-assignments" | "supervisors" | "accounts";
+export type ClassRole = "INSTRUCTOR" | "COURSE_OIC" | "HOF";
+export type DerivedRole = "Instructor" | "Course OIC" | "HoF";
 
-export interface FacultyMember {
+export interface Dept { id: string; code: string; name: string }
+
+/** A class group with its course / stream / semester resolved from the masters. */
+export interface ClassRef {
   id: string;
-  employeeId: string;
-  fullName: string;
-  rank?: string;
-  avatarUrl?: string;
-  department: string;
-  designation: string;
-  assignedSubjects: string[];
-  assignedClasses: string[];
-  role: FacultyAcademicRole;
-  status: FacultyStatus;
-  email?: string;
-  phone?: string;
-  userId?: string;
-  username?: string;
-  accountStatus?: "ACTIVE" | "INACTIVE" | "PENDING_PASSWORD_RESET" | "UNLINKED";
-  qualifications?: string;
-  joiningDate?: string;
-  specialization?: string;
-  activeSubjectCount?: number;
+  code: string;
+  name: string;
+  active: boolean;
+  courseId: string | null;
+  courseCode: string | null;
+  streamId: string | null;
+  streamName: string | null;
+  semesterLabel: string | null;
 }
 
-export interface FacultyStats {
-  totalFaculty: number;
-  activeInstructors: number;
-  subjectAssignments: number;
-  classAssignments: number;
-}
-
-export interface SubjectAssignmentRecord {
+export interface SubjectAssignment {
   id: string;
   facultyId: string;
   facultyName: string;
-  facultyEmpId: string;
-  department: string;
+  employeeNo: string | null;
   subjectId: string;
   subjectCode: string;
   subjectName: string;
-  stream: string;
-  course: string;
-  semester: number;
-  classGroupName: string;
+  classGroupId: string;
+  classCode: string;
+  courseCode: string | null;
+  streamName: string | null;
+  semesterLabel: string | null;
   fromDate: string;
-  endedAt?: string | null;
-  status: "ACTIVE" | "CONCLUDED" | "REASSIGNED";
+  endedAt: string | null;
 }
 
-export interface ClassAssignmentRecord {
+export interface ClassAssignment {
   id: string;
+  facultyId: string;
+  facultyName: string;
+  employeeNo: string | null;
   classGroupId: string;
   classCode: string;
   className: string;
-  course: string;
-  semester: number;
-  subjectCode: string;
-  subjectName: string;
-  facultyId: string;
-  facultyName: string;
-  facultyEmpId: string;
-  workloadHours: number;
-  status: "ACTIVE" | "PENDING" | "REPLACED";
+  courseCode: string | null;
+  streamName: string | null;
+  semesterLabel: string | null;
+  role: ClassRole;
+  fromDate: string;
+  endedAt: string | null;
 }
 
-export interface SupervisorRecord {
+export interface FacultyRow {
   id: string;
-  facultyId: string;
-  name: string;
-  employeeId: string;
-  rank?: string;
-  designation: string;
-  role: "HoF" | "Course OIC";
-  department: string;
-  assignedScope: string;
-  instructorsCount: number;
-  classesCount: number;
-  marksProgress: number; // percentage 0-100
-  status: "ACTIVE" | "INACTIVE";
+  employeeNo: string | null;
+  fullName: string;
+  rank: string | null;
+  designation: string | null;
+  email: string | null;
+  phone: string | null;
+  qualifications: string | null;
+  specialization: string | null;
+  active: boolean;
+  departments: Dept[];
+  userId: string | null;
+  username: string | null;
+  accountStatus: string | null;
+  /** Active records only. */
+  subjects: SubjectAssignment[];
+  classes: ClassAssignment[];
+  /** Highest supervisory class role held (HoF > Course OIC > Instructor). */
+  role: DerivedRole;
+  /** Streams / courses this person teaches in or supervises, derived from active assignments. */
+  streamIds: string[];
+  courseIds: string[];
 }
 
-export interface FacultyAccountItem {
+export interface FacultySnapshot {
+  faculty: FacultyRow[];
+  subjectAssignments: SubjectAssignment[];
+  classAssignments: ClassAssignment[];
+  classes: ClassRef[];
+  streams: { id: string; name: string }[];
+  courses: { id: string; code: string; name: string; streamId: string | null }[];
+  departments: Dept[];
+  subjects: { id: string; code: string; name: string; active: boolean }[];
+  /** Assignment lists are capped by the server at 500 rows each. */
+  truncated: boolean;
+}
+
+export interface UserAccount {
   id: string;
-  userId: string;
   username: string;
   displayName: string;
-  employeeId?: string;
-  email?: string;
-  roles: string[];
-  status: "ACTIVE" | "INACTIVE" | "SUSPENDED" | "LOCKED";
-  mustChangePassword: boolean;
-  lastLoginAt?: string | null;
-  createdAt: string;
-}
-
-export interface FacultyFiltersState {
-  department: string;
-  stream: string;
-  course: string;
-  role: string;
+  employeeId: string | null;
+  email: string | null;
   status: string;
-  q: string;
-  page: number;
-  pageSize: number;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  roles: { code: string; name: string }[];
+  facultyId: string | null;
 }
 
-export type FacultyTabType =
-  | "directory"
-  | "subject-assignments"
-  | "class-assignments"
-  | "supervisors"
-  | "accounts";
+export interface RoleOption { id: string; code: string; name: string; description?: string | null }

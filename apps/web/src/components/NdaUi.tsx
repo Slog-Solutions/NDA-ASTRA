@@ -123,3 +123,62 @@ export const Pager: React.FC<{
     </div>
   );
 };
+
+/** Route-driven tab strip: a CSS grid (never a scroller) so every tab stays visible. */
+export function NdaTabs<K extends string>({ tabs, active, onSelect, label }: {
+  tabs: { id: K; label: string; icon: React.ElementType }[]; active: K; onSelect: (k: K) => void; label: string;
+}) {
+  const cols = tabs.length;
+  return (
+    <div role="tablist" aria-label={label} style={{ ["--cols" as string]: cols }} className="grid grid-cols-2 sm:grid-cols-[repeat(var(--cols),minmax(0,1fr))] bg-white rounded-xl border border-[#E8DDCE] shadow-[0_2px_8px_rgba(61,13,25,0.06)] overflow-hidden">
+      {tabs.map((t, i) => {
+        const Icon = t.icon;
+        const on = active === t.id;
+        return (
+          <button
+            key={t.id} type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onSelect(t.id)}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+              e.preventDefault();
+              const n = (i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
+              onSelect(tabs[n]!.id);
+              (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
+            }}
+            className={`relative min-h-[56px] px-2 py-2.5 flex items-center justify-center gap-2 border-b border-r border-[#F0E6D8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C5A059] ${on ? "bg-[#FAF6EE] text-[#7A1526] font-bold" : "text-[#5A4B42] hover:bg-[#FCF9F5] hover:text-[#231A17]"}`}
+          >
+            <Icon className={`w-[18px] h-[18px] shrink-0 ${on ? "text-[#7A1526]" : "text-[#8C7A6B]"}`} strokeWidth={on ? 2.1 : 1.7} />
+            <span className="text-[13px] leading-tight text-center">{t.label}</span>
+            {on && <span aria-hidden="true" className="absolute bottom-0 inset-x-0 h-[3px] bg-[#7A1526]" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export const CadetLikeAvatar: React.FC<{ name: string; size?: number }> = ({ name, size = 36 }) => {
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+  return (
+    <div aria-hidden="true" style={{ width: size, height: size, fontSize: size * 0.36 }} className="rounded-full bg-gradient-to-br from-[#F3E7D3] to-[#E6D3B3] border border-[#D5C6B5] text-[#50131E] font-bold flex items-center justify-center shrink-0 select-none">{initials}</div>
+  );
+};
+
+/** "A, B +2" with the full list as the tooltip. Empty lists render the given neutral text. */
+export const Summary: React.FC<{ items: string[]; empty?: string; max?: number }> = ({ items, empty = "Not assigned", max = 2 }) => {
+  if (items.length === 0) return <span className="text-[12px] italic text-[#8C7A6B]">{empty}</span>;
+  const shown = items.slice(0, max).join(", ");
+  return <span title={items.join(", ")} className="cursor-help">{shown}{items.length > max && <span className="ml-1 text-[11.5px] font-semibold text-[#7A1526]">+{items.length - max}</span>}</span>;
+};
+
+export const downloadCsv = (name: string, head: string[], rows: unknown[][]) => {
+  const cell = (v: unknown) => {
+    let s = v == null ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  const blob = new Blob(["﻿" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `${name}_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+};

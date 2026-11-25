@@ -1,235 +1,71 @@
-import React, { useState } from "react";
-import { Sidebar } from "../../dashboard/components/Sidebar";
-import { TopNav } from "../../dashboard/components/TopNav";
-import { FacultyHeaderBanner } from "../components/FacultyHeaderBanner";
-import { FacultyKpiGrid } from "../components/FacultyKpiGrid";
-import { FacultyNavTabs } from "../components/FacultyNavTabs";
-import { FacultyFilterBar } from "../components/FacultyFilterBar";
-import { FacultyTable } from "../components/FacultyTable";
-import { AddInstructorDrawer } from "../components/AddInstructorDrawer";
-import { EditInstructorDrawer } from "../components/EditInstructorDrawer";
-import { FacultyProfileDrawer } from "../components/FacultyProfileDrawer";
-import { BulkFacultyImportModal } from "../components/BulkFacultyImportModal";
-import { SubjectAssignmentsView } from "../components/views/SubjectAssignmentsView";
-import { ClassAssignmentsView } from "../components/views/ClassAssignmentsView";
-import { SupervisorsView } from "../components/views/SupervisorsView";
-import { FacultyAccountsView } from "../components/views/FacultyAccountsView";
-import { useFacultyManagement } from "../hooks/useFacultyManagement";
-import { FacultyTabType, FacultyMember } from "../types/faculty.types";
+import React, { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Users, GraduationCap, BookOpen, Monitor, Star, ShieldCheck } from "lucide-react";
+import { NdaPageShell, NdaHero, NdaKpiRow } from "../../../components/NdaPageShell";
+import { NdaTabs } from "../../../components/NdaUi";
+import { FacultyDirectory } from "../components/FacultyDirectory";
+import { SubjectAssignmentsView, ClassAssignmentsView } from "../components/AssignmentViews";
+import { AccountsView } from "../components/AccountsView";
+import { invalidateFaculty, loadFacultySnapshot } from "../services/faculty.service";
+import { errorMessage } from "../../../lib/api";
+import { useAuth } from "../../../context/AuthContext";
+import type { FacultySnapshot, FacultyTabType } from "../types/faculty.types";
 
-interface FacultyPageProps {
-  initialTab?: FacultyTabType;
-}
+const TABS: { id: FacultyTabType; label: string; icon: React.ElementType }[] = [
+  { id: "directory", label: "Instructor Directory", icon: Users },
+  { id: "subject-assignments", label: "Subject Assignments", icon: BookOpen },
+  { id: "class-assignments", label: "Class Assignments", icon: Monitor },
+  { id: "supervisors", label: "HoF & Course OIC", icon: Star },
+  { id: "accounts", label: "User Accounts & Roles", icon: ShieldCheck },
+];
+const KEYS = TABS.map((t) => t.id as string);
 
-export const FacultyPage: React.FC<FacultyPageProps> = ({ initialTab = "directory" }) => {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
+export const FacultyPage: React.FC<{ initialTab?: FacultyTabType }> = ({ initialTab = "directory" }) => {
+  const { tab } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+  const active: FacultyTabType = KEYS.includes(tab ?? "") ? (tab as FacultyTabType) : initialTab;
+  const { permissions } = useAuth();
+  const can = (p: string) => permissions.includes(p);
 
-  const {
-    activeTab,
-    setActiveTab,
-    stats,
-    filters,
-    updateFilter,
-    facultyList,
-    totalFaculty,
-    totalPages,
-    isLoading,
-    selectedFaculty,
-    handleOpenProfile,
-    handleOpenEdit,
-    isAddDrawerOpen,
-    setIsAddDrawerOpen,
-    isEditDrawerOpen,
-    setIsEditDrawerOpen,
-    isProfileDrawerOpen,
-    setIsProfileDrawerOpen,
-    isImportModalOpen,
-    setIsImportModalOpen,
-    refetch,
-  } = useFacultyManagement(initialTab);
+  const [snap, setSnap] = useState<FacultySnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const handleToggleTheme = () => {
-    setIsDarkMode(!isDarkMode);
-    if (!isDarkMode) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
-  };
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setSnap(await loadFacultySnapshot()); setError(null); }
+    catch (e) { setSnap(null); setError(errorMessage(e, "Could not load faculty data")); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const changed = useCallback(() => { invalidateFaculty(); void load(); }, [load]);
+  const retry = useCallback(() => { invalidateFaculty(); void load(); }, [load]);
 
-  const handleExportCSV = () => {
-    const headers = [
-      "Employee ID",
-      "Full Name",
-      "Department",
-      "Designation",
-      "Assigned Subjects",
-      "Assigned Classes",
-      "Role",
-      "Status",
-    ];
-    const rows = facultyList.map((f) => [
-      f.employeeId,
-      `"${f.fullName}"`,
-      `"${f.department}"`,
-      `"${f.designation}"`,
-      `"${f.assignedSubjects.join(", ")}"`,
-      `"${f.assignedClasses.join(", ")}"`,
-      f.role,
-      f.status,
-    ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `NDA_Faculty_Roster_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const activeSubj = snap?.subjectAssignments.filter((a) => !a.endedAt) ?? [];
+  const activeCls = snap?.classAssignments.filter((a) => !a.endedAt) ?? [];
+  const activeFaculty = snap?.faculty.filter((f) => f.active).length ?? 0;
+  const teaching = new Set(activeSubj.map((a) => a.facultyId)).size;
+  const crumb = { directory: "Instructor Directory", "subject-assignments": "Subject Assignments", "class-assignments": "Class Assignments", supervisors: "HoF & Course OIC", accounts: "User Accounts & Roles" }[active];
+
+  const common = { snap, loading, error, onRetry: retry, onChanged: changed, canAssign: can("faculty.assign") };
 
   return (
-    <div className="min-h-screen bg-[#F5EDE1] dark:bg-[#140D0C] flex flex-col font-sans transition-colors duration-200">
-      {/* Global Left Maroon Sidebar */}
-      <Sidebar
-        isCollapsed={sidebarCollapsed}
-        isMobileOpen={isMobileOpen}
-        onCloseMobile={() => setIsMobileOpen(false)}
-        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
-      />
+    <NdaPageShell crumbs={["Faculty & Instructors", crumb]}>
+      <NdaHero icon={<Users />} title="Faculty & Instructor Management" subtitle="Manage faculty profiles, academic assignments, roles and instructional responsibilities." />
+      <NdaKpiRow loading={loading && !snap} error={snap ? null : error} onRetry={retry} cards={[
+        { title: "Total Faculty", value: snap?.faculty.length, sub: "Faculty records on file", icon: <Users strokeWidth={1.8} />, iconBg: "bg-[#7A1526]", tint: "bg-white" },
+        { title: "Active Instructors", value: activeFaculty, sub: `Marked active (${snap ? snap.faculty.length - activeFaculty : 0} inactive)`, icon: <GraduationCap strokeWidth={1.8} />, iconBg: "bg-[#1E4E8C]", tint: "bg-[#F6F9FE]" },
+        { title: "Subject Assignments", value: activeSubj.length, sub: `Active, ${teaching} faculty teaching`, icon: <BookOpen strokeWidth={1.8} />, iconBg: "bg-[#B87A28]", tint: "bg-[#FFFAF0]" },
+        { title: "Class Assignments", value: activeCls.length, sub: "Active class responsibilities", icon: <Monitor strokeWidth={1.8} />, iconBg: "bg-[#237844]", tint: "bg-[#F5FBF7]" },
+      ]} />
+      <NdaTabs label="Faculty management sections" tabs={TABS} active={active} onSelect={(k) => navigate(k === "directory" ? "/faculty" : `/faculty/${k}`)} />
 
-      {/* Main Workspace Area */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ml-0 ${
-          sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"
-        }`}
-      >
-        {/* Ivory Top Navigation */}
-        <TopNav
-          onToggleSidebar={() => {
-            if (window.innerWidth < 768) {
-              setIsMobileOpen(!isMobileOpen);
-            } else {
-              setSidebarCollapsed(!sidebarCollapsed);
-            }
-          }}
-          isDarkMode={isDarkMode}
-          onToggleTheme={handleToggleTheme}
-        />
-
-        {/* Scrollable Main Content Canvas */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1780px] w-full mx-auto">
-          {/* Maroon Academy Header Banner */}
-          <FacultyHeaderBanner />
-
-          {/* Four Academic KPI Metric Cards */}
-          <FacultyKpiGrid
-            stats={stats}
-            onCardClick={(tabKey) => setActiveTab(tabKey)}
-          />
-
-          {/* Horizontal Faculty Management Navigation Tabs */}
-          <FacultyNavTabs
-            activeTab={activeTab}
-            onSelectTab={(tabKey) => setActiveTab(tabKey)}
-          />
-
-          {/* Module Content Area */}
-          {activeTab === "directory" && (
-            <div className="rounded-2xl border border-[#E8DDCE] dark:border-[#3D2C28] shadow-[0_4px_16px_rgba(0,0,0,0.04)] overflow-hidden">
-              <FacultyFilterBar
-                filters={filters}
-                onFilterChange={updateFilter}
-                onAddInstructor={() => setIsAddDrawerOpen(true)}
-                onImport={() => setIsImportModalOpen(true)}
-                onExport={handleExportCSV}
-              />
-
-              <FacultyTable
-                facultyList={facultyList}
-                total={totalFaculty}
-                page={filters.page}
-                pageSize={filters.pageSize}
-                totalPages={totalPages}
-                onPageChange={(p) => updateFilter("page", p)}
-                onPageSizeChange={(sz) => updateFilter("pageSize", sz)}
-                onViewProfile={handleOpenProfile}
-                onEditFaculty={handleOpenEdit}
-                isLoading={isLoading}
-              />
-            </div>
-          )}
-
-          {activeTab === "subject-assignments" && (
-            <SubjectAssignmentsView facultyList={facultyList} />
-          )}
-
-          {activeTab === "class-assignments" && (
-            <ClassAssignmentsView />
-          )}
-
-          {activeTab === "supervisors" && (
-            <SupervisorsView />
-          )}
-
-          {activeTab === "accounts" && (
-            <FacultyAccountsView />
-          )}
-
-          {/* Institutional Developer Attribution Footer */}
-          <footer
-            className="mt-8 py-4 flex items-center justify-center select-none"
-            aria-label="Application Credits"
-          >
-            <div className="flex items-center justify-center w-full max-w-xl">
-              <div
-                className="flex-1 h-px bg-gradient-to-r from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-              <span className="font-serif italic text-[#7C6E65] dark:text-[#D4AF37] text-xs px-4 tracking-wider whitespace-nowrap">
-                Developed by SLOG Solutions Pvt. Ltd.
-              </span>
-              <div
-                className="flex-1 h-px bg-gradient-to-l from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-            </div>
-          </footer>
-        </main>
-      </div>
-
-      {/* Drawers and Modals */}
-      <AddInstructorDrawer
-        isOpen={isAddDrawerOpen}
-        onClose={() => setIsAddDrawerOpen(false)}
-        onSuccess={() => refetch()}
-      />
-
-      <EditInstructorDrawer
-        isOpen={isEditDrawerOpen}
-        onClose={() => setIsEditDrawerOpen(false)}
-        faculty={selectedFaculty}
-        onSuccess={() => refetch()}
-      />
-
-      <FacultyProfileDrawer
-        isOpen={isProfileDrawerOpen}
-        onClose={() => setIsProfileDrawerOpen(false)}
-        faculty={selectedFaculty}
-        onEdit={(fac) => {
-          setIsProfileDrawerOpen(false);
-          handleOpenEdit(fac);
-        }}
-      />
-
-      <BulkFacultyImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onSuccess={() => refetch()}
-      />
-    </div>
+      {active === "directory" && <FacultyDirectory {...common} canManage={can("faculty.manage")} canAccounts={can("users.read")} />}
+      {active === "subject-assignments" && <SubjectAssignmentsView {...common} />}
+      {active === "class-assignments" && <ClassAssignmentsView {...common} mode="all" />}
+      {active === "supervisors" && <ClassAssignmentsView {...common} mode="supervisors" />}
+      {active === "accounts" && <AccountsView snap={snap} onChanged={changed} perms={{ read: can("users.read"), manage: can("users.manage"), reset: can("users.reset_credentials"), roles: can("roles.assign"), createLogin: can("faculty.manage") && (can("users.manage") || can("roles.assign")) }} />}
+    </NdaPageShell>
   );
 };
 

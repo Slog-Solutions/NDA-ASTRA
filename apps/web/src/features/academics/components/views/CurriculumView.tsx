@@ -3,7 +3,7 @@ import { Plus, Trash2, CheckCircle2, X, Award } from "lucide-react";
 import { apiRequest, errorMessage } from "../../../../lib/api";
 import { fetchCurriculum } from "../../services/academic.service";
 import type { CurriculumMappingItem } from "../../types/academic.types";
-import { EmptyState, FieldLabel, Overlay, ghostBtn, iconBtn, inputCls, primaryBtn } from "../AcademicUi";
+import { EmptyState, FieldLabel, Overlay, ghostBtn, iconBtn, inputCls, primaryBtn } from "../../../../components/NdaUi";
 
 type Opt = { id: string; label: string };
 const BASE = "/api/v1/masters";
