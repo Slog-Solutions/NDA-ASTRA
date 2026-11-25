@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -16,6 +16,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
+import { fetchAcademicYears } from "../services/dashboard.service";
 
 interface SidebarProps {
   isCollapsed: boolean;
@@ -199,14 +200,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   isMobileOpen = false,
   onCloseMobile,
-  academicYears = [
-    { id: "2024-25", label: "2024–25", isCurrent: false },
-    { id: "2025-26", label: "2025–26", isCurrent: false },
-    { id: "2026-27", label: "2026–27", isCurrent: true },
-  ],
-  selectedYear = "2024-25",
+  academicYears: academicYearsProp,
+  selectedYear: selectedYearProp,
   onSelectYear,
 }) => {
+  // Academic years come from the real master; none are invented.
+  const [loadedYears, setLoadedYears] = useState<{ id: string; label: string; isCurrent: boolean }[]>([]);
+  useEffect(() => {
+    if (academicYearsProp) return;
+    fetchAcademicYears().then(setLoadedYears).catch(() => setLoadedYears([]));
+  }, [academicYearsProp]);
+  const academicYears = academicYearsProp ?? loadedYears;
+  const selectedYear = selectedYearProp ?? academicYears.find((y) => y.isCurrent)?.id ?? academicYears[0]?.id;
   const location = useLocation();
   const { user } = useAuth();
   const isCadet = user?.roles?.includes("CADET");
@@ -367,7 +372,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <span className="truncate">
                   Academic Year:{" "}
-                  <strong className="text-[#F5EDE1] font-semibold">{currentYearObj?.label}</strong>
+                  <strong className="text-[#F5EDE1] font-semibold">{currentYearObj?.label ?? "—"}</strong>
                 </span>
                 <ChevronDown className={`w-3.5 h-3.5 text-[#D4AF37] transition-transform ${yearDropdownOpen ? "rotate-180" : ""}`} />
               </button>
@@ -401,7 +406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ) : (
             <div className="flex justify-center" title={`Academic Year: ${currentYearObj?.label}`}>
               <span className="text-[10px] font-mono text-[#D4AF37]">
-                {currentYearObj?.label?.split("–")[0]?.slice(2) || "24"}
+                {currentYearObj?.label?.split("–")[0]?.slice(2) || "—"}
               </span>
             </div>
           )}

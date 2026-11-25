@@ -1,128 +1,145 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Sidebar } from "../../dashboard/components/Sidebar";
 import { TopNav } from "../../dashboard/components/TopNav";
 import { CadetHeaderBanner } from "../components/CadetHeaderBanner";
 import { CadetKpiGrid } from "../components/CadetKpiGrid";
 import { CadetFilterBar } from "../components/CadetFilterBar";
-import { CadetTable } from "../components/CadetTable";
-import { CadetProfilePreview } from "../components/CadetProfilePreview";
+import { CadetTable, type SortKey } from "../components/CadetTable";
+import { CadetProfileDrawer } from "../components/CadetProfileDrawer";
 import { AddNewCadetModal } from "../components/AddNewCadetModal";
 import { BulkImportModal } from "../components/BulkImportModal";
 import { EditCadetDrawer } from "../components/EditCadetDrawer";
 import { ClassAllotmentDrawer } from "../components/ClassAllotmentDrawer";
 import { useCadets } from "../hooks/useCadets";
+import { fetchCadets } from "../services/cadet.service";
+import { useAuth } from "../../../context/AuthContext";
 import type { CadetListItem, CadetDetail } from "../types/cadet.types";
+import { Home, ChevronRight as Crumb } from "lucide-react";
+
+/** Neutralise spreadsheet formula injection and quote for CSV. */
+const csvCell = (v: unknown) => {
+  let s = v == null ? "" : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
+
+const downloadCsv = (rows: CadetListItem[]) => {
+  const head = ["Academy No", "Full Name", "Hindi Name", "Course", "Class", "Squadron", "Status"];
+  const lines = rows.map((c) =>
+    [c.academyNumber, c.fullName, c.fullNameHindi, c.course?.code, c.currentClass?.name, c.squadron?.name, c.status].map(csvCell).join(","),
+  );
+  const blob = new Blob(["﻿" + [head.map(csvCell).join(","), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `nda_cadet_registry_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+};
 
 export const CadetRegistryPage: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
-
   const [searchParams, setSearchParams] = useSearchParams();
+  const { permissions } = useAuth();
+  const can = (p: string) => permissions.includes(p);
 
-  // Modals & Drawers state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
   const [isClassDrawerOpen, setIsClassDrawerOpen] = useState(false);
-
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [summary, setSummary] = useState<CadetListItem | null>(null);
   const [activeCadetForDrawer, setActiveCadetForDrawer] = useState<CadetDetail | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
-  const {
-    cadets,
-    total,
-    page,
-    setPage,
-    pageSize,
-    setPageSize,
-    totalPages,
-    selectedCadet,
-    selectedCadetId,
-    setSelectedCadetId,
-    stats,
-    masterData,
-    filters,
-    updateFilter,
-    resetFilters,
-    isLoading,
-    refetch,
-  } = useCadets();
+  const c = useCadets();
+  const { filters } = c;
 
-  // Initialize theme from document or localStorage
   useEffect(() => {
-    const savedTheme = localStorage.getItem("nda_theme");
-    if (savedTheme === "dark") {
-      setIsDarkMode(true);
-      document.documentElement.classList.add("dark");
-    } else {
-      setIsDarkMode(false);
-      document.documentElement.classList.remove("dark");
-    }
+    const dark = localStorage.getItem("nda_theme") === "dark";
+    setIsDarkMode(dark);
+    document.documentElement.classList.toggle("dark", dark);
   }, []);
 
-  // Listen to searchParams actions from sidebar or deep links
   useEffect(() => {
     const action = searchParams.get("action");
-    if (action === "new") {
-      setIsAddModalOpen(true);
-    } else if (action === "import") {
-      setIsImportModalOpen(true);
-    }
-  }, [searchParams]);
+    if (action === "new" && can("cadet.create")) setIsAddModalOpen(true);
+    else if (action === "import" && can("cadet.import")) setIsImportModalOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, permissions]);
 
-  const handleToggleTheme = () => {
-    const nextDark = !isDarkMode;
-    setIsDarkMode(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("nda_theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("nda_theme", "light");
-    }
+  const toggleTheme = () => {
+    const next = !isDarkMode;
+    setIsDarkMode(next);
+    document.documentElement.classList.toggle("dark", next);
+    localStorage.setItem("nda_theme", next ? "dark" : "light");
   };
 
-  const handleSelectCadet = (cadet: CadetListItem) => {
-    setSelectedCadetId(cadet.id);
+  const hasActiveFilters = useMemo(
+    () =>
+      !!filters.q ||
+      (["courseId", "streamId", "squadronId", "classGroupId", "semesterId", "status"] as const).some(
+        (k) => filters[k] && filters[k] !== "ALL",
+      ),
+    [filters],
+  );
+
+  const openProfile = useCallback((cadet: CadetListItem) => {
+    setSummary(cadet);
+    c.setSelectedCadetId(cadet.id);
+    setDrawerOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const closeProfile = () => {
+    setDrawerOpen(false);
+    c.setSelectedCadetId(null);
   };
 
-  const handleOpenEdit = (cadet: CadetListItem) => {
+  const openEdit = (cadet: CadetListItem) => {
     setActiveCadetForDrawer(cadet as unknown as CadetDetail);
     setIsEditDrawerOpen(true);
   };
-
-  const handleOpenClassAllotment = (cadet: CadetListItem) => {
+  const openAllotment = (cadet: CadetListItem) => {
     setActiveCadetForDrawer(cadet as unknown as CadetDetail);
     setIsClassDrawerOpen(true);
   };
 
-  const handleExportCSV = () => {
-    const headers = ["Academy No", "Full Name", "Hindi Name", "Course", "Squadron", "Status"];
-    const rows = cadets.map((c) => [
-      c.academyNumber,
-      `"${c.fullName}"`,
-      `"${c.fullNameHindi || ""}"`,
-      c.course?.code || "B.Sc.",
-      c.squadron?.name || "Alpha",
-      c.status,
-    ]);
+  const handleSort = (key: SortKey) => {
+    if (filters.sortBy === key) c.updateFilter("sortDir", filters.sortDir === "asc" ? "desc" : "asc");
+    else {
+      c.updateFilter("sortBy", key);
+      c.updateFilter("sortDir", "asc");
+    }
+  };
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `nda_cadet_registry_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  /** Exports every row matching the current filters, not just the visible page. */
+  const exportFiltered = async () => {
+    setIsExporting(true);
+    setExportError(null);
+    try {
+      const rows: CadetListItem[] = [];
+      for (let p = 1; ; p++) {
+        const r = await fetchCadets({ ...filters, page: p, pageSize: 200 });
+        rows.push(...r.items);
+        if (p >= r.totalPages || r.items.length === 0) break;
+      }
+      downloadCsv(rows);
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F1EA] dark:bg-[#16100E] text-[#231A17] dark:text-[#F5EDE1] flex transition-colors selection:bg-[#89001D] selection:text-white">
-      {/* Global Institutional Maroon Sidebar */}
+    <div className="h-screen overflow-hidden bg-[#F6F1EA] dark:bg-[#16100E] text-[#231A17] flex selection:bg-[#7A1526] selection:text-white">
       <Sidebar
         isCollapsed={sidebarCollapsed}
         isMobileOpen={isMobileOpen}
@@ -130,128 +147,116 @@ export const CadetRegistryPage: React.FC = () => {
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
 
-      {/* Main Content Workspace Container */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ml-0 ${
-          sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"
-        }`}
-      >
-        {/* Top Navigation */}
+      {/* One scroll container: the workspace. Sidebar and shell stay fixed. */}
+      <div className={`flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden flex flex-col transition-[margin] duration-300 ml-0 ${sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"}`}>
         <TopNav
-          onToggleSidebar={() => {
-            if (window.innerWidth < 768) {
-              setIsMobileOpen(!isMobileOpen);
-            } else {
-              setSidebarCollapsed(!sidebarCollapsed);
-            }
-          }}
+          onToggleSidebar={() => (window.innerWidth < 768 ? setIsMobileOpen(!isMobileOpen) : setSidebarCollapsed(!sidebarCollapsed))}
           isDarkMode={isDarkMode}
-          onToggleTheme={handleToggleTheme}
+          onToggleTheme={toggleTheme}
         />
 
-        {/* Scrollable Canvas */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1780px] w-full mx-auto">
-          {/* Header Banner */}
+        <main className="flex-1 w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-7 py-4 flex flex-col gap-4">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[#6B5B51]">
+            <Home className="w-3.5 h-3.5" aria-hidden="true" />
+            <Crumb className="w-3 h-3" aria-hidden="true" />
+            <span>Cadet Registry</span>
+            <Crumb className="w-3 h-3" aria-hidden="true" />
+            <span className="font-semibold text-[#231A17]" aria-current="page">All Cadets</span>
+          </nav>
+
           <CadetHeaderBanner />
 
-          {/* 4 Metric KPI Cards */}
-          <CadetKpiGrid stats={stats} />
+          <CadetKpiGrid
+            stats={c.stats}
+            loading={!c.stats && !c.statsError}
+            error={c.statsError}
+            squadronsDefined={c.mastersLoaded && !c.mastersError ? c.masterData.squadrons.length : null}
+            onRetry={c.refetch}
+          />
 
-          {/* Main 2-Column Split: Directory on Left (cols 8), Profile Preview on Right (cols 4) */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            {/* Area B: Cadet Directory Panel (Table + Filters) */}
-            <div className="xl:col-span-8 rounded-2xl border border-[#E8DDCE] dark:border-[#3D2C28] shadow-[0_4px_16px_rgba(0,0,0,0.04)] overflow-hidden">
-              <CadetFilterBar
-                filters={filters}
-                onFilterChange={updateFilter}
-                onReset={resetFilters}
-                masterData={masterData}
-                onAddNewCadet={() => setIsAddModalOpen(true)}
-                onImport={() => setIsImportModalOpen(true)}
-                onExport={handleExportCSV}
-              />
+          <section className="rounded-xl border border-[#E8DDCE] bg-white shadow-[0_2px_10px_rgba(61,13,25,0.06)] overflow-hidden">
+            <CadetFilterBar
+              filters={filters}
+              onFilterChange={c.updateFilter}
+              onReset={c.resetFilters}
+              masterData={c.masterData}
+              mastersError={c.mastersError}
+              onAddNewCadet={can("cadet.create") ? () => setIsAddModalOpen(true) : undefined}
+              onImport={can("cadet.import") ? () => setIsImportModalOpen(true) : undefined}
+              onExport={exportFiltered}
+              isExporting={isExporting}
+            />
+            {exportError && <p role="alert" className="px-5 py-2 text-xs text-[#B3261E] bg-[#FCE8E6]">Export failed: {exportError}</p>}
 
-              <CadetTable
-                cadets={cadets}
-                total={total}
-                page={page}
-                pageSize={pageSize}
-                totalPages={totalPages}
-                onPageChange={setPage}
-                onPageSizeChange={setPageSize}
-                selectedCadetId={selectedCadetId}
-                onSelectCadet={handleSelectCadet}
-                onEditCadet={handleOpenEdit}
-                onManageClass={handleOpenClassAllotment}
-                isLoading={isLoading}
-              />
-            </div>
-
-            {/* Area C: Cadet Profile Quick-Preview Panel */}
-            <div className="xl:col-span-4 sticky top-6">
-              <CadetProfilePreview
-                cadet={selectedCadet}
-                onViewFullProfile={(c) => handleOpenEdit(c)}
-                onViewAcademicRecord={(c) => {
-                  window.alert(`Academic dossier for ${c.fullName} (${c.academyNumber})`);
-                }}
-                onClassAllotment={(c) => handleOpenClassAllotment(c)}
-                onExamHistory={(c) => {
-                  window.alert(`Examination history for ${c.fullName} (${c.academyNumber})`);
-                }}
-              />
-            </div>
-          </div>
+            <CadetTable
+              cadets={c.cadets}
+              total={c.total}
+              page={c.page}
+              pageSize={c.pageSize}
+              totalPages={c.totalPages}
+              onPageChange={c.setPage}
+              onPageSizeChange={c.setPageSize}
+              selectedCadetId={drawerOpen ? c.selectedCadetId : null}
+              onViewCadet={openProfile}
+              onEditCadet={can("cadet.update") ? openEdit : undefined}
+              onManageClass={can("class.allocate") ? openAllotment : undefined}
+              onExportSelected={downloadCsv}
+              sortBy={filters.sortBy}
+              sortDir={filters.sortDir}
+              onSort={handleSort}
+              isLoading={c.isLoading}
+              error={c.listError}
+              onRetry={c.refetch}
+              hasActiveFilters={hasActiveFilters}
+            />
+          </section>
         </main>
+
+        <footer className="shrink-0 px-4 sm:px-7 py-3 bg-[#FAF6EE] border-t border-[#E8DDCE] flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-[#6B5B51]">
+          <span><strong className="text-[#50131E]">NDA ASTRA</strong> &nbsp;|&nbsp; National Defence Academy, Khadakwasla, Pune</span>
+          <span className="font-serif italic">Developed by SLOG Solutions Pvt. Ltd.</span>
+        </footer>
       </div>
 
-      {/* Interactive Modals and Drawers */}
+      <CadetProfileDrawer
+        isOpen={drawerOpen}
+        summary={summary}
+        cadet={c.selectedCadet}
+        isLoading={c.isLoadingDetail}
+        error={c.detailError}
+        onClose={closeProfile}
+        onRetry={c.retryDetail}
+        onEdit={can("cadet.update") ? (cad) => { closeProfile(); openEdit(cad); } : undefined}
+        onClassAllotment={can("class.allocate") ? (cad) => { closeProfile(); openAllotment(cad); } : undefined}
+      />
+
       <AddNewCadetModal
         isOpen={isAddModalOpen}
-        onClose={() => {
-          setIsAddModalOpen(false);
-          setSearchParams({});
-        }}
-        onSuccess={() => {
-          refetch();
-        }}
-        masterData={masterData}
+        onClose={() => { setIsAddModalOpen(false); setSearchParams({}); }}
+        onSuccess={() => { void c.refetch(); }}
+        masterData={c.masterData}
       />
 
       <BulkImportModal
         isOpen={isImportModalOpen}
-        onClose={() => {
-          setIsImportModalOpen(false);
-          setSearchParams({});
-        }}
-        onSuccess={() => {
-          refetch();
-        }}
+        onClose={() => { setIsImportModalOpen(false); setSearchParams({}); }}
+        onSuccess={() => { void c.refetch(); }}
       />
 
       <EditCadetDrawer
+        key={activeCadetForDrawer?.id ?? "none"}
         isOpen={isEditDrawerOpen}
-        onClose={() => {
-          setIsEditDrawerOpen(false);
-          setActiveCadetForDrawer(null);
-        }}
-        cadet={activeCadetForDrawer || selectedCadet}
-        onSuccess={() => {
-          refetch();
-        }}
+        onClose={() => { setIsEditDrawerOpen(false); setActiveCadetForDrawer(null); }}
+        cadet={activeCadetForDrawer}
+        onSuccess={() => { void c.refetch(); }}
       />
 
       <ClassAllotmentDrawer
         isOpen={isClassDrawerOpen}
-        onClose={() => {
-          setIsClassDrawerOpen(false);
-          setActiveCadetForDrawer(null);
-        }}
-        cadet={activeCadetForDrawer || selectedCadet}
-        onSuccess={() => {
-          refetch();
-        }}
-        classes={masterData.classes}
+        onClose={() => { setIsClassDrawerOpen(false); setActiveCadetForDrawer(null); }}
+        cadet={activeCadetForDrawer}
+        onSuccess={() => { void c.refetch(); }}
+        classes={c.masterData.classes}
       />
     </div>
   );

@@ -15,8 +15,11 @@ export interface CadetListItem {
   allocations?: {
     classGroup?: { id: string; code: string; name: string } | null;
     academicYear?: { id: string; label: string } | null;
+    fromDate?: string | null;
+    toDate?: string | null;
   }[];
-  avatarUrl?: string;
+  /** Current class from the list endpoint (open allocation). */
+  currentClass?: { code: string; name: string } | null;
 }
 
 export interface CadetStats {
@@ -24,6 +27,7 @@ export interface CadetStats {
   currentlyEnrolled: { value: string; raw: number; percent: string };
   specialStatus: { value: string; raw: number; percent: string; label: string };
   activeSquadrons: { value: number; raw: number };
+  byStatus: Record<string, number>;
 }
 
 export interface CadetDetail extends CadetListItem {
@@ -44,6 +48,7 @@ export interface CadetDetail extends CadetListItem {
     state?: string | null;
     yearPassed?: number | null;
   }[];
+  photos?: { id: string }[];
   statusHistory?: {
     id: string;
     fromStatus?: string | null;

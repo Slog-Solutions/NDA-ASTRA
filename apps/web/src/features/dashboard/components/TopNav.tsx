@@ -42,7 +42,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
   // Notification State
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
 
@@ -80,34 +80,9 @@ export const TopNav: React.FC<TopNavProps> = ({
       setNotifications(res.notifications);
       setUnreadCount(res.unreadCount);
     }).catch(() => {
-      // Default fallback notifications
-      setNotifications([
-        {
-          id: "n-1",
-          title: "Marks Submission Pending",
-          message: "CAT-1 marks entry deadline approaching for Mathematics.",
-          timeAgo: "15 mins ago",
-          read: false,
-          severity: "warning",
-        },
-        {
-          id: "n-2",
-          title: "Semester Exam Schedule Published",
-          message: "Semester IV final schedule is now live.",
-          timeAgo: "1 hour ago",
-          read: false,
-          severity: "info",
-        },
-        {
-          id: "n-3",
-          title: "Result Compilation Batch Ready",
-          message: "Batch 147 Preliminary run ready for moderation.",
-          timeAgo: "3 hours ago",
-          read: false,
-          severity: "success",
-        },
-      ]);
-      setUnreadCount(3);
+      // No placeholder notifications are invented when the service is unavailable.
+      setNotifications([]);
+      setUnreadCount(0);
     });
   }, []);
 
@@ -133,14 +108,15 @@ export const TopNav: React.FC<TopNavProps> = ({
     navigate("/login", { replace: true });
   };
 
-  const displayName = user?.displayName || "Col. A. Sharma";
+  const displayName = user?.displayName || user?.username || "";
+  const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
   const displayRole = user?.roles?.[0] === "RESULT_ADMIN"
     ? "Result Admin"
     : user?.roles?.[0] === "EXAM_ADMIN"
     ? "Exam Admin"
     : user?.roles?.[0] === "PRINCIPAL"
     ? "Principal"
-    : user?.roles?.[0] || "Result Admin";
+    : (user?.roles?.[0] || "").replace(/_/g, " ");
 
   return (
     <header className="sticky top-0 z-20 h-[70px] bg-[#FAF6F0] dark:bg-[#1E1715] border-b border-[#E8DFD5] dark:border-[#382C27] px-4 sm:px-6 md:px-8 flex items-center justify-between transition-colors shadow-sm select-none">
@@ -290,7 +266,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           >
             {/* Avatar Pill */}
             <div className="w-9 h-9 rounded-full bg-[#50131E] border border-[#D4AF37]/60 flex items-center justify-center text-white text-xs font-bold overflow-hidden shadow-sm">
-              <span className="tracking-tight">AS</span>
+              <span className="tracking-tight">{initials}</span>
             </div>
 
             {/* Officer Name & Role */}

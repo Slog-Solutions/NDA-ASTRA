@@ -1,272 +1,183 @@
-import React, { useState } from "react";
-import {
-  Upload,
-  Download,
-  Plus,
-  Search,
-  Filter,
-  RotateCcw,
-  BookOpen,
-} from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Upload, Download, Plus, Search, SlidersHorizontal, RotateCcw, Users, ChevronDown, X } from "lucide-react";
 import type { CadetFilterParams } from "../types/cadet.types";
 
+interface Option { id: string; name?: string; label?: string }
 interface CadetFilterBarProps {
   filters: CadetFilterParams;
-  onFilterChange: (key: keyof CadetFilterParams, val: any) => void;
+  onFilterChange: (key: keyof CadetFilterParams, val: unknown) => void;
   onReset: () => void;
   masterData: {
-    streams: { id: string; code: string; name: string }[];
-    courses: { id: string; code: string; name: string }[];
-    squadrons: { id: string; code: string; name: string }[];
-    classes: { id: string; code: string; name: string }[];
-    semesters: { id: string; number: number; label: string }[];
+    streams: Option[]; courses: Option[]; squadrons: Option[]; classes: Option[]; semesters: Option[];
   };
-  onAddNewCadet: () => void;
-  onImport: () => void;
+  mastersError?: string | null;
+  onAddNewCadet?: () => void;
+  onImport?: () => void;
   onExport: () => void;
+  isExporting?: boolean;
 }
 
+/** Statuses the backend actually stores. */
+const STATUSES = [
+  ["ACTIVE", "Active"], ["RELEGATED", "Relegated"], ["RESIGNED", "Resigned"],
+  ["WITHDRAWN", "Withdrawn"], ["PASSED_OUT", "Passed Out"],
+] as const;
+
+const field =
+  "h-9 w-full rounded-lg bg-white border border-[#D5C6B5] px-2.5 text-[13px] text-[#231A17] focus:outline-none focus:border-[#7A1526] focus:ring-2 focus:ring-[#C5A059]/40 disabled:opacity-60";
+const ghostBtn =
+  "h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-white border border-[#D5C6B5] hover:border-[#C5A059] hover:bg-[#FCF9F5] text-[13px] font-medium text-[#3D2C28] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A059]";
+
+const Select: React.FC<{
+  label: string; value?: string; allLabel: string; options: Option[]; onChange: (v: string) => void;
+}> = ({ label, value, allLabel, options, onChange }) => (
+  <label className="block min-w-0">
+    <span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">{label}</span>
+    <select value={value || "ALL"} onChange={(e) => onChange(e.target.value)} className={field}>
+      <option value="ALL">{allLabel}</option>
+      {options.map((o) => (
+        <option key={o.id} value={o.id}>{o.name ?? o.label}</option>
+      ))}
+    </select>
+  </label>
+);
+
+/** Small click-away menu used by Import / Export. */
+const Menu: React.FC<{ label: string; icon: React.ReactNode; children: (close: () => void) => React.ReactNode; disabled?: boolean }> = ({ label, icon, children, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${ghostBtn} disabled:opacity-60`}>
+        <span className="text-[#7A1526]">{icon}</span>
+        {label}
+        <ChevronDown className="w-3.5 h-3.5 text-[#8C7A6B]" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 mt-1.5 w-60 rounded-lg bg-white border border-[#E0D3C1] shadow-[0_10px_28px_rgba(61,13,25,0.18)] py-1 z-30">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+};
+const MenuItem: React.FC<{ onClick: () => void; children: React.ReactNode }> = ({ onClick, children }) => (
+  <button type="button" role="menuitem" onClick={onClick} className="w-full text-left px-3.5 py-2 text-[13px] text-[#231A17] hover:bg-[#FAF6EE] focus:bg-[#FAF6EE] focus:outline-none">
+    {children}
+  </button>
+);
+
 export const CadetFilterBar: React.FC<CadetFilterBarProps> = ({
-  filters,
-  onFilterChange,
-  onReset,
-  masterData,
-  onAddNewCadet,
-  onImport,
-  onExport,
+  filters, onFilterChange, onReset, masterData, mastersError, onAddNewCadet, onImport, onExport, isExporting,
 }) => {
   const [showAdvanced, setShowAdvanced] = useState(false);
+  // Search is debounced; the box mirrors the committed filter so Reset clears it.
+  const [text, setText] = useState(filters.q || "");
+  useEffect(() => { setText(filters.q || ""); }, [filters.q]);
+  useEffect(() => {
+    if (text.trim() === (filters.q || "")) return;
+    const t = setTimeout(() => onFilterChange("q", text.trim()), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
 
   return (
-    <div className="p-4 sm:p-5 border-b border-[#E8DDCE] dark:border-[#3D2C28] bg-white dark:bg-[#1E1614]">
-      {/* Top Section: Title & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+    <div className="px-4 sm:px-5 pt-4 pb-4 border-b border-[#E8DDCE] bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[#761C2C]/10 dark:bg-[#761C2C]/25 text-[#761C2C] dark:text-[#D4AF37] flex items-center justify-center">
-            <BookOpen className="w-4 h-4" />
-          </div>
-          <h3 className="font-serif font-bold text-lg text-[#231A17] dark:text-[#F8F2E8] tracking-tight">
-            Cadet Directory
-          </h3>
+          <div className="w-8 h-8 rounded-lg bg-[#7A1526]/10 text-[#7A1526] flex items-center justify-center"><Users className="w-4 h-4" /></div>
+          <h2 className="font-serif font-bold text-lg text-[#231A17] tracking-tight">Cadet Directory</h2>
         </div>
-
-        {/* Action Buttons: Import, Export, + Add New Cadet */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={onImport}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] hover:bg-[#F6F1EA] dark:hover:bg-[#342421] text-xs font-medium text-[#4A3B32] dark:text-[#E8DDD0] shadow-sm transition-colors"
-          >
-            <Upload className="w-3.5 h-3.5 text-[#761C2C] dark:text-[#D4AF37]" />
-            <span>Import</span>
-            <span className="text-[10px] text-[#8C7A6B]">▾</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onExport}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] hover:bg-[#F6F1EA] dark:hover:bg-[#342421] text-xs font-medium text-[#4A3B32] dark:text-[#E8DDD0] shadow-sm transition-colors"
-          >
-            <Download className="w-3.5 h-3.5 text-[#761C2C] dark:text-[#D4AF37]" />
-            <span>Export</span>
-            <span className="text-[10px] text-[#8C7A6B]">▾</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onAddNewCadet}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#761C2C] hover:bg-[#8A2134] text-white text-xs font-semibold shadow-[0_2px_8px_rgba(118,28,44,0.35)] transition-all transform active:scale-95"
-          >
-            <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-            <span>+ Add New Cadet</span>
-          </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {onImport && (
+            <Menu label="Import" icon={<Upload className="w-3.5 h-3.5" />}>
+              {(close) => (
+                <>
+                  <MenuItem onClick={() => { close(); onImport(); }}>Import cadets from CSV…</MenuItem>
+                  <p className="px-3.5 pb-1.5 pt-0.5 text-[11px] text-[#8C7A6B]">Records are validated and previewed before anything is saved.</p>
+                </>
+              )}
+            </Menu>
+          )}
+          <Menu label="Export" icon={<Download className="w-3.5 h-3.5" />} disabled={isExporting}>
+            {(close) => (
+              <>
+                <MenuItem onClick={() => { close(); onExport(); }}>{isExporting ? "Preparing…" : "Export filtered list (CSV)"}</MenuItem>
+                <p className="px-3.5 pb-1.5 pt-0.5 text-[11px] text-[#8C7A6B]">All pages matching the current filters.</p>
+              </>
+            )}
+          </Menu>
+          {onAddNewCadet && (
+            <button type="button" onClick={onAddNewCadet} className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-[#7A1526] hover:bg-[#8A1A2E] text-white text-[13px] font-semibold shadow-[0_2px_6px_rgba(122,21,38,0.35)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#C5A059]">
+              <Plus className="w-4 h-4" strokeWidth={2.4} /> Add New Cadet
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Row 1: Filter Selects */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-3">
-        {/* Course Filter */}
-        <div>
-          <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-            Course
-          </label>
-          <select
-            value={filters.courseId || "ALL"}
-            onChange={(e) => onFilterChange("courseId", e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-          >
-            <option value="ALL">All Courses</option>
-            {masterData.courses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      {mastersError && (
+        <p role="alert" className="mb-3 text-xs text-[#B3261E]">Filter lists could not be loaded ({mastersError}). Dropdown choices are limited until this is resolved.</p>
+      )}
 
-        {/* Term / Semester Filter */}
-        <div>
-          <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-            Term / Semester
-          </label>
-          <select
-            value={filters.semesterId || "ALL"}
-            onChange={(e) => onFilterChange("semesterId", e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-          >
-            <option value="ALL">All Semesters</option>
-            {masterData.semesters.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Squadron Filter */}
-        <div>
-          <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-            Squadron
-          </label>
-          <select
-            value={filters.squadronId || "ALL"}
-            onChange={(e) => onFilterChange("squadronId", e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-          >
-            <option value="ALL">All Squadrons</option>
-            {masterData.squadrons.map((sq) => (
-              <option key={sq.id} value={sq.id}>
-                {sq.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Class Filter */}
-        <div>
-          <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-            Class
-          </label>
-          <select
-            value={filters.classGroupId || "ALL"}
-            onChange={(e) => onFilterChange("classGroupId", e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-          >
-            <option value="ALL">All Classes</option>
-            {masterData.classes.map((cl) => (
-              <option key={cl.id} value={cl.id}>
-                {cl.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Status Filter */}
-        <div>
-          <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-            Status
-          </label>
-          <select
-            value={filters.status || "ALL"}
-            onChange={(e) => onFilterChange("status", e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="ON_LEAVE">On Leave</option>
-            <option value="RELEGATED">Relegated</option>
-            <option value="RESIGNED">Resigned</option>
-            <option value="WITHDRAWN">Withdrawn</option>
-            <option value="PASSED_OUT">Passed Out</option>
-          </select>
-        </div>
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+        <Select label="Course" allLabel="All Courses" value={filters.courseId} options={masterData.courses} onChange={(v) => onFilterChange("courseId", v)} />
+        <Select label="Term / Semester" allLabel="All Semesters" value={filters.semesterId} options={masterData.semesters} onChange={(v) => onFilterChange("semesterId", v)} />
+        <Select label="Squadron" allLabel="All Squadrons" value={filters.squadronId} options={masterData.squadrons} onChange={(v) => onFilterChange("squadronId", v)} />
+        <Select label="Class" allLabel="All Classes" value={filters.classGroupId} options={masterData.classes} onChange={(v) => onFilterChange("classGroupId", v)} />
+        <Select label="Status" allLabel="All Statuses" value={filters.status} options={STATUSES.map(([id, name]) => ({ id, name }))} onChange={(v) => onFilterChange("status", v)} />
       </div>
 
-      {/* Row 2: Search Bar + Advanced Filters Toggle + Reset */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+      <div className="mt-3 flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8C7A6B]" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8C7A6B]" aria-hidden="true" />
           <input
-            type="text"
-            value={filters.q || ""}
-            onChange={(e) => onFilterChange("q", e.target.value)}
-            placeholder="Search by Academy No., Name, Course..."
-            className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] placeholder-[#9E8E81] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
+            type="search" value={text} onChange={(e) => setText(e.target.value)}
+            aria-label="Search cadets"
+            placeholder="Search by Academy Number, Name, Course or Squadron..."
+            className={`${field} pl-9 pr-8`}
           />
+          {text && (
+            <button type="button" aria-label="Clear search" onClick={() => { setText(""); onFilterChange("q", ""); }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#8C7A6B] hover:text-[#7A1526]">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setShowAdvanced(!showAdvanced)}
-          className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-            showAdvanced
-              ? "bg-[#761C2C] text-white border-[#761C2C]"
-              : "bg-white dark:bg-[#281D1A] text-[#4A3B32] dark:text-[#E8DDD0] border-[#D5C6B5] dark:border-[#4B3632] hover:bg-[#F6F1EA]"
-          }`}
-        >
-          <Filter className="w-3.5 h-3.5" />
-          <span>Advanced Filters</span>
+        <button type="button" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((s) => !s)}
+          className={`${ghostBtn} ${showAdvanced ? "!bg-[#7A1526] !text-white !border-[#7A1526]" : ""}`}>
+          <SlidersHorizontal className="w-3.5 h-3.5" /> Advanced Filters
         </button>
-
-        <button
-          type="button"
-          onClick={onReset}
-          className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] hover:bg-[#F6F1EA] text-xs font-medium text-[#4A3B32] dark:text-[#E8DDD0] transition-colors"
-        >
-          <RotateCcw className="w-3.5 h-3.5 text-[#8C7A6B]" />
-          <span>Reset</span>
+        <button type="button" onClick={onReset} className={ghostBtn}>
+          <RotateCcw className="w-3.5 h-3.5 text-[#8C7A6B]" /> Reset
         </button>
       </div>
 
-      {/* Advanced Filters Expandable Drawer/Section */}
       {showAdvanced && (
-        <div className="mt-3 pt-3 border-t border-[#E8DDCE] dark:border-[#3D2C28] grid grid-cols-1 sm:grid-cols-3 gap-3 animate-fade-in">
-          <div>
-            <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-              Stream
-            </label>
-            <select
-              value={filters.streamId || "ALL"}
-              onChange={(e) => onFilterChange("streamId", e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-            >
-              <option value="ALL">All Streams</option>
-              {masterData.streams.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-              Sort By
-            </label>
-            <select
-              value={filters.sortBy || "academyNumber"}
-              onChange={(e) => onFilterChange("sortBy", e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-            >
+        <div className="mt-3 pt-3 border-t border-[#E8DDCE] grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Select label="Stream" allLabel="All Streams" value={filters.streamId} options={masterData.streams} onChange={(v) => onFilterChange("streamId", v)} />
+          <label className="block">
+            <span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Sort By</span>
+            <select value={filters.sortBy || "academyNumber"} onChange={(e) => onFilterChange("sortBy", e.target.value)} className={field}>
               <option value="academyNumber">Academy Number</option>
               <option value="fullName">Cadet Name</option>
               <option value="status">Status</option>
+              <option value="createdAt">Date Added</option>
             </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B] mb-1">
-              Sort Direction
-            </label>
-            <select
-              value={filters.sortDir || "asc"}
-              onChange={(e) => onFilterChange("sortDir", e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]"
-            >
+          </label>
+          <label className="block">
+            <span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Sort Direction</span>
+            <select value={filters.sortDir || "asc"} onChange={(e) => onFilterChange("sortDir", e.target.value)} className={field}>
               <option value="asc">Ascending</option>
               <option value="desc">Descending</option>
             </select>
-          </div>
+          </label>
         </div>
       )}
     </div>

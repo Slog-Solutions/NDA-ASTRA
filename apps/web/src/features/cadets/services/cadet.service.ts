@@ -21,17 +21,20 @@ export async function fetchCadetStats(): Promise<CadetStats> {
     totalCadets: { value: r.total.toLocaleString("en-IN"), raw: r.total },
     currentlyEnrolled: { value: active.toLocaleString("en-IN"), raw: active, percent: pct(active, r.total) },
     specialStatus: { value: special.toLocaleString("en-IN"), raw: special, percent: pct(special, r.total), label: "Not Active (leave / special / left)" },
+    byStatus: r.byStatus,
     activeSquadrons: { value: r.bySquadron.filter((x) => x.squadronId).length, raw: r.bySquadron.filter((x) => x.squadronId).length },
   };
 }
 
 export async function fetchCadets(params?: CadetFilterParams): Promise<PagedResult<CadetListItem>> {
   const query = new URLSearchParams();
+  if (params) for (const k of ["courseId","streamId","squadronId","classGroupId","semesterId","status"] as const) if (params[k] === "ALL") params = { ...params, [k]: undefined };
   if (params?.q) query.set("q", params.q);
   if (params?.courseId) query.set("courseId", params.courseId);
   if (params?.streamId) query.set("streamId", params.streamId);
   if (params?.squadronId) query.set("squadronId", params.squadronId);
   if (params?.classGroupId) query.set("classGroupId", params.classGroupId);
+  if (params?.semesterId) query.set("semesterId", params.semesterId);
   if (params?.status) query.set("status", params.status);
   if (params?.page) query.set("page", String(params.page));
   if (params?.pageSize) query.set("pageSize", String(params.pageSize));
