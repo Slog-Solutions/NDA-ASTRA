@@ -1,0 +1,134 @@
+import React, { useState, useEffect } from "react";
+import { Sidebar } from "../components/Sidebar";
+import { TopNav } from "../components/TopNav";
+import { WelcomeBanner } from "../components/WelcomeBanner";
+import { DashboardKpiGrid } from "../components/DashboardKpiGrid";
+import { PerformanceOverview } from "../components/PerformanceOverview";
+import { CompilationStatus } from "../components/CompilationStatus";
+import { UpcomingExaminations } from "../components/UpcomingExaminations";
+import { RecentActivities } from "../components/RecentActivities";
+import { DashboardSkeleton } from "../components/DashboardSkeleton";
+import { useDashboardOverview } from "../hooks/useDashboardOverview";
+
+interface DashboardPageProps {
+  roleTitle?: string;
+}
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(false);
+
+  const {
+    data,
+    isLoading,
+    academicYears,
+    selectedYear,
+    setSelectedYear,
+  } = useDashboardOverview();
+
+  // Initialize theme from document or localStorage
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("nda_theme");
+    if (savedTheme === "dark") {
+      setIsDarkMode(true);
+      document.documentElement.classList.add("dark");
+    } else {
+      setIsDarkMode(false);
+      document.documentElement.classList.remove("dark");
+    }
+  }, []);
+
+  const handleToggleTheme = () => {
+    const nextDark = !isDarkMode;
+    setIsDarkMode(nextDark);
+    if (nextDark) {
+      document.documentElement.classList.add("dark");
+      localStorage.setItem("nda_theme", "dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+      localStorage.setItem("nda_theme", "light");
+    }
+  };
+
+  return (
+    <div className={`min-h-screen bg-[#F6F1EA] dark:bg-[#16100E] text-[#231A17] dark:text-[#F5EDE1] flex transition-colors selection:bg-[#89001D] selection:text-white`}>
+      {/* Institutional Maroon Left Navigation Sidebar */}
+      <Sidebar
+        isCollapsed={sidebarCollapsed}
+        isMobileOpen={isMobileOpen}
+        onCloseMobile={() => setIsMobileOpen(false)}
+        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+        academicYears={academicYears}
+        selectedYear={selectedYear}
+        onSelectYear={setSelectedYear}
+      />
+
+      {/* Main Viewport Workspace Area */}
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ml-0 ${
+          sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"
+        }`}
+      >
+        {/* Ivory Top Navigation Bar */}
+        <TopNav
+          onToggleSidebar={() => {
+            if (window.innerWidth < 768) {
+              setIsMobileOpen(!isMobileOpen);
+            } else {
+              setSidebarCollapsed(!sidebarCollapsed);
+            }
+          }}
+          isDarkMode={isDarkMode}
+          onToggleTheme={handleToggleTheme}
+        />
+
+        {/* Scrollable Main Content Canvas */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1680px] w-full mx-auto">
+          {isLoading && !data ? (
+            <DashboardSkeleton />
+          ) : (
+            <>
+              {/* NDA Sudan Block Welcome & Heritage Banner */}
+              <WelcomeBanner user={data?.user} />
+
+              {/* Four Academic KPI Metric Cards */}
+              <DashboardKpiGrid kpis={data?.kpis} />
+
+              {/* Middle Section: Performance Overview + Result Compilation Status */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
+                <div className="lg:col-span-7 xl:col-span-8">
+                  <PerformanceOverview data={data?.performance} />
+                </div>
+                <div className="lg:col-span-5 xl:col-span-4 flex flex-col">
+                  <CompilationStatus data={data?.compilationStatus} />
+                </div>
+              </div>
+
+              {/* Lower Section: Upcoming Examinations + Recent Activities Timeline */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
+                <div className="lg:col-span-7 xl:col-span-8">
+                  <UpcomingExaminations exams={data?.upcomingExams} />
+                </div>
+                <div className="lg:col-span-5 xl:col-span-4">
+                  <RecentActivities activities={data?.recentActivities} />
+                </div>
+              </div>
+
+              {/* Mandatory Institutional Developer Attribution Footer */}
+              <footer className="mt-8 pt-4 pb-2 border-t border-[#E8DFD5] dark:border-[#382C27] flex items-center justify-center text-center select-none">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-px bg-gradient-to-r from-transparent to-[#C5A059]" />
+                  <p className="font-serif italic text-xs text-[#7A6E65] dark:text-[#A89C8F]">
+                    Developed by SLOG Solutions Pvt. Ltd. &bull; National Defence Academy, Khadakwasla
+                  </p>
+                  <div className="w-10 h-px bg-gradient-to-l from-transparent to-[#C5A059]" />
+                </div>
+              </footer>
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};

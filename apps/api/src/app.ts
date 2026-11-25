@@ -16,7 +16,8 @@ import { resultsRouter, policiesRouter } from "./modules/results.js";
 import { moderationRouter, resultsExtraRouter } from "./modules/moderation.js";
 import { reportsRouter } from "./modules/reports.js";
 import { documentsRouter } from "./modules/documents.js";
-import { backupsRouter, dashboardRouter, facultyLoginRouter, integrationsRouter } from "./modules/operations.js";
+import { backupsRouter, facultyLoginRouter, integrationsRouter } from "./modules/operations.js";
+import { dashboardRouter } from "./modules/dashboard.js";
 
 /** Every API is served at /api/v1 (canonical) and /api (alias used by the current web client). */
 const BASES = ["/api/v1", "/api"] as const;
@@ -68,6 +69,8 @@ export function createApp() {
   mount("/documents", documentsRouter);
   mount("/portal", portalRouter);
   mount("/dashboard", dashboardRouter);
+  mount("/notifications", dashboardRouter);
+  mount("/search", dashboardRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

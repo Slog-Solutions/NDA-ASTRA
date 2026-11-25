@@ -10,29 +10,32 @@ export const LoginPage: React.FC = () => {
   const [isAssistanceOpen, setIsAssistanceOpen] = useState(false);
 
   return (
-    <div className="relative min-h-screen w-full flex flex-col justify-between selection:bg-[#89001D] selection:text-white">
-      {/* Fullscreen Atmospheric Background */}
+    <div className="login-page relative h-screen min-h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden grid grid-rows-[auto_1fr_auto] selection:bg-[#89001D] selection:text-white">
+      {/* 1. Fullscreen Atmospheric Clean Background */}
       <CampusBackground />
 
-      {/* Decorative Gold & Maroon Corner Geometry */}
+      {/* 2. Decorative Gold & Maroon Corner Geometry */}
       <CornerAccents />
 
-      {/* Header with Top-Left Official Academy Branding */}
-      <header className="relative z-10 w-full pt-6 sm:pt-8 md:pt-9 px-6 sm:px-10 md:px-12 animate-fade-in">
+      {/* 3. Row 1: Top-Left Official Academy Branding Header */}
+      <header className="login-branding relative z-10 w-full pt-4 sm:pt-5 lg:pt-6 px-4 sm:px-8 lg:px-12 animate-fade-in">
         <NDABranding />
       </header>
 
-      {/* Main Viewport Area: Perfectly Centered Login Card */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-10">
-        <div className="w-full max-w-[620px] rounded-[24px] border border-[#B38E46]/45 bg-gradient-to-b from-[#2B211E]/94 via-[#221A17]/96 to-[#16110F]/98 shadow-nda-card backdrop-blur-[6px] p-7 sm:p-10 md:p-11 transition-all duration-300 animate-slide-up">
+      {/* 4. Row 2: Perfectly Centered Sleek Login Card (Compact ~480px max width) */}
+      <main className="login-main relative z-10 min-h-0 flex items-center justify-center px-4 py-2 sm:py-3 w-full">
+        <section
+          aria-label="Officer Authentication Form"
+          className="login-card w-full max-w-[480px] rounded-[20px] border border-[#B38E46]/50 bg-gradient-to-b from-[#281F1C] via-[#1E1715] to-[#140F0E] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.85),0_0_30px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,215,0,0.18)] p-6 sm:px-8 sm:py-7 transition-all duration-300 animate-slide-up"
+        >
           <LoginForm onOpenAssistance={() => setIsAssistanceOpen(true)} />
-        </div>
+        </section>
       </main>
 
-      {/* Institutional Developer Attribution Footer */}
-      <div className="relative z-10 w-full pb-4 sm:pb-5 animate-fade-in">
+      {/* 5. Row 3: Institutional Developer Attribution Footer (Always Visible & Exactly Centered) */}
+      <footer className="login-footer login-footer-wrapper relative z-10 w-full pb-2.5 sm:pb-3.5 pt-1 animate-fade-in flex items-center justify-center">
         <DeveloperFooter />
-      </div>
+      </footer>
 
       {/* Access Assistance Support Modal */}
       <AccessAssistanceModal
@@ -42,3 +45,5 @@ export const LoginPage: React.FC = () => {
     </div>
   );
 };
+
+export default LoginPage;

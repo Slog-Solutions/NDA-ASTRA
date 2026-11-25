@@ -6,23 +6,35 @@ export const CampusBackground: React.FC = () => {
       className="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none"
       aria-hidden="true"
     >
-      {/* Authentic High-Resolution NDA Campus Image */}
+      {/* Exact Clean Background Image from root 'NDA Main Building at Sunset.png' */}
       <div
-        className="absolute inset-0 bg-cover bg-center transition-opacity duration-1000 ease-out"
+        className="login-background-image absolute inset-0 bg-cover bg-center pointer-events-none select-none"
         style={{
-          backgroundImage: "url('/assets/nda-campus-bg.jpg')",
-          backgroundPosition: "center 42%",
+          backgroundImage: "url('/assets/nda-building-at-sunset.png')",
+          backgroundPosition: "center 48%",
+          filter: "blur(5px)",
+          transform: "scale(1.03)",
         }}
+        aria-hidden="true"
       />
 
-      {/* Deep Maroon Atmospheric Overlay */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#2E0710]/40 via-[#180408]/50 to-[#100305]/75 mix-blend-multiply" />
+      {/* Uniform Full-Page Cinematic Dark-Maroon Overlay */}
+      <div
+        className="login-background-overlay absolute inset-0 pointer-events-none select-none"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(24,10,12,0.35) 0%, rgba(20,8,10,0.52) 100%)",
+        }}
+        aria-hidden="true"
+      />
 
-      {/* Warm Golden Highlight Gradient */}
-      <div className="absolute inset-0 bg-radial-[at_50%_15%] from-[#FFD770]/10 via-transparent to-transparent opacity-60" />
-
-      {/* Cinematic Vignette */}
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_35%,rgba(10,4,6,0.85)_100%)]" />
+      {/* Subtle Uniform Radial Vignette for Depth */}
+      <div
+        className="absolute inset-0 pointer-events-none select-none bg-[radial-gradient(circle_at_center,transparent_45%,rgba(10,3,6,0.55)_100%)]"
+        aria-hidden="true"
+      />
     </div>
   );
 };
+
+export default CampusBackground;

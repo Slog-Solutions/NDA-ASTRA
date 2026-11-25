@@ -1,6 +1,14 @@
 @import "@fontsource-variable/inter";
-@import "@fontsource/cinzel/index.css";
 @import "@fontsource/playfair-display/index.css";
+@import "@fontsource/playfair-display/400-italic.css";
+@import "@fontsource/playfair-display/600.css";
+@import "@fontsource/playfair-display/700.css";
+@import "@fontsource/cinzel/index.css";
+@import "@fontsource/cinzel/600.css";
+@import "@fontsource/cinzel/700.css";
+@import "@fontsource/noto-sans-devanagari/index.css";
+@import "@fontsource/noto-sans-devanagari/600.css";
+@import "@fontsource/noto-sans-devanagari/700.css";
 
 @tailwind base;
 @tailwind components;
@@ -8,6 +16,10 @@
 
 @layer base {
   :root {
+    color-scheme: light;
+  }
+
+  .dark {
     color-scheme: dark;
   }
 
@@ -17,6 +29,10 @@
     color: #f5ede1;
     overflow-x: hidden;
   }
+}
+
+.font-serif-title {
+  font-family: "Playfair Display", Georgia, Cambria, "Times New Roman", serif;
 }
 
 /* Custom cinematic animations */

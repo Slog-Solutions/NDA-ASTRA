@@ -16,6 +16,7 @@ export default {
       fontFamily: {
         sans: ['"Inter Variable"', '"Noto Sans Devanagari"', "system-ui", "sans-serif"],
         display: ['"Playfair Display"', '"Noto Sans Devanagari"', "Georgia", "serif"],
+        serif: ['"Playfair Display"', '"Noto Sans Devanagari"', "Georgia", "serif"],
         mono: ["ui-monospace", "SFMono-Regular", "Consolas", "monospace"],
       },
       boxShadow: {

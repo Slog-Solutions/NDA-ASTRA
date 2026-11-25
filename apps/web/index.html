@@ -1,16 +1,13 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/assets/nda-crest.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer" />
-    <title>NDA Academic Command</title>
-    <script>
-      // apply stored theme before paint to avoid a flash (theme preference is not sensitive data)
-      try { document.documentElement.dataset.theme = localStorage.getItem("nda.theme") || "light"; } catch (e) {}
-    </script>
+    <title>NDA Examination & Result Management System — Khadakwasla, Pune</title>
   </head>
-  <body>
+  <body class="bg-[#120E0D] text-[#F5EDE1] antialiased selection:bg-[#89001D] selection:text-white overflow-x-hidden min-h-screen">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
