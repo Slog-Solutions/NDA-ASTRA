@@ -148,7 +148,7 @@ export const CadetRegistryPage: React.FC = () => {
       />
 
       {/* One scroll container: the workspace. Sidebar and shell stay fixed. */}
-      <div className={`flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden flex flex-col transition-[margin] duration-300 ml-0 ${sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"}`}>
+      <div className={`flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden flex flex-col transition-[margin] duration-300 ml-0 ${sidebarCollapsed ? "md:ml-[var(--nda-sidebar-w-collapsed)]" : "md:ml-[var(--nda-sidebar-w)]"}`}>
         <TopNav
           onToggleSidebar={() => (window.innerWidth < 768 ? setIsMobileOpen(!isMobileOpen) : setSidebarCollapsed(!sidebarCollapsed))}
           isDarkMode={isDarkMode}

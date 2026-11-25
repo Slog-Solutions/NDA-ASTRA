@@ -1,4 +1,5 @@
 import React from "react";
+import { NdaPageShell } from "../../../components/NdaPageShell";
 import { AdminHeaderBanner } from "../components/AdminHeaderBanner";
 import { AdminNavTabs } from "../components/AdminNavTabs";
 import { UserManagementView } from "../components/views/UserManagementView";
@@ -10,6 +11,8 @@ import { IntegrationsView } from "../components/views/IntegrationsView";
 import { SystemSettingsView } from "../components/views/SystemSettingsView";
 import { useAdmin } from "../hooks/useAdmin";
 import { AdminTabType } from "../types/admin.types";
+
+const ADMIN_CRUMB: Record<string, string> = { users: "User Provisioning", roles: "Roles & Permission Matrix", security: "Active Sessions & Security", audit: "Audit Log Trail", backups: "Database Backups", integrations: "Gateways & HSM", settings: "System Parameters" };
 
 interface AdministrationPageProps {
   initialTab?: AdminTabType;
@@ -33,6 +36,7 @@ export const AdministrationPage: React.FC<AdministrationPageProps> = ({ initialT
   } = useAdmin(initialTab);
 
   return (
+    <NdaPageShell crumbs={["Administration", ADMIN_CRUMB[activeTab] ?? "Administration"]}>
     <div className="space-y-6 pb-12">
       {/* Toast Notification */}
       {toastMessage && (
@@ -70,5 +74,6 @@ export const AdministrationPage: React.FC<AdministrationPageProps> = ({ initialT
         {activeTab === "settings" && <SystemSettingsView systemInfo={systemInfo} />}
       </div>
     </div>
+    </NdaPageShell>
   );
 };

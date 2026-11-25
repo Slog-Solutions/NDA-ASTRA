@@ -69,7 +69,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
       {/* Main Viewport Workspace Area */}
       <div
         className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ml-0 ${
-          sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"
+          sidebarCollapsed ? "md:ml-[var(--nda-sidebar-w-collapsed)]" : "md:ml-[var(--nda-sidebar-w)]"
         }`}
       >
         {/* Ivory Top Navigation Bar */}

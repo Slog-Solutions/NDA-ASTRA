@@ -27,7 +27,7 @@ export const NdaPageShell: React.FC<{ crumbs: string[]; children: React.ReactNod
   return (
     <div className="h-screen overflow-hidden bg-[#F6F1EA] text-[#231A17] flex selection:bg-[#7A1526] selection:text-white">
       <Sidebar isCollapsed={collapsed} isMobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} onToggleCollapse={() => setCollapsed(!collapsed)} />
-      <div className={`flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden flex flex-col transition-[margin] duration-300 ml-0 ${collapsed ? "md:ml-[72px]" : "md:ml-[280px]"}`}>
+      <div className={`flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden flex flex-col transition-[margin] duration-300 ml-0 ${collapsed ? "md:ml-[var(--nda-sidebar-w-collapsed)]" : "md:ml-[var(--nda-sidebar-w)]"}`}>
         <TopNav onToggleSidebar={() => (window.innerWidth < 768 ? setMobileOpen(!mobileOpen) : setCollapsed(!collapsed))} isDarkMode={dark} onToggleTheme={toggleTheme} />
         <main className="flex-1 w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-7 py-4 flex flex-col gap-4">
           <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[#6B5B51]">

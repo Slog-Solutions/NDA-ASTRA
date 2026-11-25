@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -12,8 +12,8 @@ import {
   BarChart3,
   FileText,
   Settings,
-  ChevronRight,
   ChevronDown,
+  CalendarDays,
 } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import { fetchAcademicYears } from "../services/dashboard.service";
@@ -196,6 +196,38 @@ const cadetNavItems: NavItem[] = [
   { id: "documents", label: "My Transcripts", path: "/cadet-portal?tab=transcripts", icon: FileText },
 ];
 
+/** Decorative parade silhouette anchored to the bottom of the sidebar. Local SVG: no network, no insignia. */
+const SidebarArtwork: React.FC = () => (
+  <svg viewBox="0 0 264 118" preserveAspectRatio="xMidYMax slice" className="w-full h-full block" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="nda-glow" cx="50%" cy="100%" r="85%">
+        <stop offset="0%" stopColor="#F0662F" stopOpacity="1" />
+        <stop offset="38%" stopColor="#A4261F" stopOpacity="0.7" />
+        <stop offset="100%" stopColor="#390812" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id="nda-ground" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#4A0E16" />
+        <stop offset="100%" stopColor="#1F0408" />
+      </linearGradient>
+      <g id="nda-soldier">
+        <circle cx="0" cy="-27" r="3.4" />
+        <path d="M-4.5 -23 h9 l1.6 13 h-3.2 l-0.6 12 h-3.2 l-0.2 -9 l-0.2 9 h-3.2 l-0.6 -12 h-3.2 z" />
+        <path d="M5.5 -21 L9.5 -33" stroke="#1A0307" strokeWidth="1.3" strokeLinecap="round" fill="none" />
+      </g>
+    </defs>
+    <rect width="264" height="118" fill="url(#nda-glow)" />
+    <path d="M0 104 Q60 94 120 101 T264 98 V118 H0 Z" fill="url(#nda-ground)" />
+    <g fill="#140205">
+      <use href="#nda-soldier" transform="translate(62 112) scale(1.75)" />
+      <use href="#nda-soldier" transform="translate(104 110) scale(1.75)" />
+      <use href="#nda-soldier" transform="translate(146 111) scale(1.75)" />
+      <use href="#nda-soldier" transform="translate(190 112) scale(1.75)" />
+      <path d="M104 62 V30" stroke="#140205" strokeWidth="1.8" />
+      <path d="M104 30 q12 -3 18 3 q-6 4 -18 3 z" fill="#D63A2B" />
+    </g>
+</svg>
+);
+
 export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   isMobileOpen = false,
@@ -204,156 +236,124 @@ export const Sidebar: React.FC<SidebarProps> = ({
   selectedYear: selectedYearProp,
   onSelectYear,
 }) => {
-  // Academic years come from the real master; none are invented.
+  const location = useLocation();
+  const { user, permissions } = useAuth();
+  const isCadet = user?.roles?.includes("CADET");
+  /* Entries whose route already demands a permission are hidden from people who lack it (the route would refuse them anyway). */
+  const NAV_PERMISSION: Record<string, string> = { cadets: "cadet.read", academics: "academic.read", faculty: "faculty.read", examinations: "examination.read", marks: "marks.read", reports: "reports.view", documents: "documents.generate" };
+  const navItems = isCadet ? cadetNavItems : standardNavItems.filter((i) => !NAV_PERMISSION[i.id] || permissions.includes(NAV_PERMISSION[i.id]!));
+
+  /* Academic years come from the real master; none are invented. The choice is remembered, and is informational:
+     pages scope their own data with their own filters. */
   const [loadedYears, setLoadedYears] = useState<{ id: string; label: string; isCurrent: boolean }[]>([]);
+  const [yearsFailed, setYearsFailed] = useState(false);
   useEffect(() => {
     if (academicYearsProp) return;
-    fetchAcademicYears().then(setLoadedYears).catch(() => setLoadedYears([]));
+    fetchAcademicYears().then((y) => { setLoadedYears(y); setYearsFailed(false); }).catch(() => { setLoadedYears([]); setYearsFailed(true); });
   }, [academicYearsProp]);
   const academicYears = academicYearsProp ?? loadedYears;
-  const selectedYear = selectedYearProp ?? academicYears.find((y) => y.isCurrent)?.id ?? academicYears[0]?.id;
-  const location = useLocation();
-  const { user } = useAuth();
-  const isCadet = user?.roles?.includes("CADET");
-  const navItems = isCadet ? cadetNavItems : standardNavItems;
+  const [pickedYear, setPickedYear] = useState<string | null>(() => localStorage.getItem("nda_academic_year"));
+  const selectedYear = selectedYearProp ?? (academicYears.some((y) => y.id === pickedYear) ? pickedYear! : academicYears.find((y) => y.isCurrent)?.id ?? academicYears[0]?.id);
+  const currentYearObj = academicYears.find((y) => y.id === selectedYear);
+  const [yearOpen, setYearOpen] = useState(false);
+  const yearRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!yearOpen) return;
+    const down = (e: MouseEvent) => { if (!yearRef.current?.contains(e.target as Node)) setYearOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setYearOpen(false); };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [yearOpen]);
 
-  const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({
-    cadets: location.pathname.startsWith("/cadets"),
-    academics:
-      location.pathname.startsWith("/academics") ||
-      location.pathname === "/preview-academics",
-    faculty:
-      location.pathname.startsWith("/faculty") ||
-      location.pathname === "/preview-faculty",
-    examinations:
-      location.pathname.startsWith("/examinations") ||
-      location.pathname === "/preview-examinations",
-    marks:
-      location.pathname.startsWith("/marks") ||
-      location.pathname === "/preview-marks",
-    results: location.pathname.startsWith("/results"),
-    moderation: location.pathname.startsWith("/moderation"),
-    reports: location.pathname.startsWith("/reports"),
-    documents: location.pathname.startsWith("/documents"),
-    admin: location.pathname.startsWith("/admin"),
-  });
-  const [yearDropdownOpen, setYearDropdownOpen] = useState(false);
-
-  const toggleSubmenu = (id: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    setOpenSubmenus((prev) => ({ ...prev, [id]: !prev[id] }));
+  /* Route matching. Bare module roots resolve to their default tab so exactly one sub-item is gold. */
+  const ROOT_DEFAULT: Record<string, string> = { "/marks": "/marks/entry", "/examinations": "/examinations/schedules", "/academics": "/academics/subjects", "/results": "/results" };
+  const pathname = ROOT_DEFAULT[location.pathname] ?? location.pathname;
+  const full = location.pathname + location.search;
+  const activeSub = (item: NavItem): string | null => {
+    const subs = item.subItems ?? [];
+    const exact = subs.find((s) => s.path === full);
+    if (exact) return exact.id;
+    const byPath = subs.find((s) => !s.path.includes("?") && s.path === pathname);
+    return byPath?.id ?? null;
   };
+  const base = (p: string) => `/${p.split("/")[1] ?? ""}`;
+  const isParentActive = (item: NavItem) =>
+    item.id === "dashboard" ? location.pathname === "/dashboard" || location.pathname === "/" || location.pathname === "/preview-dashboard"
+      : location.pathname.startsWith(base(item.path)) || location.pathname === `/preview-${item.id}`;
 
-  const currentYearObj = academicYears.find((y) => y.id === selectedYear) || academicYears[0];
+  const [open, setOpen] = useState<Record<string, boolean>>(() => Object.fromEntries(navItems.map((i) => [i.id, isParentActive(i) && !!i.hasSubmenu])));
+  useEffect(() => {
+    setOpen((p) => { const n = { ...p }; for (const i of navItems) if (i.hasSubmenu && isParentActive(i)) n[i.id] = true; return n; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
 
   return (
     <>
-      {/* Mobile Backdrop */}
-      {isMobileOpen && (
-        <div
-          className="fixed inset-0 bg-black/60 z-30 md:hidden backdrop-blur-sm transition-opacity"
-          onClick={onCloseMobile}
-          aria-hidden="true"
-        />
-      )}
+      {isMobileOpen && <div className="fixed inset-0 top-[var(--nda-topbar-h)] bg-black/60 z-30 md:hidden backdrop-blur-sm" onClick={onCloseMobile} aria-hidden="true" />}
 
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col justify-between bg-[#50131E] text-[#F5EDE1] transition-transform md:transition-all duration-300 shadow-[4px_0_24px_rgba(0,0,0,0.35)] select-none
+        aria-label="Primary navigation"
+        style={{ background: "var(--nda-sidebar-bg)" }}
+        className={`fixed left-0 top-[var(--nda-topbar-h)] bottom-0 z-30 flex flex-col text-[#F8F1E7] select-none border-r border-[#D4AF37]/15 transition-[transform,width] duration-200
           ${isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}
-          ${isCollapsed ? "md:w-[72px]" : "md:w-[280px]"}
-          w-[280px]`}
+          ${isCollapsed ? "md:w-[var(--nda-sidebar-w-collapsed)]" : "md:w-[var(--nda-sidebar-w)]"} w-[var(--nda-sidebar-w)]`}
       >
-        {/* Top Branding Section */}
-        <div className="pt-5 pb-4 px-4 flex items-center gap-3 border-b border-[#761C2C]/60 shrink-0">
-          <img
-            src="/assets/nda-crest.png"
-            alt="NDA Crest"
-            className="h-11 w-auto object-contain filter drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)] shrink-0"
-          />
-          {!isCollapsed && (
-            <div className="flex flex-col min-w-0">
-              <h1 className="font-serif font-bold text-[17px] leading-tight text-[#F7EFE4] tracking-tight truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
-                Academic Command
-              </h1>
-              <p className="font-serif italic text-xs text-[#D4AF37] tracking-wider mt-0.5">
-                NDA-ERMS
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Navigation Links Scrollable Area */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1 custom-scrollbar">
+        <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden nda-scroll px-2.5 pt-3 pb-2 space-y-0.5">
           {navItems.map((item) => {
-            const isActive =
-              item.path === "/dashboard"
-                ? location.pathname === "/dashboard" ||
-                location.pathname === "/" ||
-                location.pathname === "/preview-dashboard"
-                : location.pathname.startsWith(item.path);
-
-            const IconComponent = item.icon;
-
+            const Icon = item.icon;
+            const parentActive = isParentActive(item);
+            const isOpen = !!open[item.id] && !isCollapsed;
+            const sub = activeSub(item);
             return (
               <div key={item.id}>
-                <Link
-                  to={item.path}
-                  title={isCollapsed ? item.label : undefined}
-                  className={`group flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all duration-150 ${isActive
-                      ? "bg-[#761C2C] text-white font-medium shadow-[0_2px_8px_rgba(0,0,0,0.3)] ring-1 ring-[#A5283E]/40"
-                      : "text-[#E8DDD0] hover:bg-[#681927] hover:text-white"
-                    }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <IconComponent
-                      className={`w-[19px] h-[19px] shrink-0 transition-colors ${isActive ? "text-white" : "text-[#D9C4A5] group-hover:text-white"
-                        }`}
-                      strokeWidth={1.8}
-                    />
-                    {!isCollapsed && (
-                      <span className="truncate text-[13.5px] tracking-wide">{item.label}</span>
-                    )}
-                  </div>
-
+                <div className={`flex items-center rounded-xl transition-colors ${parentActive ? "bg-gradient-to-r from-[#81182E] to-[#6D1025] shadow-[inset_0_0_0_1px_rgba(212,175,55,0.10),0_2px_8px_rgba(0,0,0,0.25)]" : "hover:bg-white/[0.06]"}`}>
+                  <Link
+                    to={item.path}
+                    title={isCollapsed ? item.label : undefined}
+                    onClick={() => { if (item.hasSubmenu) setOpen((p) => ({ ...p, [item.id]: true })); if (window.innerWidth < 768 && !item.hasSubmenu) onCloseMobile?.(); }}
+                    aria-current={parentActive && !item.hasSubmenu ? "page" : undefined}
+                    className={`flex-1 min-w-0 flex items-center gap-3 h-10 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0BE48] ${isCollapsed ? "justify-center" : "pl-3"}`}
+                  >
+                    <Icon className={`w-[19px] h-[19px] shrink-0 ${parentActive ? "text-[#F0BE48]" : "text-[#E8D6C4]"}`} strokeWidth={1.7} />
+                    {!isCollapsed && <span className={`truncate text-[14.5px] ${parentActive ? "font-semibold text-white" : "text-[#F3E8DA]"}`}>{item.label}</span>}
+                  </Link>
                   {!isCollapsed && item.hasSubmenu && (
                     <button
-                      onClick={(e) => toggleSubmenu(item.id, e)}
-                      className="p-1 hover:text-white text-[#D9C4A5]/70"
-                      aria-label={`Toggle ${item.label} submenu`}
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-label={`${isOpen ? "Collapse" : "Expand"} ${item.label}`}
+                      onClick={() => setOpen((p) => ({ ...p, [item.id]: !p[item.id] }))}
+                      className="h-10 w-9 flex items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0BE48]"
                     >
-                      {openSubmenus[item.id] ? (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      )}
+                      <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${parentActive ? "text-[#F0BE48]" : "text-[#D8B9B6]"} ${isOpen ? "rotate-180" : ""}`} />
                     </button>
                   )}
-                </Link>
+                </div>
 
-                {/* Submenu items if open */}
-                {!isCollapsed && item.hasSubmenu && openSubmenus[item.id] && item.subItems && (
-                  <div className="ml-5 pl-3 border-l border-[#8E2C3D]/60 mt-1 space-y-0.5">
-                    {item.subItems.map((sub) => {
-                      const isSubActive =
-                        location.pathname === sub.path ||
-                        location.pathname + location.search === sub.path;
-                      return (
-                        <Link
-                          key={sub.id}
-                          to={sub.path}
-                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded text-xs transition-colors ${isSubActive
-                              ? "text-[#D4AF37] font-semibold bg-[#420E18]/50"
-                              : "text-[#E8DDD0]/80 hover:text-white hover:bg-[#681927]/40"
-                            }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${isSubActive ? "bg-[#D4AF37]" : "bg-[#D9C4A5]/40"
-                              }`}
-                          />
-                          <span className="truncate">{sub.label}</span>
-                        </Link>
-                      );
-                    })}
+                {!isCollapsed && item.hasSubmenu && item.subItems && (
+                  <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`} aria-hidden={!isOpen}>
+                    <div className="overflow-hidden">
+                      <ul className="ml-[27px] mt-1 mb-1.5 pl-2.5 border-l border-[#E6C9B8]/25 space-y-0.5">
+                        {item.subItems.map((s) => {
+                          const on = sub === s.id;
+                          return (
+                            <li key={s.id}>
+                              <Link
+                                to={s.path}
+                                tabIndex={isOpen ? 0 : -1}
+                                aria-current={on ? "page" : undefined}
+                                onClick={() => { if (window.innerWidth < 768) onCloseMobile?.(); }}
+                                className={`flex items-center gap-3 h-9 px-3 rounded-lg text-[13.5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0BE48] ${on ? "font-semibold text-[#3D0D19] bg-gradient-to-r from-[#F9D975] to-[#E9AB35] shadow-[0_2px_8px_rgba(233,171,53,0.35)]" : "text-[#F0E3D6] hover:bg-white/[0.07]"}`}
+                              >
+                                <span className={`w-[7px] h-[7px] rounded-full shrink-0 ${on ? "bg-[#4A0E1A]" : "bg-[#E8D6C4]/80"}`} />
+                                <span className="truncate">{s.label}</span>
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
                   </div>
                 )}
               </div>
@@ -361,56 +361,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {/* Bottom Academic Year Selector */}
-        <div className="p-3 border-t border-[#761C2C]/60 bg-[#420E18]/60 shrink-0 relative">
+        {/* Academic year */}
+        <div className="px-2.5 pb-2 pt-1 shrink-0 relative" ref={yearRef}>
           {!isCollapsed ? (
-            <div>
+            <>
               <button
                 type="button"
-                onClick={() => setYearDropdownOpen(!yearDropdownOpen)}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#50131E] border border-[#8E2C3D] hover:border-[#D4AF37]/60 text-xs text-[#E8DDD0] transition-colors"
+                aria-haspopup="listbox"
+                aria-expanded={yearOpen}
+                onClick={() => setYearOpen((o) => !o)}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl bg-[#420B17]/80 border border-[#D4AF37]/45 hover:border-[#F0BE48]/80 transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0BE48]"
               >
-                <span className="truncate">
-                  Academic Year:{" "}
-                  <strong className="text-[#F5EDE1] font-semibold">{currentYearObj?.label ?? "—"}</strong>
+                <CalendarDays className="w-6 h-6 text-[#F0BE48] shrink-0" strokeWidth={1.6} />
+                <span className="flex-1 min-w-0 leading-tight">
+                  <span className="block text-[11.5px] font-semibold text-[#E9B93C]">Academic Year</span>
+                  <span className="block text-[16px] font-semibold text-[#F8F1E7] truncate">{currentYearObj?.label ?? (yearsFailed ? "Unavailable" : "—")}</span>
                 </span>
-                <ChevronDown className={`w-3.5 h-3.5 text-[#D4AF37] transition-transform ${yearDropdownOpen ? "rotate-180" : ""}`} />
+                <ChevronDown className={`w-4 h-4 text-[#F0BE48] transition-transform ${yearOpen ? "rotate-180" : ""}`} />
               </button>
-
-              {yearDropdownOpen && (
-                <div className="absolute bottom-full left-3 right-3 mb-1.5 rounded-lg bg-[#3A0C15] border border-[#8E2C3D] shadow-xl py-1 z-50 animate-fade-in">
+              {yearOpen && (
+                <ul role="listbox" aria-label="Academic year" className="absolute bottom-full left-2.5 right-2.5 mb-1.5 max-h-56 overflow-y-auto nda-scroll rounded-xl bg-[#2F0710] border border-[#D4AF37]/40 shadow-2xl py-1 z-50">
+                  {academicYears.length === 0 && <li className="px-3 py-2 text-xs text-[#D8B9B6]">{yearsFailed ? "Could not load academic years" : "No academic years defined"}</li>}
                   {academicYears.map((y) => (
-                    <button
-                      key={y.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectYear?.(y.id);
-                        setYearDropdownOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center justify-between ${y.id === selectedYear
-                          ? "bg-[#761C2C] text-white font-medium"
-                          : "text-[#D9C4A5] hover:bg-[#50131E] hover:text-white"
-                        }`}
-                    >
-                      <span>{y.label}</span>
-                      {y.isCurrent && (
-                        <span className="text-[10px] uppercase tracking-wider text-[#D4AF37]">
-                          Current
-                        </span>
-                      )}
-                    </button>
+                    <li key={y.id} role="option" aria-selected={y.id === selectedYear}>
+                      <button type="button" className={`w-full flex items-center justify-between px-3 py-1.5 text-[13px] text-left ${y.id === selectedYear ? "bg-[#81182E] text-white" : "text-[#E8D6C4] hover:bg-white/10"}`}
+                        onClick={() => { localStorage.setItem("nda_academic_year", y.id); setPickedYear(y.id); onSelectYear?.(y.id); setYearOpen(false); }}>
+                        <span>{y.label}</span>{y.isCurrent && <span className="text-[10px] uppercase tracking-wider text-[#F0BE48]">Current</span>}
+                      </button>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
+            </>
           ) : (
-            <div className="flex justify-center" title={`Academic Year: ${currentYearObj?.label}`}>
-              <span className="text-[10px] font-mono text-[#D4AF37]">
-                {currentYearObj?.label?.split("–")[0]?.slice(2) || "—"}
-              </span>
-            </div>
+            <div className="flex justify-center py-1" title={`Academic Year: ${currentYearObj?.label ?? "—"}`}><CalendarDays className="w-5 h-5 text-[#F0BE48]" strokeWidth={1.6} /></div>
           )}
         </div>
+
+        {/* Artwork: purely decorative, hidden on short viewports so navigation always keeps the room */}
+        {!isCollapsed && <div className="hidden [@media(min-height:820px)]:block shrink-0 h-[124px] pointer-events-none" aria-hidden="true"><SidebarArtwork /></div>}
       </aside>
     </>
   );
