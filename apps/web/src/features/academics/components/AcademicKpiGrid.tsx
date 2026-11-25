@@ -1,105 +1,64 @@
 import React from "react";
-import { Users, GraduationCap, BookOpen, Layers } from "lucide-react";
+import { Users, GraduationCap, BookOpen, Layers, AlertCircle } from "lucide-react";
 import type { AcademicStats, AcademicTabKey } from "../types/academic.types";
 
-interface AcademicKpiGridProps {
-  stats: AcademicStats;
+interface Props {
+  stats: AcademicStats | null;
+  error?: string | null;
   onCardClick?: (tab: AcademicTabKey) => void;
+  onRetry?: () => void;
 }
 
-export const AcademicKpiGrid: React.FC<AcademicKpiGridProps> = ({
-  stats,
-  onCardClick,
-}) => {
+interface CardProps {
+  title: string;
+  value?: number;
+  sub: string;
+  icon: React.ReactNode;
+  iconBg: string;
+  tint: string;
+  loading: boolean;
+  failed: boolean;
+  onClick?: () => void;
+}
+
+const Card: React.FC<CardProps> = ({ title, value, sub, icon, iconBg, tint, loading, failed, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`relative overflow-hidden h-[92px] rounded-xl border border-[#E8DDCE] ${tint} px-4 flex items-center gap-3.5 shadow-[0_2px_8px_rgba(61,13,25,0.06)] text-left hover:border-[#C5A059] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A059]`}
+  >
+    <div className={`w-12 h-12 rounded-xl ${iconBg} flex items-center justify-center text-white shadow-sm shrink-0`}>{icon}</div>
+    <div className="min-w-0 relative z-10">
+      <p className="text-[13px] font-semibold text-[#3D2C28]">{title}</p>
+      {loading ? (
+        <div className="h-7 w-14 my-1 rounded bg-[#E8DDCE] animate-pulse" aria-label="Loading" />
+      ) : (
+        <p className="text-[28px] leading-8 font-bold text-[#231A17] tabular-nums font-serif">{failed ? "—" : value}</p>
+      )}
+      <p className={`text-[11.5px] font-medium truncate ${failed ? "text-[#B3261E]" : "text-[#7C6E65]"}`}>{loading ? " " : failed ? "Unavailable" : sub}</p>
+    </div>
+    <div aria-hidden="true" className="absolute -right-3 -bottom-3 text-[#50131E]/[0.07] [&>svg]:w-20 [&>svg]:h-20">{icon}</div>
+  </button>
+);
+
+/** Four server counts. Supporting text states exactly what is counted; nothing is hard-coded. */
+export const AcademicKpiGrid: React.FC<Props> = ({ stats, error, onCardClick, onRetry }) => {
+  const loading = !stats && !error;
+  const failed = !!error && !stats;
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6">
-      {/* 1. Academic Streams */}
-      <button
-        type="button"
-        onClick={() => onCardClick?.("streams")}
-        className="bg-white dark:bg-[#1E1614] rounded-2xl p-5 border border-[#E8DDCE] dark:border-[#3D2C28] shadow-[0_4px_16px_rgba(0,0,0,0.04)] flex items-center gap-4 transition-all hover:shadow-[0_6px_20px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 text-left group"
-      >
-        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-xl bg-[#761C2C] flex items-center justify-center text-white shadow-md shrink-0">
-          <Users className="w-6 h-6 sm:w-7 sm:h-7" strokeWidth={1.8} />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs sm:text-[13px] font-medium text-[#7C6E65] dark:text-[#A8988B] tracking-wide">
-            Academic Streams
-          </p>
-          <h3 className="text-2xl sm:text-[28px] font-bold text-[#231A17] dark:text-[#F8F2E8] tracking-tight leading-none my-1 font-serif">
-            {stats.academicStreams.value}
-          </h3>
-          <p className="text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B]">
-            B.Sc, B.Tech, B.Sc(CS), BA
-          </p>
-        </div>
-      </button>
-
-      {/* 2. Academy Courses / Batches */}
-      <button
-        type="button"
-        onClick={() => onCardClick?.("courses")}
-        className="bg-white dark:bg-[#1E1614] rounded-2xl p-5 border border-[#E8DDCE] dark:border-[#3D2C28] shadow-[0_4px_16px_rgba(0,0,0,0.04)] flex items-center gap-4 transition-all hover:shadow-[0_6px_20px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 text-left group"
-      >
-        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-xl bg-[#1E4E8C] flex items-center justify-center text-white shadow-md shrink-0">
-          <GraduationCap className="w-6 h-6 sm:w-7 sm:h-7" strokeWidth={1.8} />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs sm:text-[13px] font-medium text-[#7C6E65] dark:text-[#A8988B] tracking-wide">
-            Academy Courses / Batches
-          </p>
-          <h3 className="text-2xl sm:text-[28px] font-bold text-[#231A17] dark:text-[#F8F2E8] tracking-tight leading-none my-1 font-serif">
-            {stats.academyCourses.value}
-          </h3>
-          <p className="text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B]">
-            145th to 150th Course
-          </p>
-        </div>
-      </button>
-
-      {/* 3. Subjects */}
-      <button
-        type="button"
-        onClick={() => onCardClick?.("subjects")}
-        className="bg-white dark:bg-[#1E1614] rounded-2xl p-5 border border-[#E8DDCE] dark:border-[#3D2C28] shadow-[0_4px_16px_rgba(0,0,0,0.04)] flex items-center gap-4 transition-all hover:shadow-[0_6px_20px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 text-left group"
-      >
-        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-xl bg-[#B87A28] flex items-center justify-center text-white shadow-md shrink-0">
-          <BookOpen className="w-6 h-6 sm:w-7 sm:h-7" strokeWidth={1.8} />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs sm:text-[13px] font-medium text-[#7C6E65] dark:text-[#A8988B] tracking-wide">
-            Subjects
-          </p>
-          <h3 className="text-2xl sm:text-[28px] font-bold text-[#231A17] dark:text-[#F8F2E8] tracking-tight leading-none my-1 font-serif">
-            {stats.subjects.value}
-          </h3>
-          <p className="text-[11px] font-medium text-[#1E7E34] dark:text-[#4ADE80]">
-            All active &amp; credit-mapped
-          </p>
-        </div>
-      </button>
-
-      {/* 4. Active Classes */}
-      <button
-        type="button"
-        onClick={() => onCardClick?.("classes")}
-        className="bg-white dark:bg-[#1E1614] rounded-2xl p-5 border border-[#E8DDCE] dark:border-[#3D2C28] shadow-[0_4px_16px_rgba(0,0,0,0.04)] flex items-center gap-4 transition-all hover:shadow-[0_6px_20px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 text-left group"
-      >
-        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-xl bg-[#237844] flex items-center justify-center text-white shadow-md shrink-0">
-          <Layers className="w-6 h-6 sm:w-7 sm:h-7" strokeWidth={1.8} />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs sm:text-[13px] font-medium text-[#7C6E65] dark:text-[#A8988B] tracking-wide">
-            Active Classes
-          </p>
-          <h3 className="text-2xl sm:text-[28px] font-bold text-[#231A17] dark:text-[#F8F2E8] tracking-tight leading-none my-1 font-serif">
-            {stats.activeClasses.value}
-          </h3>
-          <p className="text-[11px] font-medium text-[#7C6E65] dark:text-[#A8988B]">
-            Section groups operational
-          </p>
-        </div>
-      </button>
+    <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <Card title="Academic Streams" value={stats?.academicStreams.value} sub="Degree stream records" icon={<Users strokeWidth={1.8} />} iconBg="bg-[#7A1526]" tint="bg-white" loading={loading} failed={failed} onClick={() => onCardClick?.("streams")} />
+        <Card title="Courses / Batches" value={stats?.academyCourses.value} sub="Academy course records" icon={<GraduationCap strokeWidth={1.8} />} iconBg="bg-[#1E4E8C]" tint="bg-[#F6F9FE]" loading={loading} failed={failed} onClick={() => onCardClick?.("courses")} />
+        <Card title="Subjects" value={stats?.subjects.value} sub="Subject master records" icon={<BookOpen strokeWidth={1.8} />} iconBg="bg-[#B87A28]" tint="bg-[#FFFAF0]" loading={loading} failed={failed} onClick={() => onCardClick?.("subjects")} />
+        <Card title="Active Classes" value={stats?.activeClasses.value} sub="Active class groups" icon={<Layers strokeWidth={1.8} />} iconBg="bg-[#237844]" tint="bg-[#F5FBF7]" loading={loading} failed={failed} onClick={() => onCardClick?.("classes")} />
+      </div>
+      {failed && (
+        <p role="alert" className="mt-2 flex items-center gap-2 text-xs text-[#B3261E]">
+          <AlertCircle className="w-3.5 h-3.5" /> Could not load academic statistics: {error}
+          {onRetry && <button type="button" onClick={onRetry} className="underline font-semibold">Retry</button>}
+        </p>
+      )}
     </div>
   );
 };

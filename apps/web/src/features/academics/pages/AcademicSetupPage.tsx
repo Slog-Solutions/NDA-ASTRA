@@ -1,118 +1,51 @@
 import React, { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Home, ChevronRight as Crumb } from "lucide-react";
 import { Sidebar } from "../../dashboard/components/Sidebar";
 import { TopNav } from "../../dashboard/components/TopNav";
 import { AcademicHeaderBanner } from "../components/AcademicHeaderBanner";
 import { AcademicKpiGrid } from "../components/AcademicKpiGrid";
-import { AcademicNavTabs } from "../components/AcademicNavTabs";
-import { SubjectFilterBar } from "../components/SubjectFilterBar";
-import { SubjectTable } from "../components/SubjectTable";
-import { AddSubjectDrawer } from "../components/AddSubjectDrawer";
+import { AcademicNavTabs, TABS } from "../components/AcademicNavTabs";
+import { SubjectsWorkspace } from "../components/SubjectsWorkspace";
 import { BulkSubjectImportModal } from "../components/BulkSubjectImportModal";
-
-import { StreamsView } from "../components/views/StreamsView";
-import { CoursesView } from "../components/views/CoursesView";
-import { SemestersView } from "../components/views/SemestersView";
-import { SquadronsView } from "../components/views/SquadronsView";
-import { ClassesView } from "../components/views/ClassesView";
+import { MasterCrudView, MASTER_SPECS } from "../components/views/MasterCrudView";
 import { CurriculumView } from "../components/views/CurriculumView";
 import { AllotmentRulesView } from "../components/views/AllotmentRulesView";
-
 import { useAcademicSetup } from "../hooks/useAcademicSetup";
-import type { AcademicTabKey, SubjectItem } from "../types/academic.types";
+import { useAuth } from "../../../context/AuthContext";
+import type { AcademicTabKey } from "../types/academic.types";
 
 interface AcademicSetupPageProps {
   initialTab?: AcademicTabKey;
 }
 
-export const AcademicSetupPage: React.FC<AcademicSetupPageProps> = ({
-  initialTab = "subjects",
-}) => {
+export const AcademicSetupPage: React.FC<AcademicSetupPageProps> = ({ initialTab = "subjects" }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const { permissions } = useAuth();
+  const can = (p: string) => permissions.includes(p);
 
-  // Modals / Drawers
-  const [isAddSubjectOpen, setIsAddSubjectOpen] = useState(false);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const a = useAcademicSetup(initialTab);
 
-  const {
-    activeTab,
-    setActiveTab,
-    stats,
-    subjects,
-    totalSubjects,
-    page,
-    setPage,
-    pageSize,
-    setPageSize,
-    totalPages,
-    filters,
-    updateFilter,
-    resetFilters,
-    streams,
-    courses,
-    semesters,
-    squadrons,
-    classes,
-    isLoading,
-    refetch,
-  } = useAcademicSetup(initialTab);
-
-  // Initialize theme from document or localStorage
   useEffect(() => {
-    const savedTheme = localStorage.getItem("nda_theme");
-    if (savedTheme === "dark") {
-      setIsDarkMode(true);
-      document.documentElement.classList.add("dark");
-    } else {
-      setIsDarkMode(false);
-      document.documentElement.classList.remove("dark");
-    }
+    const dark = localStorage.getItem("nda_theme") === "dark";
+    setIsDarkMode(dark);
+    document.documentElement.classList.toggle("dark", dark);
   }, []);
-
-  const handleToggleTheme = () => {
-    const nextDark = !isDarkMode;
-    setIsDarkMode(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("nda_theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("nda_theme", "light");
-    }
+  const toggleTheme = () => {
+    const next = !isDarkMode;
+    setIsDarkMode(next);
+    document.documentElement.classList.toggle("dark", next);
+    localStorage.setItem("nda_theme", next ? "dark" : "light");
   };
 
-  const handleExportCSV = () => {
-    const headers = ["Subject Code", "Subject Name", "Stream", "Course", "Semester", "Credits", "Theory Max", "Practical Max", "Total Marks", "Status"];
-    const rows = subjects.map((s) => [
-      s.code,
-      `"${s.name}"`,
-      s.stream.name,
-      s.course.name,
-      s.semester.number,
-      s.credits,
-      s.theoryMax !== null ? s.theoryMax : "",
-      s.practicalMax !== null ? s.practicalMax : "",
-      s.totalMarks,
-      s.status,
-    ]);
-
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `nda_subjects_master_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const crumb = TABS.find((t) => t.id === a.activeTab)?.crumb ?? "Academic Setup";
+  const canAcademic = can("academic.manage");
+  const canSubject = can("subject.manage");
 
   return (
-    <div className="min-h-screen bg-[#F6F1EA] dark:bg-[#16100E] text-[#231A17] dark:text-[#F5EDE1] flex transition-colors selection:bg-[#89001D] selection:text-white">
-      {/* Institutional Maroon Left Navigation Sidebar */}
+    <div className="h-screen overflow-hidden bg-[#F6F1EA] text-[#231A17] flex selection:bg-[#7A1526] selection:text-white">
       <Sidebar
         isCollapsed={sidebarCollapsed}
         isMobileOpen={isMobileOpen}
@@ -120,111 +53,52 @@ export const AcademicSetupPage: React.FC<AcademicSetupPageProps> = ({
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
 
-      {/* Main Workspace Area */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ml-0 ${
-          sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"
-        }`}
-      >
-        {/* Ivory Top Navigation */}
+      <div className={`flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden flex flex-col transition-[margin] duration-300 ml-0 ${sidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"}`}>
         <TopNav
-          onToggleSidebar={() => {
-            if (window.innerWidth < 768) {
-              setIsMobileOpen(!isMobileOpen);
-            } else {
-              setSidebarCollapsed(!sidebarCollapsed);
-            }
-          }}
+          onToggleSidebar={() => (window.innerWidth < 768 ? setIsMobileOpen(!isMobileOpen) : setSidebarCollapsed(!sidebarCollapsed))}
           isDarkMode={isDarkMode}
-          onToggleTheme={handleToggleTheme}
+          onToggleTheme={toggleTheme}
         />
 
-        {/* Scrollable Main Content Canvas */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1780px] w-full mx-auto">
-          {/* Maroon Academy Header Banner */}
+        <main className="flex-1 w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-7 py-4 flex flex-col gap-4">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[#6B5B51]">
+            <Home className="w-3.5 h-3.5" aria-hidden="true" />
+            <Crumb className="w-3 h-3" aria-hidden="true" />
+            <span>Academic Setup</span>
+            <Crumb className="w-3 h-3" aria-hidden="true" />
+            <span className="font-semibold text-[#231A17]" aria-current="page">{crumb}</span>
+          </nav>
+
           <AcademicHeaderBanner />
+          <AcademicKpiGrid stats={a.stats} error={a.statsError} onCardClick={a.setActiveTab} onRetry={a.refetch} />
+          <AcademicNavTabs activeTab={a.activeTab} onSelectTab={a.setActiveTab} />
 
-          {/* Four Academic KPI Metric Cards */}
-          <AcademicKpiGrid
-            stats={stats}
-            onCardClick={(tabKey) => setActiveTab(tabKey)}
-          />
-
-          {/* Horizontal Academic Module Navigation Tabs */}
-          <AcademicNavTabs
-            activeTab={activeTab}
-            onSelectTab={(tabKey) => setActiveTab(tabKey)}
-          />
-
-          {/* Module Content Area */}
-          {activeTab === "subjects" && (
-            <div className="rounded-2xl border border-[#E8DDCE] dark:border-[#3D2C28] shadow-[0_4px_16px_rgba(0,0,0,0.04)] overflow-hidden">
-              <SubjectFilterBar
-                filters={filters}
-                onFilterChange={updateFilter}
-                streams={streams}
-                courses={courses}
-                semesters={semesters}
-                onAddSubject={() => setIsAddSubjectOpen(true)}
-                onImport={() => setIsImportModalOpen(true)}
-                onExport={handleExportCSV}
-              />
-
-              <SubjectTable
-                subjects={subjects}
-                total={totalSubjects}
-                page={page}
-                pageSize={pageSize}
-                totalPages={totalPages}
-                onPageChange={setPage}
-                onPageSizeChange={setPageSize}
-                onEditSubject={(sub) => {
-                  window.alert(`Edit configuration for ${sub.code}: ${sub.name}`);
-                }}
-                onViewSubject={(sub) => {
-                  window.alert(`Subject Details: ${sub.code} - ${sub.name}\nCredits: ${sub.credits} | Theory: ${sub.theoryMax} | Practical: ${sub.practicalMax}`);
-                }}
-                isLoading={isLoading}
-              />
-            </div>
+          {a.activeTab === "subjects" && (
+            <SubjectsWorkspace
+              subjects={a.subjects} total={a.totalSubjects} page={a.page} pageSize={a.pageSize} totalPages={a.totalPages}
+              onPage={a.setPage} onPageSize={a.setPageSize}
+              filters={a.filters} onFilter={a.updateFilter} onReset={a.resetFilters}
+              streams={a.streams} semesters={a.semesters} departments={a.departments} curricula={a.curricula} lookupError={a.lookupError}
+              isLoading={a.isLoading} error={a.loadError} onRetry={a.refetch} onChanged={a.refetch}
+              onImport={() => setIsImportOpen(true)} canManage={canSubject}
+            />
           )}
-
-          {activeTab === "streams" && <StreamsView streams={streams} refetch={refetch} />}
-          {activeTab === "courses" && <CoursesView courses={courses} />}
-          {activeTab === "semesters" && <SemestersView semesters={semesters} />}
-          {activeTab === "squadrons" && <SquadronsView squadrons={squadrons} />}
-          {activeTab === "classes" && <ClassesView classes={classes} />}
-          {activeTab === "curriculum" && <CurriculumView />}
-          {activeTab === "class-allotment-rules" && <AllotmentRulesView />}
-
-          {/* Institutional Developer Attribution Footer */}
-          <footer className="mt-8 py-4 flex items-center justify-center select-none" aria-label="Application Credits">
-            <div className="flex items-center justify-center w-full max-w-xl">
-              <div className="flex-1 h-px bg-gradient-to-r from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]" aria-hidden="true" />
-              <span className="font-serif italic text-[#7C6E65] dark:text-[#D4AF37] text-xs px-4 tracking-wider whitespace-nowrap">
-                Developed by SLOG Solutions Pvt. Ltd.
-              </span>
-              <div className="flex-1 h-px bg-gradient-to-l from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]" aria-hidden="true" />
-            </div>
-          </footer>
+          {a.activeTab === "streams" && <MasterCrudView spec={MASTER_SPECS.streams} canManage={canAcademic} onChanged={a.refetch} />}
+          {a.activeTab === "courses" && <MasterCrudView spec={MASTER_SPECS.courses} canManage={canAcademic} onChanged={a.refetch} />}
+          {a.activeTab === "semesters" && <MasterCrudView spec={MASTER_SPECS.semesters} canManage={canAcademic} onChanged={a.refetch} />}
+          {a.activeTab === "squadrons" && <MasterCrudView spec={MASTER_SPECS.squadrons} canManage={canAcademic} onChanged={a.refetch} />}
+          {a.activeTab === "classes" && <MasterCrudView spec={MASTER_SPECS.classes} canManage={canAcademic} onChanged={a.refetch} />}
+          {a.activeTab === "curriculum" && <CurriculumView canManage={canSubject} onChanged={a.refetch} />}
+          {a.activeTab === "class-allotment-rules" && <AllotmentRulesView />}
         </main>
+
+        <footer className="shrink-0 px-4 sm:px-7 py-3 bg-[#FAF6EE] border-t border-[#E8DDCE] flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-[#6B5B51]">
+          <span><strong className="text-[#50131E]">NDA ASTRA</strong> &nbsp;|&nbsp; National Defence Academy, Khadakwasla, Pune</span>
+          <span className="font-serif italic">Developed by SLOG Solutions Pvt. Ltd.</span>
+        </footer>
       </div>
 
-      {/* Drawers and Modals */}
-      <AddSubjectDrawer
-        isOpen={isAddSubjectOpen}
-        onClose={() => setIsAddSubjectOpen(false)}
-        onSuccess={() => refetch()}
-        streams={streams}
-        courses={courses}
-        semesters={semesters}
-      />
-
-      <BulkSubjectImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onSuccess={() => refetch()}
-      />
+      <BulkSubjectImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} onSuccess={() => void a.refetch()} />
     </div>
   );
 };

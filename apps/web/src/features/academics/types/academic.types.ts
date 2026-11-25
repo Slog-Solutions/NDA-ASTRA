@@ -15,25 +15,31 @@ export interface AcademicStats {
   activeClasses: { value: number; label: string };
 }
 
+/** One placement of a subject in a stream's curriculum. Credits live here, not on the subject. */
+export interface SubjectMapping {
+  rowId: string;
+  curriculumId: string;
+  curriculumLabel: string;
+  curriculumVersion: number;
+  curriculumStatus: "DRAFT" | "CONFIRMED" | "RETIRED";
+  stream: { id: string; code: string; name: string };
+  semester: { id: string; number: number; label: string };
+  credits: number;
+  isElective: boolean;
+}
+
+/**
+ * Subject master row plus its curriculum placements. A subject with no mappings is "unmapped":
+ * there is no stream, semester or credit value for it (that is NOT the same as 0 credits).
+ * Maximum marks belong to assessments (Examinations module) and are never stored on the subject.
+ */
 export interface SubjectItem {
   id: string;
   code: string;
   name: string;
-  stream: { id: string; code: string; name: string };
-  course: { id: string; code: string; name: string };
-  semester: { id: string; number: number; label: string };
   department?: { id: string; code: string; name: string } | null;
-  credits: number;
-  theoryMax: number | null;
-  practicalMax: number | null;
-  totalMarks: number;
   status: "ACTIVE" | "INACTIVE";
-  description?: string;
-  assessments?: {
-    type: string;
-    max: number;
-    weightage: number;
-  }[];
+  mappings: SubjectMapping[];
 }
 
 export interface StreamItem {
@@ -123,7 +129,10 @@ export interface SubjectFilterParams {
   courseId?: string;
   semesterId?: string;
   departmentId?: string;
+  /** ALL | ACTIVE | INACTIVE */
   status?: string;
+  /** ALL | MAPPED | UNMAPPED (has at least one curriculum placement) */
+  mapping?: string;
   page?: number;
   pageSize?: number;
 }
