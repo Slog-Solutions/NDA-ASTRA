@@ -43,6 +43,11 @@ enum LockScope {
   ASSESSMENT
   CLASS_SUBJECT
   USER
+  ACADEMIC_YEAR
+  COURSE
+  SEMESTER
+  SUBJECT
+  CLASS
 }
 enum CorrectionStatus {
   PENDING
@@ -75,6 +80,13 @@ enum CompilationState {
   APPROVED
   PUBLISHED
   FAILED
+  PENDING
+  VALIDATING
+  VALIDATION_FAILED
+  COMPILING
+  COMPILED
+  MODERATION_PENDING
+  SUPERSEDED
 }
 enum ModerationStatus {
   REQUESTED
@@ -398,6 +410,7 @@ model ClassGroup {
   assessments Assessment[]
   facultyClasses FacultyClassAssignment[]
   facultySubjects FacultySubjectAssignment[]
+  schedules  ExaminationSchedule[]
 }
 
 model Subject {
@@ -416,6 +429,8 @@ model Subject {
   facultyAssignments FacultySubjectAssignment[]
   cadetEnrollments CadetSubjectEnrollment[]
   subjectResults SubjectResult[]
+  schedules  ExaminationSchedule[]
+  gradingAssignments GradingPolicyAssignment[]
 }
 
 model CurriculumVersion {
@@ -610,6 +625,11 @@ model Faculty {
   employeeNo String?  @unique
   fullName   String
   rank       String?
+  designation    String?
+  email          String?
+  phone          String?
+  qualifications String?
+  specialization String?
   active     Boolean  @default(true)
   isDemo     Boolean  @default(false)
   createdAt  DateTime @default(now())
@@ -685,8 +705,19 @@ model ExaminationSchedule {
   notes     String?
   filePath  String?
   createdById String?
+  /// timetable entries may point at one assessment / subject / class
+  assessmentId String?
+  subjectId    String?
+  classGroupId String?
+  published    Boolean  @default(false)
+  publishedAt  DateTime?
+  publishedById String?
+  updatedAt    DateTime @default(now()) @updatedAt
 
   examType ExaminationType @relation(fields: [examTypeId], references: [id])
+  assessment Assessment? @relation(fields: [assessmentId], references: [id])
+  subject    Subject?    @relation(fields: [subjectId], references: [id])
+  classGroup ClassGroup? @relation(fields: [classGroupId], references: [id])
 
   @@index([startsAt])
 }
@@ -706,6 +737,11 @@ model Assessment {
   entryClosesAt DateTime?
   /// automatic date-based lock; enforced server-side when marks are written
   autoLockAt    DateTime?
+  /// bumped by every controlled amendment; history in AssessmentAmendment
+  version       Int              @default(1)
+  category      String?
+  /// optional explicit grading policy for this assessment's subject results
+  policyVersionId String?
   isDemo       Boolean          @default(false)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
@@ -717,9 +753,29 @@ model Assessment {
   marks      MarksEntry[]
   submissions MarksSubmission[]
   locks      MarksLock[]
+  policyVersion PolicyVersion? @relation(fields: [policyVersionId], references: [id])
+  amendments AssessmentAmendment[]
+  schedules  ExaminationSchedule[]
 
   @@unique([subjectId, classGroupId, semesterId, examTypeId, title])
   @@index([classGroupId])
+}
+
+/// Controlled change to an assessment that already has marks. Before/after are preserved; compiled runs keep their own snapshot.
+model AssessmentAmendment {
+  id           String   @id @default(uuid())
+  assessmentId String
+  fromVersion  Int
+  toVersion    Int
+  before       Json
+  after        Json
+  reason       String
+  amendedById  String
+  amendedAt    DateTime @default(now())
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id])
+
+  @@index([assessmentId])
 }
 
 // ───────────────────────── Marks ─────────────────────────
@@ -746,6 +802,35 @@ model MarksEntry {
 
   @@unique([cadetId, assessmentId, attempt])
   @@index([assessmentId, status])
+}
+
+/// Tamper-evident marks trail. Rows are immutable (DB trigger) and chained per scope: hash = sha256(prevHash + content).
+model MarksAuditLog {
+  id            String   @id @default(uuid())
+  scopeKey      String
+  seq           Int
+  action        String
+  assessmentId  String?
+  cadetId       String?
+  marksEntryId  String?
+  previousMarks Decimal? @db.Decimal(6, 2)
+  newMarks      Decimal? @db.Decimal(6, 2)
+  previousFlags String?
+  newFlags      String?
+  actorId       String?
+  actorUsername String?
+  actorRoles    String?
+  authContext   String?
+  reason        String?
+  approvalRef   String?
+  lockContext   String?
+  at            DateTime @default(now())
+  prevHash      String
+  hash          String
+
+  @@unique([scopeKey, seq])
+  @@index([assessmentId, at])
+  @@index([cadetId, at])
 }
 
 model MarksSubmission {
@@ -793,6 +878,13 @@ model MarksLock {
   classGroupId String?
   subjectId    String?
   targetUserId String?
+  academicYearId String?
+  courseId     String?
+  semesterId   String?
+  approvalRef  String?
+  unlockApprovalRef String?
+  /// scheduled locks bite only from this instant (date-based locking at any scope)
+  effectiveFrom DateTime?
   active       Boolean   @default(true)
   reason       String?
   lockedById   String
@@ -816,6 +908,12 @@ model AbsenteeRecord {
   note         String?
   recordedById String?
   createdAt    DateTime    @default(now())
+  /// PENDING until an authorised user records how it is to be treated (codes configured by NDA policy)
+  resolutionStatus String   @default("PENDING")
+  treatmentCode    String?
+  resolutionNote   String?
+  resolvedById     String?
+  resolvedAt       DateTime?
 
   entry MarksEntry @relation(fields: [marksEntryId], references: [id])
 
@@ -857,12 +955,16 @@ model PolicyVersion {
   config      Json?
   confirmedBy String?
   confirmedAt DateTime?
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
   createdAt   DateTime     @default(now())
   createdById String?
 
   policy AcademicPolicy @relation(fields: [policyId], references: [id])
   bands  GradeBand[]
   runs   ResultCompilationRun[]
+  assessments Assessment[]
+  assignments GradingPolicyAssignment[]
 
   @@unique([policyId, version])
 }
@@ -872,6 +974,8 @@ model GradeBand {
   policyVersionId String
   grade           String
   minPercent      Decimal @db.Decimal(6, 2)
+  /// optional display/validation upper bound; overlap/gap rules are checked when present
+  maxPercent      Decimal? @db.Decimal(6, 2)
   gradePoint      Decimal @db.Decimal(4, 2)
   isPass          Boolean
 
@@ -880,14 +984,34 @@ model GradeBand {
   @@unique([policyVersionId, grade])
 }
 
+/// Which policy version applies to a subject (and/or stream/semester). Most specific active assignment wins; otherwise the run's default policy.
+model GradingPolicyAssignment {
+  id              String    @id @default(uuid())
+  policyVersionId String
+  subjectId       String?
+  streamId        String?
+  semesterId      String?
+  effectiveFrom   DateTime  @default(now())
+  effectiveTo     DateTime?
+  active          Boolean   @default(true)
+  createdById     String?
+  createdAt       DateTime  @default(now())
+
+  policyVersion PolicyVersion @relation(fields: [policyVersionId], references: [id])
+  subject       Subject?      @relation(fields: [subjectId], references: [id])
+
+  @@index([subjectId, active])
+}
+
 // ───────────────────────── Results ─────────────────────────
 model ResultCompilationRun {
   id              String           @id @default(uuid())
   scopeLabel      String
   classGroupId    String?
   semesterId      String?
-  policyVersionId String
-  state           CompilationState @default(PRELIMINARY)
+  /// default policy for subjects that have no assessment-level or assigned policy (optional)
+  policyVersionId String?
+  state           CompilationState @default(COMPILED)
   /// SHA-256 over the marks snapshot used, for reproducibility
   snapshotHash    String
   snapshot        Json
@@ -897,14 +1021,45 @@ model ResultCompilationRun {
   startedById     String
   startedAt       DateTime         @default(now())
   finishedAt      DateTime?
+  /// one scope = one class group in one semester; versions count up within a scope
+  scopeKey        String           @default("")
+  version         Int              @default(1)
+  supersedesRunId String?
+  stage           String?
+  progressPct     Int              @default(0)
+  error           String?
+  validationReport Json?
+  /// true only when EVERY policy used by the run is CONFIRMED
+  allPoliciesConfirmed Boolean     @default(false)
+  blockingCount   Int              @default(0)
+  warningCount    Int              @default(0)
 
-  policyVersion PolicyVersion @relation(fields: [policyVersionId], references: [id])
+  policyVersion PolicyVersion? @relation(fields: [policyVersionId], references: [id])
   subjectResults SubjectResult[]
   semesterResults SemesterResult[]
   approvals ResultApproval[]
   publications ResultPublication[]
   withholdings ResultWithholdingReason[]
   moderation ModerationRequest[]
+  transitions ResultStateTransition[]
+
+  @@index([scopeKey, version])
+}
+
+model ResultStateTransition {
+  id            String           @id @default(uuid())
+  runId         String
+  fromState     CompilationState
+  toState       CompilationState
+  actorId       String?
+  reason        String?
+  approvalRef   String?
+  resultVersion Int
+  at            DateTime         @default(now())
+
+  run ResultCompilationRun @relation(fields: [runId], references: [id])
+
+  @@index([runId, at])
 }
 
 model SubjectResult {
@@ -919,6 +1074,9 @@ model SubjectResult {
   isPass     Boolean?
   incomplete Boolean @default(false)
   reason     String?
+  /// exact inputs and the policy that produced this row (explainability)
+  policyVersionId String?
+  explanation Json?
 
   run     ResultCompilationRun @relation(fields: [runId], references: [id])
   cadet   Cadet                @relation(fields: [cadetId], references: [id])
@@ -1124,4 +1282,195 @@ model ADBDPaperRun {
   runId     String?
   params    Json?
   createdAt DateTime @default(now())
+}
+
+// ───────────────────────── Phase 3 ─────────────────────────
+/// A proposed/approved/applied change to one subject result. The original values are never overwritten here
+/// or lost: they are copied into this row before the SubjectResult is touched.
+model ModerationAdjustment {
+  id            String   @id @default(uuid())
+  requestId     String
+  runId         String
+  cadetId       String
+  subjectId     String
+  originalPercent Decimal? @db.Decimal(6, 2)
+  originalGrade String?
+  originalGradePoint Decimal? @db.Decimal(4, 2)
+  proposedPercent Decimal @db.Decimal(6, 2)
+  appliedGrade  String?
+  appliedGradePoint Decimal? @db.Decimal(4, 2)
+  reason        String
+  /// "UNCONFIGURED" until an authorised moderation policy exists; otherwise the setting's authority text
+  policyRef     String   @default("UNCONFIGURED")
+  status        String   @default("PROPOSED") // PROPOSED | APPLIED | REJECTED | WITHDRAWN
+  proposedById  String
+  proposedAt    DateTime @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  appliedAt     DateTime?
+
+  @@unique([requestId, cadetId, subjectId])
+  @@index([runId])
+}
+
+model AdvisoryReview {
+  id          String   @id @default(uuid())
+  runId       String
+  status      String   @default("OPEN") // OPEN | DECIDED | CANCELLED
+  title       String
+  reviewers   Json     @default("[]")   // [{userId, role?}] — composition/quorum are configuration, not code
+  outcome     String?                    // free value recorded as supplied; no NDA rule is assumed
+  authorityRef String?
+  openedById  String
+  openedAt    DateTime @default(now())
+  decidedById String?
+  decidedAt   DateTime?
+  decisions   AdvisoryReviewDecision[]
+  attachments Json     @default("[]")   // [annexureFileId]
+
+  @@index([runId])
+}
+
+model AdvisoryReviewDecision {
+  id        String   @id @default(uuid())
+  reviewId  String
+  userId    String
+  stance    String   // RECOMMEND | NOT_RECOMMEND | ABSTAIN | NOTE
+  note      String
+  at        DateTime @default(now())
+  review    AdvisoryReview @relation(fields: [reviewId], references: [id])
+
+  @@index([reviewId])
+}
+
+/// Amendment of a published result: request → approval → (new published version) → applied. History is never removed.
+model ResultAmendment {
+  id            String   @id @default(uuid())
+  publicationId String
+  cadetId       String
+  reason        String
+  status        String   @default("REQUESTED") // REQUESTED | APPROVED | REJECTED | APPLIED
+  requestedById String
+  requestedAt   DateTime @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  decisionNote  String?
+  appliedPublicationId String?
+  appliedAt     DateTime?
+
+  @@index([publicationId])
+}
+
+/// Result retrieval by cadets without a staff session: Academy No. + DOB + single-use code issued out of band.
+model ResultAccessCode {
+  id         String   @id @default(uuid())
+  cadetId    String
+  codeHash   String   @unique
+  issuedById String
+  issuedAt   DateTime @default(now())
+  expiresAt  DateTime
+  usedAt     DateTime?
+  revokedAt  DateTime?
+
+  @@index([cadetId])
+}
+
+model ResultAccessAttempt {
+  id        String   @id @default(uuid())
+  ipHash    String
+  academyNumberHash String
+  outcome   String
+  at        DateTime @default(now())
+
+  @@index([ipHash, at])
+  @@index([academyNumberHash, at])
+}
+
+model CadetDossierSnapshot {
+  id        String   @id @default(uuid())
+  cadetId   String
+  version   Int
+  sha256    String
+  content   Json
+  builtById String
+  createdAt DateTime @default(now())
+
+  @@unique([cadetId, version])
+}
+
+/// Policy-driven list generation (torch / best-five / merit / ADBD): stores the exact policy and result used.
+model ListGenerationRun {
+  id        String   @id @default(uuid())
+  kind      String
+  runId     String
+  policy    Json
+  entries   Json
+  sha256    String
+  generatedById String
+  createdAt DateTime @default(now())
+
+  @@index([kind, runId])
+}
+
+model AnnexureFile {
+  id           String   @id @default(uuid())
+  groupKey     String   // versions of "the same" annexure share a groupKey
+  version      Int      @default(1)
+  title        String
+  category     String
+  cadetId      String?
+  runId        String?
+  originalName String
+  storedName   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  uploadedById String
+  uploadedAt   DateTime @default(now())
+
+  @@unique([groupKey, version])
+  @@index([cadetId])
+  @@index([runId])
+}
+
+// ───────────────────────── Automatic class allotment (infrastructure; rules are data) ─────────────────────────
+/// A rule routes eligible cadets into a target class. NO allotment rule ships with the system: authorised
+/// officers define them, and a rule can be CONFIRMED (usable for commit) only with a cited authority.
+model AllotmentRule {
+  id            String   @id @default(uuid())
+  name          String
+  academicYearId String
+  courseId      String
+  semesterId    String?
+  targetClassId String
+  priority      Int      @default(100)
+  maxCapacity   Int?
+  /// { squadronIds?: string[], order: "ACADEMY_NUMBER" | "NAME" } — nothing else is interpreted
+  criteria      Json     @default("{}")
+  status        String   @default("DRAFT") // DRAFT | CONFIRMED | RETIRED
+  authority     String?
+  createdById   String
+  createdAt     DateTime @default(now())
+  confirmedById String?
+  confirmedAt   DateTime?
+
+  @@index([academicYearId, courseId])
+}
+
+model AllotmentRun {
+  id            String   @id @default(uuid())
+  academicYearId String
+  courseId      String
+  semesterId    String?
+  state         String   @default("PREVIEW") // PREVIEW | COMMITTED | DISCARDED
+  /// {assignments:[{cadetId,classGroupId,ruleId}], unallocated:[{cadetId,reason}], skipped:[{cadetId,reason}]}
+  plan          Json
+  planHash      String
+  allConfirmed  Boolean  @default(false)
+  createdById   String
+  createdAt     DateTime @default(now())
+  committedById String?
+  committedAt   DateTime?
+
+  @@index([academicYearId, courseId, state])
 }

@@ -9,6 +9,7 @@ import { asyncHandler, badRequest, conflict, forbidden, HttpError, notFound, par
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { sha256 } from "../security/crypto.js";
+import { assertCadetInScope } from "../policies/cadetScope.js";
 import { generateTemporaryPassword, hashPassword } from "../security/password.js";
 
 // ───────────────────────── Photos ─────────────────────────
@@ -49,6 +50,7 @@ cadetMediaRouter.get(
   "/:id/photo",
   requirePermission("cadet.read"),
   asyncHandler(async (req, res) => {
+    await assertCadetInScope(req.auth!, req.params.id!);
     const p = await prisma.cadetPhoto.findFirst({ where: { cadetId: req.params.id!, isCurrent: true } });
     if (!p) throw notFound("No photograph on record");
     const data = await fs.readFile(path.join(photoDir(), path.basename(p.filePath)));
@@ -172,9 +174,9 @@ portalRouter.get(
   asyncHandler(async (req, res) => {
     const cadet = await prisma.cadet.findUnique({ where: { userId: req.auth!.userId }, select: { id: true, academyNumber: true, fullName: true } });
     if (!cadet) throw notFound("No cadet record is linked to this account");
-    const versions = await prisma.resultPublicationVersion.findMany({ where: { cadetId: cadet.id }, include: { publication: { include: { run: { select: { scopeLabel: true } } } } }, orderBy: { createdAt: "desc" } });
+    const versions = await prisma.resultPublicationVersion.findMany({ where: { cadetId: cadet.id }, include: { publication: { include: { run: { select: { scopeLabel: true, state: true, version: true } } } } }, orderBy: { createdAt: "desc" } });
     const cum = await prisma.cumulativeResult.findMany({ where: { cadetId: cadet.id, runId: { in: versions.map((v) => v.publication.runId) } } }); // only runs that were actually published for this cadet
-    res.json({ cadet, results: versions.map((v) => ({ examination: v.publication.run.scopeLabel, publishedAt: v.publication.publishedAt, ...(v.payload as object) })), cgpa: cum.length ? Number(cum[cum.length - 1]!.cgpa) : null });
+    res.json({ cadet, results: versions.map((v) => ({ examination: v.publication.run.scopeLabel, publishedAt: v.publication.publishedAt, version: v.publication.version, current: v.publication.run.state === "PUBLISHED", superseded: v.publication.run.state === "SUPERSEDED", ...(v.payload as object) })), cgpa: cum.length ? Number(cum[cum.length - 1]!.cgpa) : null });
   }),
 );
 

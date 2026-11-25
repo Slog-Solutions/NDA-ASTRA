@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { asyncHandler, conflict, HttpError, notFound, parse } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
+import { transitionRun } from "../services/resultEngine/lifecycle.js";
 
 /**
  * Moderation records DECISIONS only. The NDA moderation algorithm and Certificate Key
@@ -23,10 +24,21 @@ moderationRouter.post(
       const open = await tx.moderationRequest.count({ where: { runId: run.id, status: { in: ["REQUESTED", "UNDER_REVIEW"] } } });
       if (open) throw conflict("An open moderation request already exists for this result");
       const c = await tx.moderationRequest.create({ data: { runId: run.id, requestedById: req.auth!.userId, rationale: b.rationale } });
+      await transitionRun(tx, run.id, "MODERATION_PENDING", { from: "UNDER_REVIEW", actorId: req.auth!.userId, reason: b.rationale, approvalRef: c.id });
       await audit(req, { action: "moderation.requested", entityType: "ModerationRequest", entityId: c.id, after: c, reason: b.rationale }, tx);
       return c;
     });
     res.status(201).json(r);
+  }),
+);
+
+/** Moderation-ready runs: reviewed results with their frozen snapshot hash and the policy versions behind them. */
+moderationRouter.get(
+  "/eligible",
+  requirePermission("results.review"),
+  asyncHandler(async (_req, res) => {
+    const runs = await prisma.resultCompilationRun.findMany({ where: { state: "UNDER_REVIEW" }, orderBy: { startedAt: "desc" }, take: 100 });
+    res.json({ items: runs.map((r) => ({ runId: r.id, scope: r.scopeLabel, version: r.version, snapshotHash: r.snapshotHash, blocking: r.blockingCount, allPoliciesConfirmed: r.allPoliciesConfirmed, policies: ((r.snapshot as { policies?: { id: string; version: number; status: string; name: string }[] } | null)?.policies ?? []).map((p) => ({ id: p.id, version: p.version, status: p.status, name: p.name })) })) });
   }),
 );
 
@@ -51,8 +63,8 @@ moderationRouter.post(
       if (m.requestedById === req.auth!.userId) throw new HttpError(403, "FORBIDDEN", "You cannot decide a moderation request you raised");
       await tx.moderationDecision.create({ data: { requestId: m.id, deciderId: req.auth!.userId, decision: b.decision, detail: { text: b.detail } } });
       const u = await tx.moderationRequest.update({ where: { id: m.id }, data: { status: b.decision === "REJECT_REQUEST" ? "REJECTED" : "DECIDED" } });
-      if (b.decision === "REFER_BACK") await tx.resultCompilationRun.update({ where: { id: m.runId }, data: { state: "PRELIMINARY" } });
-      else if (b.decision === "NO_CHANGE") await tx.resultCompilationRun.update({ where: { id: m.runId }, data: { state: "MODERATED" } });
+      // decisions are recorded, never calculated: NO_CHANGE / rejected request → back to review; REFER_BACK → recompile
+      await transitionRun(tx, m.runId, b.decision === "REFER_BACK" ? "COMPILED" : "UNDER_REVIEW", { from: "MODERATION_PENDING", actorId: req.auth!.userId, reason: b.detail, approvalRef: m.id });
       await audit(req, { action: `moderation.${b.decision.toLowerCase()}`, entityType: "ModerationRequest", entityId: m.id, reason: b.detail }, tx);
       return u;
     });

@@ -21,6 +21,8 @@ const schema = z.object({
   COOKIE_SECURE: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   LOGIN_MAX_FAILURES: z.coerce.number().default(5),
   LOGIN_LOCK_MINUTES: z.coerce.number().default(15),
+  /** per-IP cap on login requests per 15 minutes (abuse guard; separate from the per-username lockout) */
+  LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).default(50),
   STORAGE_DIR: z.string().default("./storage"),
   ALLOW_DEMO_SEED: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
 });

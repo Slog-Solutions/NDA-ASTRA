@@ -31,6 +31,7 @@
 | `marks.correct_approve` | Approve marks corrections |  |  |  |  |  |  |  |  |  |
 | `marks.lock` | Lock marks | ● | ● |  |  |  |  |  |  |  |
 | `marks.unlock` | Unlock marks | ● |  |  |  |  |  |  |  |  |
+| `marks.resolve_absentee` | Record how an absentee / ATC entry is to be treated | ● |  |  |  |  |  |  |  |  |
 | `grading.read` | View grading policies | ● | ● |  |  | ● | ● |  |  |  |
 | `grading.configure` | Configure grading policies | ● |  |  |  |  |  |  |  |  |
 | `results.compile` | Run result compilation | ● |  |  |  |  |  |  |  |  |
@@ -39,9 +40,21 @@
 | `results.approve` | Approve results for publication |  |  |  |  | ● | ● |  |  |  |
 | `results.publish` | Publish results | ● |  |  |  |  |  |  |  |  |
 | `results.read_unpublished` | View unpublished results | ● |  |  |  | ● | ● |  |  |  |
+| `results.amend` | Request / apply amendments to published results | ● |  |  |  |  |  |  |  |  |
+| `results.issue_access_code` | Issue single-use result access codes to cadets | ● |  |  |  |  |  |  |  |  |
+| `moderation.configure` | Configure the moderation policy | ● |  |  |  |  | ● |  |  |  |
+| `moderation.propose` | Propose moderation adjustments | ● |  |  |  | ● | ● |  |  |  |
+| `moderation.apply` | Apply approved moderation adjustments |  |  |  |  |  | ● |  |  |  |
+| `advisory.read` | View DCCI advisory board reviews | ● |  |  |  | ● | ● |  |  |  |
+| `advisory.decide` | Record DCCI advisory board decisions |  |  |  |  | ● |  |  |  |  |
+| `lists.configure` | Configure selection policies for merit / torch / best-five lists | ● |  |  |  |  |  |  |  |  |
+| `lists.generate` | Generate policy-driven lists | ● |  |  |  |  |  |  |  |  |
 | `reports.view` | View reports | ● | ● | ● | ● | ● | ● | ● |  |  |
 | `reports.export` | Export reports | ● |  |  | ● | ● | ● |  |  |  |
 | `documents.generate` | Generate official documents | ● |  |  |  |  |  |  |  |  |
+| `documents.upload` | Upload annexures and documents | ● |  |  |  |  |  |  |  |  |
+| `documents.download` | Download stored documents and annexures | ● |  |  |  | ● | ● |  |  |  |
+| `reports.view_sensitive` | Include sensitive fields in reports | ● |  |  |  |  | ● |  |  |  |
 | `users.read` | View user accounts | ● |  |  |  |  |  |  | ● |  |
 | `users.manage` | Create / edit / disable user accounts | ● |  |  |  |  |  |  | ● |  |
 | `users.reset_credentials` | Reset credentials, force password change | ● |  |  |  |  |  |  | ● |  |

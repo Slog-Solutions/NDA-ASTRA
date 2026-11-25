@@ -16,8 +16,14 @@ import { resultsRouter, policiesRouter } from "./modules/results.js";
 import { moderationRouter, resultsExtraRouter } from "./modules/moderation.js";
 import { reportsRouter } from "./modules/reports.js";
 import { documentsRouter } from "./modules/documents.js";
-import { backupsRouter, facultyLoginRouter, integrationsRouter } from "./modules/operations.js";
-import { dashboardRouter } from "./modules/dashboard.js";
+import { backupsRouter, dashboardRouter, facultyLoginRouter, integrationsRouter } from "./modules/operations.js";
+import { dashboardMetricsRouter } from "./modules/dashboardMetrics.js";
+import { notificationsRouter, searchRouter } from "./modules/notifications.js";
+import { allotmentRouter } from "./modules/allotment.js";
+import { curriculumRouter, facultyClassRouter, securityEventsRouter } from "./modules/academicExtras.js";
+import { marksWorkRouter } from "./modules/marksWork.js";
+import { assessmentsRouter, schedulesRouter, subjectCreditsRouter, weightagesRouter } from "./modules/examinations.js";
+import { examinationTypesRouter } from "./modules/masters.js";
 
 /** Every API is served at /api/v1 (canonical) and /api (alias used by the current web client). */
 const BASES = ["/api/v1", "/api"] as const;
@@ -55,22 +61,31 @@ export function createApp() {
   // SECURITY: every business route requires a session with no pending password change.
   for (const b of BASES) app.use(b, requireAuth);
 
-  mount("/admin", adminRouter, backupsRouter, integrationsRouter);
+  mount("/admin", adminRouter, backupsRouter, integrationsRouter, securityEventsRouter);
   mount("/cadets", cadetImportRouter, cadetMediaRouter, portalAdminRouter, cadetsRouter);
-  mount("/faculty", facultyLoginRouter, facultyRouter);
+  mount("/faculty", marksWorkRouter, facultyLoginRouter, facultyClassRouter, facultyRouter);
   mount("/examinations", examinationsRouter);
   mount("/marks", marksRouter);
   mount("/locks", locksRouter);
-  mount("/masters", mastersRouter);
+  mount("/masters", curriculumRouter, mastersRouter);
+  // resource aliases requested by the API specification (same routers, additional prefixes)
+  mount("/examination-types", examinationTypesRouter);
+  mount("/assessments", assessmentsRouter);
+  mount("/examination-schedules", schedulesRouter);
+  mount("/assessment-weightages", weightagesRouter);
+  mount("/subject-credits", subjectCreditsRouter);
+  mount("/grading-policies", policiesRouter);
+  mount("/result-compilations", resultsExtraRouter, resultsRouter);
   mount("/results", resultsExtraRouter, resultsRouter); // extras first so /publications etc. beat /:id
   mount("/policies", policiesRouter);
   mount("/moderation", moderationRouter);
   mount("/reports", reportsRouter);
   mount("/documents", documentsRouter);
   mount("/portal", portalRouter);
-  mount("/dashboard", dashboardRouter);
-  mount("/notifications", dashboardRouter);
-  mount("/search", dashboardRouter);
+  mount("/dashboard", dashboardMetricsRouter, dashboardRouter);
+  mount("/notifications", notificationsRouter);
+  mount("/search", searchRouter);
+  mount("/allotment", allotmentRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

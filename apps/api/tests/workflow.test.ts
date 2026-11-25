@@ -55,7 +55,9 @@ describe("end-to-end: marks → compile → review → moderation → approval �
     expect((await principal.post(`/api/v1/moderation/certificate-key/verify`, {})).status).toBe(501);
     const dec = await principal.post(`/api/v1/moderation/requests/${m.body.id}/decide`, { decision: "NO_CHANGE", detail: "No moderation adjustment required" });
     expect(dec.status).toBe(200);
-    expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: runId } })).state).toBe("MODERATED");
+    expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: runId } })).state).toBe("UNDER_REVIEW");
+    const tr = (await prisma.resultStateTransition.findMany({ where: { runId }, orderBy: { at: "asc" } })).map((t) => `${t.fromState}>${t.toState}`);
+    expect(tr).toEqual(["PENDING>VALIDATING", "VALIDATING>COMPILING", "COMPILING>COMPILED", "COMPILED>UNDER_REVIEW", "UNDER_REVIEW>MODERATION_PENDING", "MODERATION_PENDING>UNDER_REVIEW"]);
     const w = await admin.post(`/api/v1/results/${runId}/withhold`, { cadetId: fx.cadets[2]!.id, reason: "Pending disciplinary clearance" });
     expect(w.status).toBe(201);
   });

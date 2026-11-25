@@ -243,6 +243,8 @@ describe("locking is enforced by the backend", () => {
 describe("result engine foundation", () => {
   it("compiles a preview under the DEMO policy but can never finalize", async () => {
     // make sure every cadet has a counted mark so only the policy blocks finalization
+    // the lock tests above created extra assessments in this class; cancel them so the weightage total stays valid
+    await prisma.assessment.updateMany({ where: { classGroupId: fx.cls.id, id: { not: fx.assessment.id } }, data: { status: "CANCELLED" } });
     await prisma.marksEntry.updateMany({ where: { assessmentId: fx.assessment.id, isAbsent: true }, data: { isAbsent: false, marks: 20 } });
     const pol = await prisma.academicPolicy.upsert({ where: { code: "ITEST-DEMO" }, update: {}, create: { code: "ITEST-DEMO", kind: "GRADING", name: "ITEST fictional" } });
     const pv = await prisma.policyVersion.upsert({
@@ -271,7 +273,7 @@ describe("result engine foundation", () => {
 
   it("approval is blocked by the policy guard even for an authorised approver", async () => {
     const principal = await login((await makeUser("PRINCIPAL", fx.t, "principal")).username);
-    const run = await prisma.resultCompilationRun.findFirstOrThrow({ where: { idempotencyKey: `itest-${fx.t}-key-1` } });
+    const run = await prisma.resultCompilationRun.findFirstOrThrow({ where: { idempotencyKey: { startsWith: `itest-${fx.t}-key-1` } } });
     const r = await principal.post(`/api/v1/results/${run.id}/advance`, { to: "APPROVED" });
     expect(r.status).toBe(422);
     expect(r.body.error.code).toBe("POLICY_CONFIGURATION_REQUIRED");

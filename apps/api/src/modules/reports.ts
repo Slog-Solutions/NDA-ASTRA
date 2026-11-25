@@ -5,6 +5,7 @@ import { prisma } from "../db.js";
 import { asyncHandler, forbidden, HttpError, notFound, parse, badRequest } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
+import { cadetScopeWhere } from "../policies/cadetScope.js";
 import { FORMATS, MIME, render, type Column, type Format, type TableDoc } from "../documents/render.js";
 
 export const reportsRouter = Router();
@@ -43,15 +44,15 @@ const n = (d: unknown) => (d === null || d === undefined ? null : Number(d));
 /** Result-based reports may only read PUBLISHED runs unless the caller may see unpublished results. */
 async function runFor(f: Filters, req: Request) {
   if (!f.runId) throw badRequest("runId is required for this report");
-  const run = await prisma.resultCompilationRun.findUnique({ where: { id: f.runId }, include: { policyVersion: { include: { policy: { select: { name: true } } } } } });
+  const run = await prisma.resultCompilationRun.findUnique({ where: { id: f.runId } });
   if (!run) throw notFound("Result run not found");
   if (run.state !== "PUBLISHED" && !req.auth!.permissions.has("results.read_unpublished"))
     throw forbidden("This result has not been published and you may not view unpublished results");
   return run;
 }
 const runMeta = (run: Awaited<ReturnType<typeof runFor>>): Record<string, string> => ({
-  Run: run.scopeLabel, State: run.state, Policy: `${run.policyVersion.policy.name} v${run.policyVersion.version} (${run.policyVersion.status})`,
-  ...(run.policyVersion.status !== "CONFIRMED" ? { Notice: "NON-CONFIRMED POLICY — preview only" } : {}),
+  Run: run.scopeLabel, State: run.state, Policy: ((run.snapshot as { policies?: { name: string; version: number; status: string }[] } | null)?.policies ?? []).map((p) => `${p.name} v${p.version} (${p.status})`).join("; ") || "—",
+  ...(!run.allPoliciesConfirmed ? { Notice: "NON-CONFIRMED POLICY — preview only" } : {}),
 });
 
 const cadetWhere = (f: Filters) => ({
@@ -64,9 +65,10 @@ const cadetCols: Column[] = [
   { key: "squadron", label: "Squadron", width: 12 }, { key: "course", label: "Course", width: 14 }, { key: "status", label: "Status", width: 10 },
 ];
 
-async function cadetsWith(f: Filters) {
+async function cadetsWith(f: Filters, req: Request) {
+  const scope = await cadetScopeWhere(req.auth!); // instructors only ever report on their own cadets
   return prisma.cadet.findMany({
-    where: cadetWhere(f), orderBy: { academyNumber: "asc" },
+    where: scope ? { AND: [cadetWhere(f), scope] } : cadetWhere(f), orderBy: { academyNumber: "asc" },
     include: { squadron: { select: { code: true } }, course: { select: { code: true } }, personal: true, schools: { orderBy: { id: "desc" }, take: 1 }, statusHistory: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
 }
@@ -87,26 +89,28 @@ async function subjectRows(runId: string) {
 
 export const REPORTS: ReportDef[] = [
   { code: "cadet-list", title: "Cadet list", group: "academic", columns: cadetCols,
-    build: async (f) => ({ rows: (await cadetsWith(f)).map(cadetRow) }) },
+    build: async (f, req) => ({ rows: (await cadetsWith(f, req)).map(cadetRow) }) },
   { code: "demographics-state", title: "State-wise cadets", group: "demographic", columns: [{ key: "state", label: "State" }, { key: "cadets", label: "Cadets" }],
-    build: async (f) => ({ rows: groupCount((await cadetsWith(f)).map(cadetRow), "state", "state") }) },
+    build: async (f, req) => ({ rows: groupCount((await cadetsWith(f, req)).map(cadetRow), "state", "state") }) },
   { code: "demographics-school", title: "School-wise cadets", group: "demographic", columns: [{ key: "school", label: "School", width: 30 }, { key: "cadets", label: "Cadets" }],
-    build: async (f) => ({ rows: groupCount((await cadetsWith(f)).map(cadetRow), "school", "school") }) },
+    build: async (f, req) => ({ rows: groupCount((await cadetsWith(f, req)).map(cadetRow), "school", "school") }) },
   { code: "demographics-country", title: "Foreign-country-wise cadets", group: "demographic", columns: [{ key: "country", label: "Country" }, { key: "cadets", label: "Cadets" }],
-    build: async (f) => ({ rows: groupCount((await cadetsWith(f)).map(cadetRow), "country", "country") }) },
+    build: async (f, req) => ({ rows: groupCount((await cadetsWith(f, req)).map(cadetRow), "country", "country") }) },
   { code: "hindi-studied", title: "Cadets who studied Hindi", group: "demographic", columns: cadetCols,
-    build: async (f) => ({ rows: (await cadetsWith(f)).map(cadetRow).filter((r) => r.hindiStudied === true) }) },
+    build: async (f, req) => ({ rows: (await cadetsWith(f, req)).map(cadetRow).filter((r) => r.hindiStudied === true) }) },
   { code: "relegated", title: "Relegated cadets", group: "exception",
     columns: [...cadetCols.slice(0, 2), { key: "since", label: "Effective" }, { key: "reason", label: "Reason", width: 30 }],
-    build: async (f) => {
-      const cs = await prisma.cadet.findMany({ where: { ...cadetWhere({ ...f, status: undefined }), status: "RELEGATED" }, include: { statusHistory: { where: { toStatus: "RELEGATED" }, orderBy: { createdAt: "desc" }, take: 1 } }, orderBy: { academyNumber: "asc" } });
+    build: async (f, req) => {
+      const scope = await cadetScopeWhere(req.auth!);
+      const cs = await prisma.cadet.findMany({ where: { AND: [{ ...cadetWhere({ ...f, status: undefined }), status: "RELEGATED" }, scope ?? {}] }, include: { statusHistory: { where: { toStatus: "RELEGATED" }, orderBy: { createdAt: "desc" }, take: 1 } }, orderBy: { academyNumber: "asc" } });
       return { rows: cs.map((c) => ({ academyNumber: c.academyNumber, name: c.fullName, since: c.statusHistory[0]?.effectiveOn, reason: c.statusHistory[0]?.reason })) };
     } },
   { code: "absentees", title: "Absentee / ATC report", group: "exception",
     columns: [{ key: "academyNumber", label: "Academy No." }, { key: "name", label: "Name", width: 22 }, { key: "kind", label: "Kind" }, { key: "subject", label: "Subject" }, { key: "assessment", label: "Assessment", width: 18 }, { key: "class", label: "Class" }, { key: "at", label: "Recorded" }],
-    build: async (f) => {
+    build: async (f, req) => {
+      const scope = await cadetScopeWhere(req.auth!);
       const rec = await prisma.absenteeRecord.findMany({
-        where: { ...(f.from || f.to ? { createdAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } } : {}), entry: { ...(f.assessmentId ? { assessmentId: f.assessmentId } : {}), assessment: { ...(f.classGroupId ? { classGroupId: f.classGroupId } : {}), ...(f.subjectId ? { subjectId: f.subjectId } : {}) } } },
+        where: { ...(f.from || f.to ? { createdAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } } : {}), entry: { ...(scope ? { cadet: scope } : {}), ...(f.assessmentId ? { assessmentId: f.assessmentId } : {}), assessment: { ...(f.classGroupId ? { classGroupId: f.classGroupId } : {}), ...(f.subjectId ? { subjectId: f.subjectId } : {}) } } },
         include: { entry: { include: { cadet: { select: { academyNumber: true, fullName: true } }, assessment: { select: { title: true, subject: { select: { code: true } }, classGroup: { select: { code: true } } } } } } }, orderBy: { createdAt: "desc" }, take: 5000,
       });
       return { rows: rec.map((r) => ({ academyNumber: r.entry.cadet.academyNumber, name: r.entry.cadet.fullName, kind: r.kind, subject: r.entry.assessment.subject.code, assessment: r.entry.assessment.title, class: r.entry.assessment.classGroup.code, at: r.createdAt })) };

@@ -12,7 +12,7 @@ const SCAN = ["apps/api/src", "apps/web/src", "apps/web/index.html", "apps/web/d
 const SKIP = new Set(["node_modules", ".git", "assets"]);
 const EXT = new Set([".ts", ".tsx", ".js", ".mjs", ".html", ".css", ".conf", ".json"]);
 // hosts that are namespaces/identifiers, not network fetches
-const ALLOWED = [/localhost/, /127\.0\.0\.1/, /w3\.org/, /schemas\.openxmlformats\.org/, /purl\.org/, /example\.(com|org)/, /nda\.local/, /\$\{/, /claude\.com\/claude-code/];
+const ALLOWED = [/localhost/, /127\.0\.0\.1/, /w3\.org/, /schemas\.openxmlformats\.org/, /purl\.org/, /example\.(com|org)/, /nda\.local/, /\$\{/, /\$host/, /claude\.com\/claude-code/];
 const BAD_HINTS = [/fonts\.googleapis/, /fonts\.gstatic/, /cdn\./, /unpkg\.com/, /jsdelivr/, /cloudflare/, /googletagmanager/, /google-analytics/, /sentry\.io/, /firebase/, /supabase/, /cloudinary/];
 
 const findings = [];

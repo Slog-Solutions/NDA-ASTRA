@@ -1,11 +1,24 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { asyncHandler, conflict, notFound, pageQuery, paged, parse } from "../http.js";
+import { asyncHandler, badRequest, conflict, notFound, pageQuery, paged, parse } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 
 export const facultyRouter = Router();
+
+const facultyBody = z.object({
+  fullName: z.string().trim().min(1).max(160),
+  employeeNo: z.string().trim().max(40).optional(),
+  rank: z.string().trim().max(60).optional(),
+  designation: z.string().trim().max(80).optional(),
+  email: z.string().trim().email().max(160).optional(),
+  phone: z.string().trim().max(30).optional(),
+  qualifications: z.string().trim().max(300).optional(),
+  specialization: z.string().trim().max(160).optional(),
+  userId: z.string().optional(),
+  departmentIds: z.array(z.string()).default([]),
+});
 
 facultyRouter.get(
   "/",
@@ -28,14 +41,40 @@ facultyRouter.post(
   "/",
   requirePermission("faculty.manage"),
   asyncHandler(async (req, res) => {
-    const b = parse(z.object({ fullName: z.string().trim().min(1).max(160), employeeNo: z.string().trim().max(40).optional(), rank: z.string().max(60).optional(), userId: z.string().optional(), departmentIds: z.array(z.string()).default([]) }), req.body);
+    const b = parse(facultyBody, req.body);
     const f = await prisma.$transaction(async (tx) => {
       const { departmentIds, ...core } = b;
+      if (departmentIds.length && (await tx.department.count({ where: { id: { in: departmentIds } } })) !== new Set(departmentIds).size) throw badRequest("A department does not exist");
+      if (core.employeeNo && (await tx.faculty.findUnique({ where: { employeeNo: core.employeeNo } }))) throw conflict("A faculty member with this employee number already exists", undefined, "DUPLICATE");
       const created = await tx.faculty.create({ data: { ...core, departments: { create: departmentIds.map((departmentId) => ({ departmentId })) } } });
       await audit(req, { action: "faculty.created", entityType: "Faculty", entityId: created.id, after: created }, tx);
       return created;
     });
     res.status(201).json(f);
+  }),
+);
+
+/** Edit a faculty record. Every field the create form offers persists here; departments are replaced as a set. */
+facultyRouter.patch(
+  "/:id",
+  requirePermission("faculty.manage"),
+  asyncHandler(async (req, res) => {
+    const b = parse(facultyBody.partial().extend({ active: z.boolean().optional() }), req.body);
+    const out = await prisma.$transaction(async (tx) => {
+      const cur = await tx.faculty.findUnique({ where: { id: req.params.id! } });
+      if (!cur) throw notFound("Faculty not found");
+      const { departmentIds, ...core } = b;
+      if (core.employeeNo && core.employeeNo !== cur.employeeNo && (await tx.faculty.findUnique({ where: { employeeNo: core.employeeNo } }))) throw conflict("A faculty member with this employee number already exists", undefined, "DUPLICATE");
+      if (departmentIds) {
+        if (departmentIds.length && (await tx.department.count({ where: { id: { in: departmentIds } } })) !== new Set(departmentIds).size) throw badRequest("A department does not exist");
+        await tx.facultyDepartment.deleteMany({ where: { facultyId: cur.id } });
+        await tx.facultyDepartment.createMany({ data: departmentIds.map((departmentId) => ({ facultyId: cur.id, departmentId })) });
+      }
+      const u = await tx.faculty.update({ where: { id: cur.id }, data: core });
+      await audit(req, { action: "faculty.updated", entityType: "Faculty", entityId: cur.id, before: cur, after: u }, tx);
+      return u;
+    });
+    res.json(out);
   }),
 );
 

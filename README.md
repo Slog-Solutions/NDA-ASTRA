@@ -37,8 +37,8 @@ Bootstrap refuses to run again once a Result Admin exists.
 ## Tests & checks
 ```bash
 pnpm --filter @nda/permissions test            # 4 tests
-pnpm --filter @nda/academic-domain test        # 13 tests (grading engine)
-pnpm --filter @nda/api test                    # 48 tests: auth, RBAC, scope, marks, locks, results, reports, import, photos, portal, backup+restore (needs the dev DB running)
+pnpm --filter @nda/academic-domain test        # 31 tests (exact-decimal grading engine, lifecycle, relative-grading plug-in interface)
+pnpm --filter @nda/api test                    # 108 tests: auth, RBAC, scope, exams, marks, locks, audit, grading, compilation, lifecycle, reports, import, photos, portal, backup+restore (needs the dev DB running)
 pnpm -r typecheck
 pnpm offline:check                             # static audit: no external hosts / telemetry deps
 ```

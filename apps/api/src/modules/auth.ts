@@ -15,7 +15,7 @@ authRouter.use(noStore);
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  limit: 50,
+  limit: env.LOGIN_RATE_LIMIT,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: { code: "RATE_LIMITED", message: "Too many requests. Please wait and try again." } },
@@ -56,7 +56,8 @@ authRouter.post(
       throw new HttpError(429, "ACCOUNT_LOCKED", `Too many failed attempts. Try again in ${env.LOGIN_LOCK_MINUTES} minutes or contact the administrator.`);
     }
 
-    const user = await prisma.user.findFirst({ where: { username: { equals: uname, mode: "insensitive" } } });
+    // Sign in with username OR official/employee ID (both unique; both case-insensitive)
+    const user = await prisma.user.findFirst({ where: { OR: [{ username: { equals: uname, mode: "insensitive" } }, { employeeId: { equals: username, mode: "insensitive" } }] } });
     let ok = false;
     if (user) ok = (await verifyPassword(user.passwordHash, password)) && user.status !== "DISABLED" && user.status !== "LOCKED";
     else await dummyVerify(password);

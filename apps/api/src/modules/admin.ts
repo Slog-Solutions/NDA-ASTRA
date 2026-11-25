@@ -277,7 +277,7 @@ adminRouter.put(
   "/settings/:key",
   requirePermission("settings.manage"),
   asyncHandler(async (req, res) => {
-    const { value } = parse(z.object({ value: z.union([z.boolean(), z.number(), z.string(), z.null()]) }), req.body);
+    const { value } = parse(z.object({ value: z.union([z.boolean(), z.number(), z.string(), z.null(), z.array(z.string()), z.record(z.string(), z.string())]) }), req.body);
     const s = await prisma.$transaction(async (tx) => {
       const before = await tx.systemSetting.findUnique({ where: { key: req.params.key! } });
       if (!before) throw notFound("Unknown setting");

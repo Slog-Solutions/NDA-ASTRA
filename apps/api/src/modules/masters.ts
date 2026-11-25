@@ -156,11 +156,9 @@ mastersRouter.use(
     searchFields: ["code", "name"], include: { department: { select: { code: true, name: true } } }, orderBy: { code: "asc" }, activeField: "active",
   }),
 );
-mastersRouter.use(
-  "/examination-types",
-  masterRouter({
+export const examinationTypesRouter = masterRouter({
     model: "examinationType", entity: "ExaminationType", read: "examination.read", manage: "examination.manage",
     create: z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(120), active: z.boolean().optional() }),
     searchFields: ["code", "name"], orderBy: { code: "asc" }, activeField: "active",
-  }),
-);
+  });
+mastersRouter.use("/examination-types", examinationTypesRouter);

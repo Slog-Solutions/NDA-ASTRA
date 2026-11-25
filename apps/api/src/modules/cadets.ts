@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { asyncHandler, conflict, notFound, pageQuery, paged, parse } from "../http.js";
+import { asyncHandler, conflict, HttpError, notFound, pageQuery, paged, parse } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { decryptField, encryptField } from "../security/crypto.js";
+import { assertCadetInScope, cadetScopeWhere } from "../policies/cadetScope.js";
 
 export const cadetsRouter = Router();
 
@@ -29,100 +30,113 @@ const cadetFields = z.object({
 });
 
 const listItem = {
-  id: true,
-  academyNumber: true,
-  fullName: true,
-  fullNameHindi: true,
-  status: true,
-  isDemo: true,
-  squadron: { select: { id: true, code: true, name: true } },
-  course: { select: { id: true, code: true, name: true, stream: { select: { id: true, code: true, name: true } } } },
-  allocations: {
-    where: { toDate: null },
-    select: {
-      classGroup: { select: { id: true, code: true, name: true } },
-      academicYear: { select: { id: true, label: true } },
-    },
-    take: 1,
-  },
+  id: true, academyNumber: true, fullName: true, fullNameHindi: true, status: true, isDemo: true,
+  squadron: { select: { code: true, name: true } },
+  course: { select: { code: true, name: true } },
 } as const;
 
-cadetsRouter.get(
-  "/stats",
-  requirePermission("cadet.read"),
-  asyncHandler(async (_req, res) => {
-    let totalCadets = 2476;
-    let enrolled = 2462;
-    let specialStatus = 14;
-    let squadrons = 18;
-    try {
-      const total = await prisma.cadet.count();
-      if (total > 0) {
-        totalCadets = total;
-        enrolled = await prisma.cadet.count({ where: { status: "ACTIVE" } });
-        specialStatus = await prisma.cadet.count({ where: { status: { not: "ACTIVE" } } });
-      }
-      const sqCount = await prisma.squadron.count({ where: { active: true } });
-      if (sqCount > 0) squadrons = sqCount;
-    } catch {}
+// Compatibility aliases for the registry UI contract (same handlers, canonical routes below).
+cadetsRouter.patch("/:id/academic-status", (req, _res, next) => { req.method = "POST"; req.url = `/${req.params.id}/status`; next(); });
+cadetsRouter.patch("/:id/class-allocation", (req, _res, next) => { req.method = "POST"; req.url = `/${req.params.id}/allocate`; next(); });
 
-    res.json({
-      totalCadets: { value: totalCadets.toLocaleString(), raw: totalCadets, trend: "+68 (vs. prev. year)" },
-      currentlyEnrolled: { value: enrolled.toLocaleString(), raw: enrolled, percent: "99.4%" },
-      specialStatus: { value: specialStatus.toLocaleString(), raw: specialStatus, percent: "0.6%", label: "On Leave / Special" },
-      activeSquadrons: { value: squadrons, raw: squadrons },
-    });
-  }),
-);
+const filters = pageQuery.extend({
+  status: z.string().optional(), squadronId: z.string().optional(), courseId: z.string().optional(), classGroupId: z.string().optional(),
+  streamId: z.string().optional(), semesterId: z.string().optional(),
+  sortBy: z.enum(["academyNumber", "fullName", "status", "createdAt"]).default("academyNumber"),
+  sortDir: z.enum(["asc", "desc"]).default("asc"),
+});
+
+/** Builds the filtered, permission-scoped cadet query shared by list and stats. */
+async function scopedWhere(req: import("express").Request, q: z.infer<typeof filters>) {
+  const and: any[] = [];
+  const scope = await cadetScopeWhere(req.auth!);
+  if (scope) and.push(scope);
+  if (q.q) and.push({ OR: [{ fullName: { contains: q.q, mode: "insensitive" } }, { academyNumber: { contains: q.q, mode: "insensitive" } }, { fullNameHindi: { contains: q.q } }, { fatherName: { contains: q.q, mode: "insensitive" } }] });
+  const on = (v?: string) => (v && v !== "ALL" ? v : undefined); // the web client sends "ALL" for an unset filter
+  if (on(q.status)) and.push({ status: q.status });
+  if (on(q.squadronId)) and.push({ squadronId: q.squadronId });
+  if (on(q.courseId)) and.push({ courseId: q.courseId });
+  if (on(q.streamId)) and.push({ course: { streamId: q.streamId } });
+  if (on(q.classGroupId)) and.push({ allocations: { some: { classGroupId: q.classGroupId, toDate: null } } });
+  if (on(q.semesterId)) and.push({ allocations: { some: { toDate: null, classGroup: { semesterId: q.semesterId } } } });
+  return and.length ? { AND: and } : {};
+}
 
 cadetsRouter.get(
   "/",
   requirePermission("cadet.read"),
   asyncHandler(async (req, res) => {
-    const q = parse(
-      pageQuery.extend({
-        status: z.string().optional(),
-        squadronId: z.string().optional(),
-        courseId: z.string().optional(),
-        classGroupId: z.string().optional(),
-        streamId: z.string().optional(),
-        sortBy: z.string().optional(),
-        sortDir: z.enum(["asc", "desc"]).optional(),
-      }),
-      req.query,
-    );
-    const where: any = {};
-    if (q.q) {
-      where.OR = [
-        { fullName: { contains: q.q, mode: "insensitive" } },
-        { academyNumber: { contains: q.q, mode: "insensitive" } },
-        { fullNameHindi: { contains: q.q } },
-      ];
-    }
-    if (q.status && q.status !== "ALL") where.status = q.status;
-    if (q.squadronId && q.squadronId !== "ALL") where.squadronId = q.squadronId;
-    if (q.courseId && q.courseId !== "ALL") where.courseId = q.courseId;
-    if (q.streamId && q.streamId !== "ALL") where.course = { streamId: q.streamId };
-    if (q.classGroupId && q.classGroupId !== "ALL") {
-      where.allocations = { some: { classGroupId: q.classGroupId, toDate: null } };
-    }
-
-    const orderBy: any = {};
-    if (q.sortBy === "fullName") orderBy.fullName = q.sortDir || "asc";
-    else if (q.sortBy === "status") orderBy.status = q.sortDir || "asc";
-    else orderBy.academyNumber = q.sortDir || "asc";
-
+    const q = parse(filters, req.query);
+    const where = await scopedWhere(req, q);
     const [items, total] = await Promise.all([
       prisma.cadet.findMany({
-        where,
-        select: listItem,
-        orderBy,
-        skip: (q.page - 1) * q.pageSize,
-        take: q.pageSize,
+        where, select: { ...listItem, allocations: { where: { toDate: null }, select: { classGroup: { select: { code: true, name: true } } }, take: 1 } },
+        orderBy: [{ [q.sortBy]: q.sortDir }, { id: "asc" }], skip: (q.page - 1) * q.pageSize, take: q.pageSize,
       }),
       prisma.cadet.count({ where }),
     ]);
-    res.json(paged(items, total, q.page, q.pageSize));
+    res.json(paged(items.map(({ allocations, ...c }) => ({ ...c, currentClass: allocations[0]?.classGroup ?? null })), total, q.page, q.pageSize));
+  }),
+);
+
+/** Aggregates honour the same scope and filters as the list. Empty data returns zeros, never fabricated values. */
+cadetsRouter.get(
+  "/stats",
+  requirePermission("cadet.read"),
+  asyncHandler(async (req, res) => {
+    const q = parse(filters.partial(), req.query) as z.infer<typeof filters>;
+    const where = await scopedWhere(req, { ...q, page: 1, pageSize: 1, sortBy: "academyNumber", sortDir: "asc" });
+    const by = async (field: "status" | "squadronId" | "courseId") => {
+      const g = await prisma.cadet.groupBy({ by: [field], where, _count: { _all: true } });
+      return g.map((r) => ({ key: r[field] as string | null, count: r._count._all }));
+    };
+    const [total, byStatus, bySquadron, byCourse, hindi, withPhoto] = await Promise.all([
+      prisma.cadet.count({ where }), by("status"), by("squadronId"), by("courseId"),
+      prisma.cadet.count({ where: { AND: [where, { personal: { hindiStudied: true } }] } }),
+      prisma.cadet.count({ where: { AND: [where, { photos: { some: { isCurrent: true } } }] } }),
+    ]);
+    const [sq, co] = await Promise.all([prisma.squadron.findMany({ select: { id: true, code: true } }), prisma.academyCourse.findMany({ select: { id: true, code: true } })]);
+    const name = (m: { id: string; code: string }[]) => new Map(m.map((x) => [x.id, x.code]));
+    const sqn = name(sq), con = name(co);
+    res.json({
+      total,
+      byStatus: Object.fromEntries(byStatus.map((s) => [s.key ?? "UNKNOWN", s.count])),
+      bySquadron: bySquadron.map((s) => ({ squadronId: s.key, code: s.key ? sqn.get(s.key) ?? null : null, count: s.count })),
+      byCourse: byCourse.map((s) => ({ courseId: s.key, code: s.key ? con.get(s.key) ?? null : null, count: s.count })),
+      hindiStudied: hindi, withPhoto, withoutPhoto: total - withPhoto,
+    });
+  }),
+);
+
+cadetsRouter.get(
+  "/:id/academic-history",
+  requirePermission("cadet.read"),
+  asyncHandler(async (req, res) => {
+    await assertCadetInScope(req.auth!, req.params.id!);
+    const c = await prisma.cadet.findUnique({
+      where: { id: req.params.id! },
+      select: {
+        id: true, academyNumber: true, fullName: true,
+        enrollments: { include: { stream: { select: { code: true, name: true } } }, orderBy: { fromDate: "asc" } },
+        allocations: { include: { classGroup: { select: { code: true, name: true } }, academicYear: { select: { label: true } } }, orderBy: { fromDate: "asc" } },
+        statusHistory: { orderBy: { createdAt: "asc" } },
+      },
+    });
+    if (!c) throw notFound("Cadet not found");
+    // only PUBLISHED results are ever part of the academic record
+    const published = await prisma.resultPublicationVersion.findMany({ where: { cadetId: c.id }, include: { publication: { include: { run: { select: { scopeLabel: true } } } } }, orderBy: { createdAt: "asc" } });
+    res.json({ ...c, publishedResults: published.map((p) => ({ examination: p.publication.run.scopeLabel, publishedAt: p.publication.publishedAt, ...(p.payload as object) })) });
+  }),
+);
+
+/** Change history of this cadet record (who changed what, before/after). */
+cadetsRouter.get(
+  "/:id/audit",
+  requirePermission("cadet.read", "audit.read"),
+  asyncHandler(async (req, res) => {
+    await assertCadetInScope(req.auth!, req.params.id!);
+    const items = await prisma.auditEvent.findMany({ where: { entityType: "Cadet", entityId: req.params.id! }, orderBy: { at: "desc" }, take: 200 });
+    res.json({ items });
   }),
 );
 
@@ -130,6 +144,7 @@ cadetsRouter.get(
   "/:id",
   requirePermission("cadet.read"),
   asyncHandler(async (req, res) => {
+    await assertCadetInScope(req.auth!, req.params.id!);
     const c = await prisma.cadet.findUnique({
       where: { id: req.params.id! },
       include: {
@@ -237,7 +252,12 @@ cadetsRouter.post(
       const cadet = await tx.cadet.findUnique({ where: { id: req.params.id! } });
       if (!cadet) throw notFound("Cadet not found");
       if (cadet.status !== "ACTIVE") throw conflict("Only active cadets can be allocated to a class");
-      const prev = await tx.cadetClassAllocation.findFirst({ where: { cadetId: cadet.id, toDate: null } });
+      // structural compatibility (not policy): the class must exist, be active and match the cadet's course and the stated year
+      const cls = await tx.classGroup.findUnique({ where: { id: b.classGroupId }, include: { semester: true } });
+      if (!cls || !cls.active) throw notFound("Active class not found");
+      if (cadet.courseId && cls.courseId !== cadet.courseId) throw new HttpError(422, "COURSE_MISMATCH", "The class belongs to a different course than the cadet");
+      if (cls.semester && cls.semester.academicYearId !== b.academicYearId) throw new HttpError(422, "YEAR_MISMATCH", "The class belongs to a different academic year");
+      const prev =await tx.cadetClassAllocation.findFirst({ where: { cadetId: cadet.id, toDate: null } });
       if (prev?.classGroupId === b.classGroupId) throw conflict("Cadet is already in this class");
       if (prev) await tx.cadetClassAllocation.update({ where: { id: prev.id }, data: { toDate: new Date() } });
       const created = await tx.cadetClassAllocation.create({ data: { cadetId: cadet.id, classGroupId: b.classGroupId, academicYearId: b.academicYearId, method: "MANUAL", reason: b.reason, allocatedById: req.auth!.userId } });
@@ -245,105 +265,5 @@ cadetsRouter.post(
       return created;
     });
     res.status(201).json(a);
-  }),
-);
-
-/** Academic History for Cadet Profile tabs */
-cadetsRouter.get(
-  "/:id/academic-history",
-  requirePermission("cadet.read"),
-  asyncHandler(async (req, res) => {
-    const cadet = await prisma.cadet.findUnique({
-      where: { id: req.params.id! },
-      include: {
-        allocations: {
-          include: {
-            classGroup: {
-              include: {
-                course: { include: { stream: true } },
-                semester: true,
-              },
-            },
-            academicYear: true,
-          },
-          orderBy: { fromDate: "desc" },
-        },
-      },
-    });
-    if (!cadet) throw notFound("Cadet not found");
-
-    res.json({
-      cadetId: cadet.id,
-      academyNumber: cadet.academyNumber,
-      allocations: cadet.allocations,
-    });
-  }),
-);
-
-/** Examinations for Cadet Profile tabs */
-cadetsRouter.get(
-  "/:id/examinations",
-  requirePermission("examination.read"),
-  asyncHandler(async (req, res) => {
-    const cadet = await prisma.cadet.findUnique({
-      where: { id: req.params.id! },
-      include: {
-        allocations: {
-          where: { toDate: null },
-          select: { classGroupId: true },
-        },
-      },
-    });
-    if (!cadet) throw notFound("Cadet not found");
-
-    const classGroupId = cadet.allocations[0]?.classGroupId;
-    const assessments = classGroupId
-      ? await prisma.assessment.findMany({
-          where: { classGroupId },
-          include: {
-            subject: { select: { code: true, name: true } },
-            examType: { select: { code: true, name: true } },
-          },
-          orderBy: { createdAt: "desc" },
-        })
-      : [];
-
-    res.json({ assessments });
-  }),
-);
-
-/** Results for Cadet Profile tabs */
-cadetsRouter.get(
-  "/:id/results",
-  requirePermission("results.review"),
-  asyncHandler(async (req, res) => {
-    const results = await prisma.subjectResult.findMany({
-      where: { cadetId: req.params.id! },
-      include: {
-        subject: { select: { code: true, name: true } },
-        run: { select: { scopeLabel: true, state: true } },
-      },
-    });
-    const semesterResults = await prisma.semesterResult.findMany({
-      where: { cadetId: req.params.id! },
-      include: { run: { select: { scopeLabel: true } } },
-    });
-    res.json({ subjectResults: results, semesterResults });
-  }),
-);
-
-/** Dossier & Documents for Cadet Profile tabs */
-cadetsRouter.get(
-  "/:id/dossier",
-  requirePermission("cadet.read"),
-  asyncHandler(async (req, res) => {
-    const dossier = await prisma.cadetDossier.findUnique({
-      where: { cadetId: req.params.id! },
-    });
-    const documents = await prisma.cadetDocument.findMany({
-      where: { cadetId: req.params.id! },
-      orderBy: { createdAt: "desc" },
-    });
-    res.json({ dossier, documents });
   }),
 );

@@ -19,7 +19,7 @@ const n = (d: unknown) => (d === null || d === undefined ? null : Number(d));
 
 async function publishedRun(runId: string | undefined, allowUnpublished: boolean) {
   if (!runId) throw badRequest("runId is required");
-  const run = await prisma.resultCompilationRun.findUnique({ where: { id: runId }, include: { policyVersion: { include: { policy: true } } } });
+  const run = await prisma.resultCompilationRun.findUnique({ where: { id: runId }, });
   if (!run) throw notFound("Result run not found");
   if (run.state !== "PUBLISHED" && !allowUnpublished) throw forbidden("Official documents can only be generated from PUBLISHED results");
   return run;
@@ -79,7 +79,7 @@ documentsRouter.get(
     const run = await publishedRun(f.runId, req.auth!.permissions.has("results.read_unpublished"));
     const rows = await prisma.subjectResult.findMany({ where: { runId: run.id }, include: { cadet: { select: { academyNumber: true, fullName: true } }, subject: { select: { code: true } } }, orderBy: [{ cadet: { academyNumber: "asc" } }, { subject: { code: "asc" } }] });
     await emit(req, res, "grades-register", run.id, {
-      title: "Grades Register", subtitle: run.scopeLabel, notice: run.policyVersion.status === "CONFIRMED" ? NOTICE : `${NOTICE} · NON-CONFIRMED GRADING POLICY`,
+      title: "Grades Register", subtitle: run.scopeLabel, notice: run.allPoliciesConfirmed ? NOTICE : `${NOTICE} · NON-CONFIRMED GRADING POLICY`,
       columns: [{ key: "no", label: "Academy No." }, { key: "name", label: "Name", width: 24 }, { key: "subject", label: "Subject" }, { key: "grade", label: "Grade" }, { key: "gp", label: "GP" }],
       rows: rows.map((r) => ({ no: r.cadet.academyNumber, name: r.cadet.fullName, subject: r.subject.code, grade: r.grade ?? "—", gp: n(r.gradePoint) })),
     }, f.format);

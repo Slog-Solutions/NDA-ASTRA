@@ -33,7 +33,7 @@ export async function login(username: string, password = PW) {
   const csrf = me.body.csrfToken as string;
   const send = (method: "post" | "put" | "patch" | "delete", url: string, body?: unknown) =>
     (agent as any)[method](url).set("X-CSRF-Token", csrf).send(body ?? {});
-  return { agent, csrf, me: me.body, get: (url: string) => agent.get(url), post: (u: string, b?: unknown) => send("post", u, b), put: (u: string, b?: unknown) => send("put", u, b), patch: (u: string, b?: unknown) => send("patch", u, b) };
+  return { agent, csrf, me: me.body, get: (url: string) => agent.get(url), post: (u: string, b?: unknown) => send("post", u, b), put: (u: string, b?: unknown) => send("put", u, b), patch: (u: string, b?: unknown) => send("patch", u, b), delete: (u: string, b?: unknown) => send("delete", u, b) };
 }
 
 export interface Fixture {

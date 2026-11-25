@@ -27,3 +27,27 @@ Nothing below is an official NDA policy. Each item names what the software does 
 | 21 | Aadhaar storage authorisation | Field-level AES-256-GCM, last-4 masking, explicit audited reveal; storage itself needs written authority | Cadet records |
 | 22 | Permission matrix per role | Proposed defaults in `packages/permissions`; editable at runtime (audited) | All roles |
 | 23 | Requirements source | **The "two pages of NDA requirements" referenced in the brief were not present in the session.** Traceability is built from the brief only | Traceability |
+
+## Added in Phase 2 — new decisions the software now exposes as configuration
+
+| # | Decision needed | How it is configurable today (nothing is assumed) |
+|---|---|---|
+| 24 | Allowed absentee/ATC **treatment codes** | setting `absentee.treatment_codes` — empty ⇒ nothing can be resolved (`501`) |
+| 25 | What each treatment **does** to a result (exclude the assessment? award a percentage?) | `config.absenceTreatments` in the grading policy; unmapped ⇒ `TREATMENT_NOT_MAPPED` (blocking) |
+| 26 | Which validation problems are **blocking vs warning** | defaults are proposals; override per code via `compilation.severity_overrides` |
+| 27 | Must marks be **locked before compilation**? | `compilation.require_locked_marks` (default false ⇒ warning) |
+| 28 | Is moderation **mandatory** before approval? | `results.moderation_required` (default false) |
+| 29 | Does unlocking need an **approval reference**? | `marks.unlock.requires_approval_ref` (default false) |
+| 30 | Must assessment weightages total **exactly 100**? | only totals above 100 are refused; ≠100 is a WARNING and weights are normalised |
+| 31 | Policy per subject (subject-specific variations) and their **effective dates** | `GradingPolicyAssignment`, `effectiveFrom/To` — NDA to supply the actual assignments |
+| 32 | **Relative grading** method, comparison group, minimum population | strategy plug-in architecture only; no method implemented (`RELATIVE_NOT_READY`) |
+| 33 | **Repeat-attempt / backlog** treatment in cumulative results | only attempt 1 is calculated (`EXTRA_ATTEMPTS_IGNORED`); prior published semesters are counted as-is |
+| 34 | Which rounding applies to **SGPA/CGPA** when subjects use different policies | uses the run's default policy, else the first policy used (recorded in the snapshot) |
+| 35 | Official **time zone** for deadlines | `Asia/Kolkata` assumed (setting `institution.timezone`); NDA to confirm |
+| 36 | Can a **single** person compile and approve? | currently forbidden (separation of duties); NDA to confirm |
+| 37 | **Automatic class allotment rules** (eligibility, ordering, capacity, tie-breaks, squadron/stream constraints, re-allotment on promotion) | engine, preview, exception list and committed history exist; **no rule is built in** — authorised officers enter rules, which need a cited authority and a second person to confirm. Allotment order options are limited to Academy No. or name |
+| 38 | Whether **SGPA/CGPA** is an official NDA measure at all, and its formula | a credit-weighted average is implemented and tested, but is treated as unconfirmed: it is preview-only unless the policy version is CONFIRMED (earlier documents understated that this calculation exists) |
+| 39 | **Moderation policy**: permitted adjustment, limits, who may propose / approve / apply, whether the DCCI Advisory Board must precede | adjustment tables exist; no endpoint applies an adjustment yet; recorded decisions only |
+| 40 | **External (off-LAN) publication** of results and the identity check for cadets (beyond Academy No. + DOB) | not implemented; requires written authorisation; the administrative system stays LAN-only |
+| 41 | Faculty **designation** vocabulary and the HoF / Course-OIC appointment procedure | designation is free text; HoF/OIC are class assignments |
+| 42 | **Schedule removal** policy (whether a draft timetable may be deleted vs cancelled with history) | currently: unpublished schedules may be removed with an audited reason; published ones must be unpublished first |
