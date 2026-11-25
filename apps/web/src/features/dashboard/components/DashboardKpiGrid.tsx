@@ -8,26 +8,26 @@ interface KpiGridProps {
 }
 
 export const DashboardKpiGrid: React.FC<KpiGridProps> = ({ kpis }) => {
-  const defaultKpis = {
+  const emptyKpis = {
     totalCadets: {
-      value: "2,476",
-      trend: "+21.8 Admin (+2.8% ↑)",
+      value: "—",
+      trend: "No data loaded",
     },
     activeCourses: {
-      value: 4,
-      streams: "B.Sc., B.Tech., BCA, B.A.",
+      value: 0,
+      streams: "—",
     },
     subjects: {
-      value: 136,
+      value: 0,
       label: "Active Configured Subjects",
     },
     examsThisTerm: {
-      value: 18,
-      label: "6 Completed | 12 Upcoming",
+      value: 0,
+      label: "No scheduled exams",
     },
   };
 
-  const data = kpis || defaultKpis;
+  const data = kpis || emptyKpis;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6">

@@ -34,6 +34,7 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
     policies,
     discrepancies,
     readinessItems,
+    masterOptions,
     scope,
     handleScopeChange,
     selectedPolicyId,
@@ -116,6 +117,7 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
             <CompileResultsView
               scope={scope}
               onScopeChange={handleScopeChange}
+              masterOptions={masterOptions}
               policies={policies}
               selectedPolicyId={selectedPolicyId}
               onSelectPolicy={setSelectedPolicyId}

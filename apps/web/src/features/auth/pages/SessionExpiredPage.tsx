@@ -36,7 +36,7 @@ export const SessionExpiredPage: React.FC = () => {
           </h2>
 
           <p className="text-xs text-[#D5C6AF] leading-relaxed">
-            Your authenticated session has expired due to institutional inactivity timeout policies (NDA Cyber Directive 14-B).
+            Your authenticated session has expired due to inactivity or administrative revocation.
           </p>
 
           <div className="bg-[#180E0D] border border-[#421C22] rounded-xl p-3 text-[11px] text-[#A89688] text-left space-y-1">

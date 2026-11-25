@@ -1,81 +1,68 @@
 import { apiRequest } from "../../../lib/api";
 import { ModerationRequest, ModerationKpiStats } from "../types/moderation.types";
 
-export const DEFAULT_MODERATION_REQUESTS: ModerationRequest[] = [
-  {
-    id: "mod-req-001",
-    referenceNo: "MOD/154/SEM2/001",
-    course: "Course 154",
-    semester: "II",
-    stream: "B.Sc. (Computer Science)",
-    subjectCode: "CSE201",
-    subjectName: "Data Structures",
-    cadetId: "cdt-154-003",
-    cadetAcademyNo: "NDA/154/003",
-    cadetName: "Cdt. Karan Mehta",
-    originalMarks: 76,
-    proposedMarks: 82,
-    marksDelta: 6,
-    reasonCategory: "RE_TOTALING",
-    justification: "Re-totalling discrepancy in Section C Question 4 (+6 marks verified by internal scrutiny committee).",
-    requestedBy: "Dr. Neha Kulkarni (Instructor)",
-    requestedAt: "2026-02-14 11:30",
-    advisoryNotes: "Original answer script re-checked in presence of Head of Faculty.",
-    status: "PENDING",
-  },
-  {
-    id: "mod-req-002",
-    referenceNo: "MOD/154/SEM2/002",
-    course: "Course 154",
-    semester: "II",
-    stream: "B.Sc. (Computer Science)",
-    subjectCode: "CSE201",
-    subjectName: "Data Structures",
-    cadetId: "cdt-154-005",
-    cadetAcademyNo: "NDA/154/005",
-    cadetName: "Cdt. Ishaan Verma",
-    originalMarks: null,
-    proposedMarks: 18,
-    marksDelta: 18,
-    reasonCategory: "MEDICAL_MAKEUP",
-    justification: "Cadet was admitted to Military Hospital during original CA-1 exam. Make-up assessment conducted as authorized by DCCI.",
-    requestedBy: "Col. Arvind Sharma (HoF)",
-    requestedAt: "2026-02-10 14:15",
-    status: "APPROVED",
-    decisionBy: "Col. A. Sharma (Result Admin)",
-    decisionAt: "2026-02-11 09:30",
-    decisionRemarks: "Sanctioned under NDA Standing Order 42(c).",
-  },
-];
-
 export async function fetchModerationRequests(): Promise<ModerationRequest[]> {
-  try {
-    return await apiRequest<ModerationRequest[]>("/api/v1/moderation/requests");
-  } catch {
-    return DEFAULT_MODERATION_REQUESTS;
-  }
+  const res = await apiRequest<{ items?: any[] }>("/api/v1/moderation/requests");
+  return (res.items ?? []).map((item) => {
+    const latestDecision = item.decisions?.[0];
+    let status: ModerationRequest["status"] = "PENDING";
+    if (item.status === "REJECTED") status = "REJECTED";
+    else if (item.status === "DECIDED") {
+      status = latestDecision?.decision === "REFER_BACK" ? "RETURNED" : "APPROVED";
+    }
+
+    return {
+      id: item.id,
+      referenceNo: item.id,
+      course: item.run?.scopeLabel ?? "—",
+      semester: "—",
+      stream: item.run?.state ?? "—",
+      subjectCode: "RUN",
+      subjectName: item.run?.scopeLabel ?? "Result Compilation Run",
+      cadetId: item.runId,
+      cadetAcademyNo: item.runId,
+      cadetName: item.run?.scopeLabel ?? "Result Run",
+      originalMarks: null,
+      proposedMarks: 0,
+      marksDelta: 0,
+      reasonCategory: "BOARD_MODERATION",
+      justification: item.rationale ?? "",
+      requestedBy: item.requestedById ?? "Review Officer",
+      requestedAt: item.createdAt ? new Date(item.createdAt).toLocaleString() : "—",
+      status,
+      decisionBy: latestDecision?.deciderId,
+      decisionAt: latestDecision?.decidedAt ? new Date(latestDecision.decidedAt).toLocaleString() : undefined,
+      decisionRemarks: latestDecision?.detail?.text,
+    };
+  });
 }
 
-export async function fetchModerationKpiStats(): Promise<ModerationKpiStats> {
-  try {
-    return await apiRequest<ModerationKpiStats>("/api/v1/moderation/stats");
-  } catch {
-    return {
-      pendingReview: 1,
-      approvedCount: 1,
-      returnedCount: 0,
-      rejectedCount: 0,
-    };
-  }
+export async function fetchModerationKpiStats(requests?: ModerationRequest[]): Promise<ModerationKpiStats> {
+  const list = requests ?? (await fetchModerationRequests());
+  return {
+    pendingReview: list.filter((r) => r.status === "PENDING").length,
+    approvedCount: list.filter((r) => r.status === "APPROVED").length,
+    returnedCount: list.filter((r) => r.status === "RETURNED").length,
+    rejectedCount: list.filter((r) => r.status === "REJECTED").length,
+  };
 }
 
 export async function decideModerationRequest(payload: {
   requestId: string;
   decision: "APPROVED" | "RETURNED" | "REJECTED";
   remarks: string;
-}): Promise<{ ok: boolean }> {
+}): Promise<any> {
+  const decisionMap: Record<"APPROVED" | "RETURNED" | "REJECTED", "NO_CHANGE" | "REFER_BACK" | "REJECT_REQUEST"> = {
+    APPROVED: "NO_CHANGE",
+    RETURNED: "REFER_BACK",
+    REJECTED: "REJECT_REQUEST",
+  };
+
   return await apiRequest(`/api/v1/moderation/requests/${payload.requestId}/decide`, {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      decision: decisionMap[payload.decision],
+      detail: payload.remarks,
+    }),
   });
 }

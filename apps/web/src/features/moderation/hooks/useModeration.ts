@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { errorMessage } from "../../../lib/api";
 import { ModerationRequest, ModerationKpiStats } from "../types/moderation.types";
 import {
   fetchModerationRequests,
@@ -9,8 +10,8 @@ import {
 export function useModeration() {
   const [requests, setRequests] = useState<ModerationRequest[]>([]);
   const [stats, setStats] = useState<ModerationKpiStats>({
-    pendingReview: 1,
-    approvedCount: 1,
+    pendingReview: 0,
+    approvedCount: 0,
     returnedCount: 0,
     rejectedCount: 0,
   });
@@ -18,28 +19,30 @@ export function useModeration() {
   const [selectedRequest, setSelectedRequest] = useState<ModerationRequest | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isDeciding, setIsDeciding] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    setTimeout(() => setToastMessage(null), 4000);
   };
 
   const loadData = useCallback(async () => {
+    setLoadError(null);
     try {
-      const [rData, sData] = await Promise.all([
-        fetchModerationRequests(),
-        fetchModerationKpiStats(),
-      ]);
+      const rData = await fetchModerationRequests();
+      const sData = await fetchModerationKpiStats(rData);
       setRequests(rData);
       setStats(sData);
     } catch (err) {
-      console.error("Error loading moderation requests:", err);
+      setLoadError(errorMessage(err));
+      setRequests([]);
+      setStats({ pendingReview: 0, approvedCount: 0, returnedCount: 0, rejectedCount: 0 });
     }
   }, []);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
   const handleDecision = async (decision: "APPROVED" | "RETURNED" | "REJECTED", remarks: string) => {
@@ -51,25 +54,11 @@ export function useModeration() {
         decision,
         remarks,
       });
-      showToast(`Moderation request marked as ${decision}.`);
+      showToast(`Moderation decision (${decision}) saved.`);
       setIsDrawerOpen(false);
-      loadData();
-    } catch {
-      showToast(`Decision recorded in local operational session.`);
-      setRequests((prev) =>
-        prev.map((r) =>
-          r.id === selectedRequest.id
-            ? {
-                ...r,
-                status: decision,
-                decisionBy: "Authorized Review Officer",
-                decisionAt: new Date().toISOString().slice(0, 16).replace("T", " "),
-                decisionRemarks: remarks,
-              }
-            : r
-        )
-      );
-      setIsDrawerOpen(false);
+      await loadData();
+    } catch (err) {
+      showToast(`Decision failed: ${errorMessage(err)}`);
     } finally {
       setIsDeciding(false);
     }
@@ -83,6 +72,7 @@ export function useModeration() {
     isDrawerOpen,
     setIsDrawerOpen,
     isDeciding,
+    loadError,
     handleDecision,
     toastMessage,
     showToast,

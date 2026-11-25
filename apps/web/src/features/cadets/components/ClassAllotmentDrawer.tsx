@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { X, Layers, CheckCircle2, History } from "lucide-react";
 import type { CadetDetail } from "../types/cadet.types";
 import { allocateClass } from "../services/cadet.service";
+import { apiRequest } from "../../../lib/api";
 
 interface ClassAllotmentDrawerProps {
   isOpen: boolean;
@@ -19,9 +20,21 @@ export const ClassAllotmentDrawer: React.FC<ClassAllotmentDrawerProps> = ({
   classes,
 }) => {
   const [selectedClassId, setSelectedClassId] = useState(classes[0]?.id || "");
+  const [academicYearId, setAcademicYearId] = useState("");
   const [reason, setReason] = useState("Regular Academic Re-allocation");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    apiRequest<{ items?: { id: string; isCurrent?: boolean }[] }>("/api/v1/masters/academic-years?pageSize=20")
+      .then((res) => {
+        const items = res.items ?? [];
+        const cur = items.find((i) => i.isCurrent) ?? items[0];
+        if (cur) setAcademicYearId(cur.id);
+      })
+      .catch(() => {});
+  }, [isOpen]);
 
   if (!isOpen || !cadet) return null;
 
@@ -35,7 +48,7 @@ export const ClassAllotmentDrawer: React.FC<ClassAllotmentDrawerProps> = ({
       await allocateClass(
         cadet.id,
         selectedClassId,
-        "ay-1",
+        academicYearId,
         reason
       );
       setStatusMsg("Class allotment updated successfully.");

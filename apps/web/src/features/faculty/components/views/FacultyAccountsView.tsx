@@ -27,12 +27,15 @@ export const FacultyAccountsView: React.FC = () => {
   const handleResetPassword = async (user: FacultyAccountItem) => {
     if (
       window.confirm(
-        `Generate secure temporary password for ${user.displayName} (${user.username})?\nThe password will be dispatched through authorized academy channels.`
+        `Generate a one-time temporary password for ${user.displayName} (${user.username})?\nThe temporary password will be displayed once on screen for you to hand over securely.`
       )
     ) {
-      const res = await resetTemporaryPassword(user.userId);
-      setFeedback(res.message);
-      setTimeout(() => setFeedback(null), 5000);
+      try {
+        const res = await resetTemporaryPassword(user.userId);
+        setFeedback(res.message);
+      } catch (err: any) {
+        setFeedback(err?.message || "Failed to reset temporary password.");
+      }
     }
   };
 

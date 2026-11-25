@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { X, Check, AlertCircle } from "lucide-react";
 import { FacultyMember } from "../types/faculty.types";
-import { DEFAULT_DEPARTMENTS, DEFAULT_DESIGNATIONS } from "../services/faculty.service";
+import { DEFAULT_DEPARTMENTS, DEFAULT_DESIGNATIONS, updateFacultyMember } from "../services/faculty.service";
+import { errorMessage } from "../../../lib/api";
 
 interface EditInstructorDrawerProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export const EditInstructorDrawer: React.FC<EditInstructorDrawerProps> = ({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (faculty) {
@@ -40,11 +42,22 @@ export const EditInstructorDrawer: React.FC<EditInstructorDrawerProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+    setErrorMsg(null);
+    try {
+      await updateFacultyMember(faculty.id, {
+        designation: designation || undefined,
+        department: department || undefined,
+        email: email || undefined,
+        phone: phone || undefined,
+        active: status === "Active",
+      });
       onSuccess();
       onClose();
-    }, 400);
+    } catch (err) {
+      setErrorMsg(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -73,6 +86,12 @@ export const EditInstructorDrawer: React.FC<EditInstructorDrawerProps> = ({
 
           {/* Form */}
           <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+            {errorMsg && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
             <div>
               <label className="block font-semibold text-[#4A3B32] dark:text-[#D9C4A5] mb-1">
                 Department

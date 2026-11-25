@@ -95,49 +95,14 @@ export const DocumentPrintPreviewModal: React.FC<DocumentPrintPreviewModalProps>
             </div>
           </div>
 
-          {/* Sample Tabulation Register Records Table */}
-          <div className="space-y-2">
+          {/* Server-Generated Document Notice */}
+          <div className="space-y-2 border border-[#D5C6AF] rounded-lg p-5 bg-[#FAF6EE]/60 text-center">
             <h3 className="font-serif font-bold text-xs uppercase tracking-wider text-[#5C4533]">
-              Official Academic Ledger Extract
+              Server-Side Document Rendering
             </h3>
-            <table className="w-full text-left border-collapse border border-[#D5C6AF] text-xs">
-              <thead>
-                <tr className="bg-[#FAF6EE] text-[#5C4533] font-bold border-b border-[#D5C6AF]">
-                  <th className="p-2 border-r border-[#D5C6AF] w-12 text-center">S.No.</th>
-                  <th className="p-2 border-r border-[#D5C6AF]">Academy No.</th>
-                  <th className="p-2 border-r border-[#D5C6AF]">Cadet Name</th>
-                  <th className="p-2 border-r border-[#D5C6AF]">Squadron</th>
-                  <th className="p-2 border-r border-[#D5C6AF] text-center">Total Credits</th>
-                  <th className="p-2 border-r border-[#D5C6AF] text-center">SGPA</th>
-                  <th className="p-2 text-center">Result Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#D5C6AF]">
-                {[
-                  { no: 1, acad: "NDA/154/001", name: "Cdt. Arjun Singh", sqd: "Alpha", cr: 24, sgpa: "9.68", stat: "PASS" },
-                  { no: 2, acad: "NDA/154/002", name: "Cdt. Vihaan Sharma", sqd: "Bravo", cr: 24, sgpa: "9.45", stat: "PASS" },
-                  { no: 3, acad: "NDA/154/003", name: "Cdt. Karan Mehta", sqd: "Charlie", cr: 24, sgpa: "8.85", stat: "PASS" },
-                  { no: 4, acad: "NDA/154/004", name: "Cdt. Aditya Rao", sqd: "Delta", cr: 24, sgpa: "9.12", stat: "PASS" },
-                  { no: 5, acad: "NDA/154/005", name: "Cdt. Ishaan Verma", sqd: "Echo", cr: 20, sgpa: "—", stat: "WITHHELD (MED)" },
-                ].map((row) => (
-                  <tr key={row.no}>
-                    <td className="p-2 border-r border-[#D5C6AF] text-center font-mono">{row.no}</td>
-                    <td className="p-2 border-r border-[#D5C6AF] font-semibold">{row.acad}</td>
-                    <td className="p-2 border-r border-[#D5C6AF]">{row.name}</td>
-                    <td className="p-2 border-r border-[#D5C6AF] text-[#5C4533]">{row.sqd}</td>
-                    <td className="p-2 border-r border-[#D5C6AF] text-center font-mono">{row.cr}</td>
-                    <td className="p-2 border-r border-[#D5C6AF] text-center font-bold font-mono text-[#7A1526]">{row.sgpa}</td>
-                    <td className="p-2 text-center font-semibold text-xs">
-                      {row.stat.includes("PASS") ? (
-                        <span className="text-emerald-700">{row.stat}</span>
-                      ) : (
-                        <span className="text-amber-700">{row.stat}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <p className="text-xs text-[#7A6451] max-w-lg mx-auto leading-relaxed">
+              This document is rendered directly on the backend from verified database records with SHA-256 content hashing and version tracking. Use the <strong>Download</strong> action on the document card (with a selected Result Run, Assessment, or Cadet) to generate the official PDF.
+            </p>
           </div>
 
           {/* Official Signatory Block */}

@@ -6,9 +6,12 @@ import {
   CompilationReadinessItem,
 } from "../../types/results.types";
 
+import { ResultsMasterOptions } from "../../services/results.service";
+
 interface CompileResultsViewProps {
   scope: AcademicScopeSelection;
   onScopeChange: (key: keyof AcademicScopeSelection, value: string) => void;
+  masterOptions?: ResultsMasterOptions;
   policies: GradingPolicy[];
   selectedPolicyId: string;
   onSelectPolicy: (id: string) => void;
@@ -20,6 +23,7 @@ interface CompileResultsViewProps {
 export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
   scope,
   onScopeChange,
+  masterOptions,
   policies,
   selectedPolicyId,
   onSelectPolicy,
@@ -39,7 +43,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
         <h3 className="text-xs font-semibold text-[#5C4533] uppercase tracking-wider mb-3">
           1. Target Academic Scope
         </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-[#7A6451] mb-1">Academic Year</label>
             <select
@@ -47,8 +51,12 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               onChange={(e) => onScopeChange("academicYear", e.target.value)}
               className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
             >
-              <option value="2024 – 2025">2024 – 2025</option>
-              <option value="2025 – 2026">2025 – 2026</option>
+              <option value="">All Academic Years</option>
+              {(masterOptions?.academicYears ?? []).map((ay) => (
+                <option key={ay.id} value={ay.id}>
+                  {ay.label || ay.name || ay.code || ay.id}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -59,8 +67,12 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               onChange={(e) => onScopeChange("course", e.target.value)}
               className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
             >
-              <option value="Course 153">Course 153</option>
-              <option value="Course 154">Course 154</option>
+              <option value="">All Courses</option>
+              {(masterOptions?.courses ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name || c.code || c.id}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -71,10 +83,12 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               onChange={(e) => onScopeChange("stream", e.target.value)}
               className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
             >
-              <option value="B.Sc. (Computer Science)">B.Sc. (Computer Science)</option>
-              <option value="B.Tech.">B.Tech.</option>
-              <option value="B.Sc.">B.Sc.</option>
-              <option value="B.A.">B.A.</option>
+              <option value="">All Streams</option>
+              {(masterOptions?.streams ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name || s.code || s.id}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -85,22 +99,12 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               onChange={(e) => onScopeChange("semester", e.target.value)}
               className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
             >
-              <option value="I">Semester I</option>
-              <option value="II">Semester II</option>
-              <option value="III">Semester III</option>
-              <option value="IV">Semester IV</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-[#7A6451] mb-1">Examination Term</label>
-            <select
-              value={scope.examType}
-              onChange={(e) => onScopeChange("examType", e.target.value)}
-              className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
-            >
-              <option value="Semester Exam">Semester End Exam</option>
-              <option value="Continuous Assessment">Continuous Assessment</option>
+              <option value="">All Semesters</option>
+              {(masterOptions?.semesters ?? []).map((sem) => (
+                <option key={sem.id} value={sem.id}>
+                  {sem.label || sem.name || sem.code || sem.id}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -110,10 +114,10 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
       <div className="bg-[#FCF9F5] rounded-xl border border-[#E8DEC8] p-5 shadow-sm">
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-semibold text-[#5C4533] uppercase tracking-wider">
-            2. Approved Academic Council Grading Policy
+            2. Grading Policy Version
           </h3>
           <span className="text-[11px] text-[#7A6451]">
-            Relative grading parameters confirmed by Academic Council
+            Only CONFIRMED policies are usable for final publication (unconfirmed policies produce preview runs)
           </span>
         </div>
 

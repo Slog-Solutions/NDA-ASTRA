@@ -15,8 +15,8 @@ export const ChangePasswordPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
-  // NDA Institutional Password Policy validation
-  const meetsLength = newPassword.length >= 10;
+  // NDA Institutional Password Policy validation (12+ chars required by backend)
+  const meetsLength = newPassword.length >= 12;
   const meetsUpper = /[A-Z]/.test(newPassword);
   const meetsLower = /[a-z]/.test(newPassword);
   const meetsNumber = /[0-9]/.test(newPassword);
@@ -158,7 +158,7 @@ export const ChangePasswordPage: React.FC = () => {
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Minimum 10 characters with upper, lower, number & symbol"
+                  placeholder="Minimum 12 characters with upper, lower, number & symbol"
                   className="w-full bg-[#180E0D] border border-[#52252A] rounded-lg px-3 py-2 text-xs text-[#F5EDE1] focus:ring-1 focus:ring-[#D4AF37] focus:border-[#D4AF37] outline-none"
                 />
               </div>
@@ -182,7 +182,7 @@ export const ChangePasswordPage: React.FC = () => {
                 <p className="font-semibold text-[#D4AF37] mb-1">NDA Password Standard:</p>
                 <div className="grid grid-cols-2 gap-1 text-[#BDB0A4]">
                   <span className={meetsLength ? "text-emerald-400 font-semibold" : ""}>
-                    • 10+ characters
+                    • 12+ characters
                   </span>
                   <span className={meetsUpper ? "text-emerald-400 font-semibold" : ""}>
                     • Uppercase letter (A-Z)

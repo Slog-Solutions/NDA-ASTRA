@@ -7,203 +7,126 @@ import {
   SystemIntegration,
 } from "../types/admin.types";
 
-export async function fetchAdminUsers(): Promise<AdminUser[]> {
-  try {
-    return await apiRequest<AdminUser[]>("/api/v1/admin/users");
-  } catch {
-    return [
-      {
-        id: "usr-admin-01",
-        username: "asharma",
-        fullName: "Col. A. Sharma",
-        email: "asharma@nda.nic.in",
-        roles: ["RESULT_ADMIN"],
-        status: "ACTIVE",
-        isServiceOfficer: true,
-        serviceRank: "Colonel",
-        serviceBranch: "Army",
-        lastLogin: "2026-02-25 11:20",
-        createdAt: "2025-01-10",
-      },
-      {
-        id: "usr-admin-02",
-        username: "nkulkarni",
-        fullName: "Dr. Neha Kulkarni",
-        email: "nkulkarni@nda.nic.in",
-        roles: ["INSTRUCTOR"],
-        status: "ACTIVE",
-        isServiceOfficer: false,
-        lastLogin: "2026-02-24 15:45",
-        createdAt: "2025-03-12",
-      },
-      {
-        id: "usr-admin-03",
-        username: "techadmin",
-        fullName: "Maj. V. Joshi",
-        email: "vjoshi.signals@nda.nic.in",
-        roles: ["TECH_ADMIN"],
-        status: "ACTIVE",
-        isServiceOfficer: true,
-        serviceRank: "Major",
-        serviceBranch: "Signals",
-        lastLogin: "2026-02-25 09:10",
-        createdAt: "2025-01-05",
-      },
-      {
-        id: "usr-admin-04",
-        username: "hof_science",
-        fullName: "Col. Arvind Sharma",
-        email: "hof.science@nda.nic.in",
-        roles: ["HOF_OIC"],
-        status: "ACTIVE",
-        isServiceOfficer: true,
-        serviceRank: "Colonel",
-        serviceBranch: "Army",
-        lastLogin: "2026-02-22 17:30",
-        createdAt: "2025-01-15",
-      },
-    ];
-  }
+export interface NetworkRuleItem {
+  id: string;
+  cidr: string;
+  label?: string | null;
+  active: boolean;
 }
 
-export async function fetchActiveSessions(): Promise<SecuritySession[]> {
-  try {
-    return await apiRequest<SecuritySession[]>("/api/v1/admin/sessions");
-  } catch {
-    return [
-      {
-        id: "sess-curr-01",
-        userId: "usr-admin-01",
-        username: "asharma",
-        ipAddress: "192.168.10.45",
-        userAgent: "Edge 132 (Windows 11 / NDA-LAN)",
-        loginTime: "2026-02-25 08:30",
-        lastActivity: "2026-02-25 11:42",
-        isCurrentSession: true,
-      },
-      {
-        id: "sess-other-02",
-        userId: "usr-admin-03",
-        username: "techadmin",
-        ipAddress: "192.168.10.12",
-        userAgent: "Chrome 131 (Linux / LAN-Kiosk)",
-        loginTime: "2026-02-25 09:10",
-        lastActivity: "2026-02-25 11:15",
-        isCurrentSession: false,
-      },
-    ];
-  }
+export interface BackupSummary {
+  items: BackupRecord[];
+  engine: string;
+  settings: Record<string, unknown>;
+}
+
+export async function fetchAdminUsers(): Promise<AdminUser[]> {
+  const res = await apiRequest<{ items?: any[] }>("/api/v1/admin/users?pageSize=100");
+  return (res.items ?? []).map((u) => ({
+    id: u.id,
+    username: u.username,
+    fullName: u.displayName || u.username,
+    email: u.email || "—",
+    roles: (u.roleAssignments ?? u.roles ?? []).map((r: any) =>
+      typeof r === "string" ? r : r.role?.code ?? r.code ?? ""
+    ).filter(Boolean),
+    status: u.status === "ACTIVE" ? "ACTIVE" : u.status === "LOCKED" ? "LOCKED" : "INACTIVE",
+    isServiceOfficer: false,
+    lastLogin: u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : undefined,
+    createdAt: u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "—",
+  }));
+}
+
+export async function fetchUserSessions(userId: string): Promise<SecuritySession[]> {
+  const res = await apiRequest<{ items?: any[] } | any[]>(`/api/v1/admin/users/${encodeURIComponent(userId)}/sessions`);
+  const list = Array.isArray(res) ? res : res.items ?? [];
+  return list.map((s) => ({
+    id: s.id,
+    userId: s.userId,
+    username: s.user?.username ?? userId,
+    ipAddress: s.ipAddress ?? "—",
+    userAgent: s.userAgent ?? "—",
+    loginTime: s.createdAt ? new Date(s.createdAt).toLocaleString() : "—",
+    lastActivity: s.lastSeenAt ? new Date(s.lastSeenAt).toLocaleString() : "—",
+    isCurrentSession: Boolean(s.isCurrent),
+  }));
+}
+
+export async function revokeSession(sessionId: string): Promise<void> {
+  await apiRequest(`/api/v1/admin/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+    method: "POST",
+  });
+}
+
+export async function fetchNetworkRules(): Promise<NetworkRuleItem[]> {
+  const res = await apiRequest<{ items?: NetworkRuleItem[] }>("/api/v1/admin/network-rules");
+  return res.items ?? [];
 }
 
 export async function fetchAuditLogs(): Promise<AuditLogEntry[]> {
-  try {
-    return await apiRequest<AuditLogEntry[]>("/api/v1/admin/audit");
-  } catch {
-    return [
-      {
-        id: "aud-001",
-        timestamp: "2026-02-25 11:15:30",
-        actorUsername: "asharma",
-        actorRole: "RESULT_ADMIN",
-        action: "RESULTS_COMPILATION_EXECUTE",
-        entityType: "CompilationBatch",
-        entityId: "RES-154-SEM2-CS",
-        ipAddress: "192.168.10.45",
-        requestId: "REQ-7489201",
-        reason: "End-semester tabulation for Course 154 B.Sc.",
-      },
-      {
-        id: "aud-002",
-        timestamp: "2026-02-25 10:40:12",
-        actorUsername: "nkulkarni",
-        actorRole: "INSTRUCTOR",
-        action: "MARKS_SUBMIT_CONFIRM",
-        entityType: "Assessment",
-        entityId: "CSE201-TH",
-        ipAddress: "192.168.10.88",
-        requestId: "REQ-7488924",
-        reason: "Final semester theory evaluation completed",
-      },
-      {
-        id: "aud-003",
-        timestamp: "2026-02-24 16:30:00",
-        actorUsername: "techadmin",
-        actorRole: "TECH_ADMIN",
-        action: "BACKUP_SNAPSHOT_TRIGGER",
-        entityType: "SystemBackup",
-        entityId: "BK-20260224-DAILY",
-        ipAddress: "192.168.10.12",
-        requestId: "REQ-7487102",
-        reason: "Automated end-of-day database replication",
-      },
-    ];
-  }
+  const res = await apiRequest<{ items?: any[] }>("/api/v1/admin/audit-events?pageSize=100");
+  return (res.items ?? []).map((a) => ({
+    id: a.id,
+    timestamp: a.createdAt ? new Date(a.createdAt).toLocaleString() : "—",
+    actorUsername: a.actor?.username ?? a.actorId ?? "system",
+    actorRole: a.actorRole ?? "—",
+    action: a.action,
+    entityType: a.entityType ?? "—",
+    entityId: a.entityId ?? "—",
+    ipAddress: a.ipAddress ?? "—",
+    requestId: a.requestId ?? "—",
+    reason: a.reason ?? undefined,
+  }));
 }
 
-export async function fetchBackups(): Promise<BackupRecord[]> {
-  try {
-    return await apiRequest<BackupRecord[]>("/api/v1/admin/backups");
-  } catch {
-    return [
-      {
-        id: "bk-01",
-        filename: "nda_erms_db_20260224_230000.sql.gz",
-        timestamp: "2026-02-24 23:00",
-        sizeBytes: 154800000,
-        sizeFormatted: "147.6 MB",
-        type: "SCHEDULED",
-        status: "VERIFIED",
-        checksum: "sha256:8f4c2e8a1d0b...",
-        storageTarget: "Air-gapped LTO-8 Tape / NAS-01",
-      },
-      {
-        id: "bk-02",
-        filename: "nda_erms_db_20260223_230000.sql.gz",
-        timestamp: "2026-02-23 23:00",
-        sizeBytes: 154100000,
-        sizeFormatted: "146.9 MB",
-        type: "SCHEDULED",
-        status: "VERIFIED",
-        checksum: "sha256:7b3a1c9e4f2d...",
-        storageTarget: "Air-gapped LTO-8 Tape / NAS-01",
-      },
-    ];
-  }
+export async function fetchBackups(): Promise<BackupSummary> {
+  const res = await apiRequest<{ items?: any[]; engine?: string; settings?: Record<string, unknown> }>(
+    "/api/v1/admin/backups"
+  );
+  return {
+    engine: res.engine ?? "unknown",
+    settings: res.settings ?? {},
+    items: (res.items ?? []).map((b) => ({
+      id: b.id,
+      filename: b.filename || b.id,
+      timestamp: b.startedAt ? new Date(b.startedAt).toLocaleString() : "—",
+      sizeBytes: Number(b.sizeBytes ?? 0),
+      sizeFormatted: b.sizeBytes ? `${(Number(b.sizeBytes) / (1024 * 1024)).toFixed(2)} MB` : "—",
+      type: b.kind === "MANUAL" ? "MANUAL" : "SCHEDULED",
+      status: b.state === "VERIFIED" || b.verifiedAt ? "VERIFIED" : b.state === "FAILED" ? "FAILED" : "IN_PROGRESS",
+      checksum: b.sha256 ?? "—",
+      storageTarget: b.kind ?? "Server Storage",
+    })),
+  };
+}
+
+export async function triggerManualBackup(): Promise<any> {
+  return await apiRequest("/api/v1/admin/backups", { method: "POST" });
 }
 
 export async function fetchIntegrations(): Promise<SystemIntegration[]> {
-  try {
-    return await apiRequest<SystemIntegration[]>("/api/v1/admin/integrations");
-  } catch {
-    return [
-      {
-        id: "int-jnu",
-        name: "JNU Degree Accreditation Portal Bridge",
-        code: "INT-JNU-DEGREE",
-        status: "STANDBY",
-        lastSync: "2026-02-20 18:00",
-        endpoint: "https://jnu-degree-internal.gov.in/api/v2",
-        description: "Official gateway for undergraduate degree awarding and graduation registration.",
-      },
-      {
-        id: "int-hsm",
-        name: "NDA Dedicated Hardware Security Module (HSM)",
-        code: "INT-HSM-PKI",
-        status: "CONFIGURATION_REQUIRED",
-        lastSync: "Never",
-        endpoint: "tcp://192.168.10.2:4432",
-        description: "Cryptographic Certificate Key verification hardware for digital signing of Tabulation Registers.",
-      },
-      {
-        id: "int-biometric",
-        name: "Cadet Attendance & Biometric Access Sync",
-        code: "INT-BIO-ATTEND",
-        status: "ONLINE",
-        lastSync: "2026-02-25 11:30",
-        endpoint: "tcp://192.168.20.10:8000",
-        description: "Automatic absence reconciliation and class attendance verification gateway.",
-      },
-    ];
-  }
+  const res = await apiRequest<{ adapters?: any[] }>("/api/v1/admin/integrations");
+  return (res.adapters ?? []).map((a) => ({
+    id: a.code,
+    name: a.name,
+    code: a.code,
+    status: a.production ? "ONLINE" : "CONFIGURATION_REQUIRED",
+    lastSync: "Manual trigger only",
+    endpoint: a.status ?? "Mock adapter",
+    description: a.description ?? "",
+  }));
 }
 
+export async function fetchSystemSettings(): Promise<{ settings: Record<string, unknown>; status: any }> {
+  const [settingsRes, statusRes] = await Promise.all([
+    apiRequest<{ items?: { key: string; value: unknown }[] } | Record<string, unknown>>("/api/v1/admin/settings").catch(() => ({})),
+    apiRequest<any>("/api/v1/admin/system/status").catch(() => null),
+  ]);
+  let settingsMap: Record<string, unknown> = {};
+  if (settingsRes && "items" in settingsRes && Array.isArray(settingsRes.items)) {
+    settingsMap = Object.fromEntries(settingsRes.items.map((i) => [i.key, i.value]));
+  } else if (settingsRes) {
+    settingsMap = settingsRes as Record<string, unknown>;
+  }
+  return { settings: settingsMap, status: statusRes };
+}

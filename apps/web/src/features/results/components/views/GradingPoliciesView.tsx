@@ -22,7 +22,7 @@ export const GradingPoliciesView: React.FC<GradingPoliciesViewProps> = ({ polici
               Institutional Grading Policy Registry
             </h2>
             <p className="text-xs text-[#7A6451]">
-              Statutory 10-point relative scale, grade cutoffs, and GPA conversion rules confirmed by NDA Academic Council.
+              Versioned grading policy definitions, grade bands, and rounding rules configured in the NDA ASTRA registry.
             </p>
           </div>
         </div>

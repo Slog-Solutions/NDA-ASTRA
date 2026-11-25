@@ -15,8 +15,15 @@ export const ReportsAnalyticsPage: React.FC = () => {
   const {
     reports,
     stats,
-    selectedReportId,
     setSelectedReportId,
+    runs,
+    selectedRunId,
+    setSelectedRunId,
+    threshold,
+    setThreshold,
+    previewData,
+    previewLoading,
+    previewError,
     filters,
     handleFilterChange,
     handleExport,
@@ -77,9 +84,17 @@ export const ReportsAnalyticsPage: React.FC = () => {
 
           <ReportViewer
             reports={reports}
-            selectedReport={(activeReport || reports[0]) as NonNullable<(typeof reports)[0]>}
+            selectedReport={activeReport}
             onSelectReport={setSelectedReportId}
             onExport={handleExport}
+            runs={runs}
+            selectedRunId={selectedRunId}
+            onSelectRunId={setSelectedRunId}
+            threshold={threshold}
+            onThresholdChange={setThreshold}
+            previewData={previewData}
+            previewLoading={previewLoading}
+            previewError={previewError}
           />
 
           {/* Institutional Developer Attribution Footer */}

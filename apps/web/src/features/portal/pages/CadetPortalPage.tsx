@@ -1,71 +1,71 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../../context/AuthContext";
-import { Download, Award, ShieldAlert, CheckCircle2, User, BookOpen, LogOut } from "lucide-react";
+import { apiRequest, errorMessage } from "../../../lib/api";
+import { Award, User, LogOut, AlertCircle, Loader2, RefreshCw, Info } from "lucide-react";
+
+interface PortalSubjectResult {
+  subjectCode?: string;
+  subjectName?: string;
+  credits?: number | null;
+  totalMarks?: number | null;
+  maxMarks?: number | null;
+  percent?: number | null;
+  grade?: string | null;
+  gradePoint?: number | null;
+  isPass?: boolean | null;
+  incomplete?: boolean;
+}
+
+interface PortalExaminationResult {
+  examination: string;
+  publishedAt: string;
+  version: number;
+  current: boolean;
+  superseded: boolean;
+  sgpa?: number | null;
+  totalCredits?: number | null;
+  allPoliciesConfirmed?: boolean;
+  subjects?: PortalSubjectResult[];
+}
+
+interface PortalResponse {
+  cadet: {
+    id: string;
+    academyNumber: string;
+    fullName: string;
+  };
+  results: PortalExaminationResult[];
+  cgpa: number | null;
+}
 
 export const CadetPortalPage: React.FC = () => {
   const { user, logout } = useAuth();
-  const [selectedSemester, setSelectedSemester] = useState<string>("Sem II");
+  const [data, setData] = useState<PortalResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number>(0);
 
-  // Sample Cadet Personal Record (Only self-data, privacy-first)
-  const cadetProfile = {
-    academyNo: "NDA/154/001",
-    cadetName: user?.fullName || "Cdt. Arjun Singh",
-    course: "Course 154",
-    stream: "B.Sc. (Computer Science)",
-    squadron: "Alpha Squadron",
-    cgpa: 9.56,
-    totalCreditsEarned: 48,
-  };
+  const loadPortalResults = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiRequest<PortalResponse>("/api/v1/portal/results");
+      setData(res);
+      setSelectedIdx(0);
+    } catch (err) {
+      setError(errorMessage(err));
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const semesterResults = [
-    {
-      semester: "Sem II",
-      term: "Spring Term 2026",
-      status: "PUBLISHED",
-      publishedDate: "25 Feb 2026",
-      sgpa: 9.68,
-      credits: 24,
-      subjects: [
-        { code: "CSE201", name: "Data Structures", credits: 4, grade: "O", gradePoints: 10, marks: 92 },
-        { code: "CSE202", name: "Computer Organization", credits: 4, grade: "A+", gradePoints: 9, marks: 88 },
-        { code: "CSE203", name: "Discrete Mathematics", credits: 4, grade: "O", gradePoints: 10, marks: 95 },
-        { code: "CSE211", name: "Data Structures Lab", credits: 2, grade: "O", gradePoints: 10, marks: 48 },
-        { code: "PHY201", name: "Applied Physics II", credits: 4, grade: "A+", gradePoints: 9, marks: 85 },
-        { code: "MIL201", name: "Military History & Strategy", credits: 3, grade: "A", gradePoints: 8, marks: 78 },
-        { code: "ENG201", name: "Communication Skills", credits: 3, grade: "O", gradePoints: 10, marks: 90 },
-      ],
-    },
-    {
-      semester: "Sem I",
-      term: "Autumn Term 2025",
-      status: "PUBLISHED",
-      publishedDate: "20 Jul 2025",
-      sgpa: 9.44,
-      credits: 24,
-      subjects: [
-        { code: "CSE101", name: "Programming Fundamentals", credits: 4, grade: "O", gradePoints: 10, marks: 94 },
-        { code: "MAT101", name: "Calculus & Linear Algebra", credits: 4, grade: "A+", gradePoints: 9, marks: 89 },
-        { code: "PHY101", name: "Physics I", credits: 4, grade: "A+", gradePoints: 9, marks: 86 },
-        { code: "CHM101", name: "Chemistry", credits: 4, grade: "A", gradePoints: 8, marks: 79 },
-        { code: "ENG101", name: "English", credits: 4, grade: "O", gradePoints: 10, marks: 91 },
-        { code: "MIL101", name: "Military Studies I", credits: 4, grade: "A+", gradePoints: 9, marks: 87 },
-      ],
-    },
-  ];
+  useEffect(() => {
+    void loadPortalResults();
+  }, [loadPortalResults]);
 
-  const currentResult = (semesterResults.find((s) => s.semester === selectedSemester) || semesterResults[0]) as NonNullable<(typeof semesterResults)[0]>;
-
-  const handleDownloadTranscript = () => {
-    const text = `NATIONAL DEFENCE ACADEMY, KHADAKWASLA\nOFFICIAL CADET GRADE TRANSCRIPT\nCADET: ${cadetProfile.cadetName} (${cadetProfile.academyNo})\nCOURSE: ${cadetProfile.course} • ${cadetProfile.stream}\nSEMESTER: ${currentResult.semester} (${currentResult.term})\nSGPA: ${currentResult.sgpa}\nCGPA: ${cadetProfile.cgpa}\nRESULT: PASS\n`;
-    const blob = new Blob([text], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Transcript_${cadetProfile.academyNo.replace(/\//g, "_")}_${selectedSemester}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const results = data?.results ?? [];
+  const currentResult = results[selectedIdx] ?? null;
 
   return (
     <div className="min-h-screen bg-[#F5EDE1] dark:bg-[#140D0C] flex flex-col font-sans transition-colors duration-200">
@@ -85,8 +85,12 @@ export const CadetPortalPage: React.FC = () => {
 
         <div className="flex items-center gap-4">
           <div className="text-right hidden sm:block">
-            <span className="block text-xs font-semibold text-[#F7EFE4]">{cadetProfile.cadetName}</span>
-            <span className="block text-[11px] text-[#D4AF37] font-mono">{cadetProfile.academyNo}</span>
+            <span className="block text-xs font-semibold text-[#F7EFE4]">
+              {data?.cadet.fullName || user?.displayName || user?.username}
+            </span>
+            <span className="block text-[11px] text-[#D4AF37] font-mono">
+              {data?.cadet.academyNumber || user?.username}
+            </span>
           </div>
           <button
             onClick={logout}
@@ -100,124 +104,202 @@ export const CadetPortalPage: React.FC = () => {
 
       {/* Main Cadet View Canvas */}
       <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-5xl w-full mx-auto space-y-6">
-        {/* Profile Card Summary */}
-        <div className="bg-[#FCF9F5] dark:bg-[#1E1614] rounded-2xl border border-[#E8DEC8] dark:border-[#3D2C28] p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#7A1526]/10 border border-[#7A1526]/30 flex items-center justify-center text-[#7A1526] shrink-0 font-serif font-bold text-xl">
-              <User className="w-8 h-8" />
-            </div>
-            <div>
-              <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 uppercase tracking-wider mb-1">
-                Active Service Cadet
-              </span>
-              <h2 className="text-lg font-serif font-bold text-[#2A1810] dark:text-[#F8F2E8]">
-                {cadetProfile.cadetName}
-              </h2>
-              <p className="text-xs text-[#7A6451] dark:text-[#A8988B]">
-                {cadetProfile.course} • {cadetProfile.stream} • {cadetProfile.squadron}
-              </p>
-            </div>
+        {loading ? (
+          <div className="bg-[#FCF9F5] rounded-2xl border border-[#E8DEC8] p-12 text-center space-y-3">
+            <Loader2 className="w-8 h-8 animate-spin text-[#7A1526] mx-auto" />
+            <p className="text-xs font-semibold text-[#5C4533]">
+              Retrieving published academic records...
+            </p>
           </div>
-
-          {/* Cumulative CGPA Badge */}
-          <div className="flex items-center gap-4 self-stretch sm:self-auto justify-around sm:justify-end border-t sm:border-t-0 sm:border-l border-[#E8DEC8] pt-3 sm:pt-0 sm:pl-6">
-            <div className="text-center">
-              <span className="block text-[11px] text-[#7A6451] uppercase font-semibold">Cumulative CGPA</span>
-              <span className="text-2xl font-serif font-bold text-[#7A1526] dark:text-[#E5C378]">
-                {cadetProfile.cgpa.toFixed(2)}
-              </span>
+        ) : error ? (
+          <div className="bg-[#FCF9F5] rounded-2xl border border-red-300 p-6 space-y-3 shadow-sm">
+            <div className="flex items-center gap-2 text-red-700 font-bold text-sm">
+              <AlertCircle className="w-5 h-5" />
+              <span>Unable to Load Published Results</span>
             </div>
-            <div className="text-center border-l border-[#E8DEC8] pl-4">
-              <span className="block text-[11px] text-[#7A6451] uppercase font-semibold">Credits Earned</span>
-              <span className="text-2xl font-serif font-bold text-[#2A1810] dark:text-[#F8F2E8]">
-                {cadetProfile.totalCreditsEarned}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Semester Selection & Term Results */}
-        <div className="bg-[#FCF9F5] dark:bg-[#1E1614] rounded-2xl border border-[#E8DEC8] dark:border-[#3D2C28] shadow-sm overflow-hidden">
-          {/* Tabs */}
-          <div className="border-b border-[#E8DEC8] dark:border-[#3D2C28] bg-[#FAF6EE] px-4 pt-3 flex items-center justify-between gap-3 overflow-x-auto">
-            <div className="flex items-center gap-1">
-              {semesterResults.map((s) => (
-                <button
-                  key={s.semester}
-                  onClick={() => setSelectedSemester(s.semester)}
-                  className={`px-4 py-2 rounded-t-lg text-xs font-semibold border-b-2 transition-all whitespace-nowrap ${
-                    selectedSemester === s.semester
-                      ? "bg-white text-[#7A1526] border-[#7A1526] shadow-xs"
-                      : "text-[#7A6451] hover:text-[#2A1810] border-transparent"
-                  }`}
-                >
-                  {s.semester} ({s.term})
-                </button>
-              ))}
-            </div>
-
+            <p className="text-xs text-[#5C4533]">{error}</p>
             <button
-              onClick={handleDownloadTranscript}
-              className="mb-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#7A1526] hover:bg-[#8C1B2E] text-white flex items-center gap-1.5 shadow transition-colors shrink-0"
+              onClick={loadPortalResults}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#7A1526] text-white inline-flex items-center gap-1.5 hover:bg-[#8C1B2E]"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download Transcript</span>
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
             </button>
           </div>
-
-          {/* Results Summary Strip */}
-          <div className="p-4 sm:p-5 border-b border-[#E8DEC8] flex items-center justify-between text-xs bg-white/50">
-            <div>
-              <span className="font-semibold text-[#2A1810]">{currentResult.term} Examination Result</span>
-              <span className="text-[#7A6451] ml-2">• Published: {currentResult.publishedDate}</span>
-            </div>
-            <div className="flex items-center gap-4">
-              <div>
-                <span className="text-[#7A6451]">Term SGPA: </span>
-                <span className="font-bold text-base text-[#7A1526]">{currentResult.sgpa.toFixed(2)}</span>
+        ) : (
+          <>
+            {/* Profile Card Summary */}
+            <div className="bg-[#FCF9F5] dark:bg-[#1E1614] rounded-2xl border border-[#E8DEC8] dark:border-[#3D2C28] p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-5">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-2xl bg-[#7A1526]/10 border border-[#7A1526]/30 flex items-center justify-center text-[#7A1526] shrink-0 font-serif font-bold text-xl">
+                  <User className="w-8 h-8" />
+                </div>
+                <div>
+                  <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 uppercase tracking-wider mb-1">
+                    Authenticated Cadet Account
+                  </span>
+                  <h2 className="text-lg font-serif font-bold text-[#2A1810] dark:text-[#F8F2E8]">
+                    {data?.cadet.fullName}
+                  </h2>
+                  <p className="text-xs text-[#7A6451] dark:text-[#A8988B] font-mono">
+                    Academy No.: {data?.cadet.academyNumber}
+                  </p>
+                </div>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                PASSED
-              </span>
-            </div>
-          </div>
 
-          {/* Subject Grade Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[#FAF6EE] text-[#5C4533] font-bold border-b border-[#E8DEC8]">
-                  <th className="py-2.5 px-4 w-28">Subject Code</th>
-                  <th className="py-2.5 px-4">Subject Title</th>
-                  <th className="py-2.5 px-4 text-center w-20">Credits</th>
-                  <th className="py-2.5 px-4 text-center w-20">Grade</th>
-                  <th className="py-2.5 px-4 text-center w-24">Grade Points</th>
-                  <th className="py-2.5 px-4 text-center w-24">Total Marks</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFE5D4] text-[#2A1810]">
-                {currentResult.subjects.map((sub) => (
-                  <tr key={sub.code} className="hover:bg-[#F6EFE5] transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-[#7A1526]">{sub.code}</td>
-                    <td className="py-3 px-4 font-medium">{sub.name}</td>
-                    <td className="py-3 px-4 text-center font-mono">{sub.credits}</td>
-                    <td className="py-3 px-4 text-center font-mono font-bold text-[#7A1526] text-sm">
-                      {sub.grade}
-                    </td>
-                    <td className="py-3 px-4 text-center font-mono font-semibold">{sub.gradePoints}</td>
-                    <td className="py-3 px-4 text-center font-mono">{sub.marks}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              {/* Cumulative CGPA Badge */}
+              <div className="flex items-center gap-4 self-stretch sm:self-auto justify-around sm:justify-end border-t sm:border-t-0 sm:border-l border-[#E8DEC8] pt-3 sm:pt-0 sm:pl-6">
+                <div className="text-center">
+                  <span className="block text-[11px] text-[#7A6451] uppercase font-semibold">
+                    Cumulative CGPA
+                  </span>
+                  <span className="text-2xl font-serif font-bold text-[#7A1526] dark:text-[#E5C378]">
+                    {data?.cgpa !== null && data?.cgpa !== undefined
+                      ? data.cgpa.toFixed(2)
+                      : "Pending"}
+                  </span>
+                  {data?.cgpa === null && (
+                    <span className="block text-[10px] text-amber-700 mt-0.5">
+                      Policy / results pending
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {results.length === 0 ? (
+              <div className="bg-[#FCF9F5] rounded-2xl border border-[#E8DEC8] p-10 text-center space-y-2 shadow-sm">
+                <Info className="w-8 h-8 text-[#7A1526]/70 mx-auto" />
+                <h3 className="text-sm font-serif font-bold text-[#2A1810]">
+                  No Published Results Available
+                </h3>
+                <p className="text-xs text-[#7A6451] max-w-md mx-auto">
+                  No examination results have been published for your academy number yet, or your result is currently held pending administrative release.
+                </p>
+              </div>
+            ) : (
+              currentResult && (
+                <div className="bg-[#FCF9F5] dark:bg-[#1E1614] rounded-2xl border border-[#E8DEC8] dark:border-[#3D2C28] shadow-sm overflow-hidden">
+                  {/* Tabs */}
+                  <div className="border-b border-[#E8DEC8] dark:border-[#3D2C28] bg-[#FAF6EE] px-4 pt-3 flex items-center justify-between gap-3 overflow-x-auto">
+                    <div className="flex items-center gap-1">
+                      {results.map((r, idx) => (
+                        <button
+                          key={`${r.examination}-${r.version}-${idx}`}
+                          onClick={() => setSelectedIdx(idx)}
+                          className={`px-4 py-2 rounded-t-lg text-xs font-semibold border-b-2 transition-all whitespace-nowrap ${
+                            selectedIdx === idx
+                              ? "bg-white text-[#7A1526] border-[#7A1526] shadow-xs"
+                              : "text-[#7A6451] hover:text-[#2A1810] border-transparent"
+                          }`}
+                        >
+                          {r.examination} (v{r.version})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Policy Preview Notice if not confirmed */}
+                  {currentResult.allPoliciesConfirmed === false && (
+                    <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                      <Info className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>
+                        <strong>Provisional Notice:</strong> Compiled using a grading policy pending final NDA confirmation.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Results Summary Strip */}
+                  <div className="p-4 sm:p-5 border-b border-[#E8DEC8] flex flex-wrap items-center justify-between gap-3 text-xs bg-white/50">
+                    <div>
+                      <span className="font-semibold text-[#2A1810]">
+                        {currentResult.examination}
+                      </span>
+                      <span className="text-[#7A6451] ml-2">
+                        • Published: {new Date(currentResult.publishedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div>
+                        <span className="text-[#7A6451]">Term SGPA: </span>
+                        <span className="font-bold text-base text-[#7A1526]">
+                          {currentResult.sgpa !== null && currentResult.sgpa !== undefined
+                            ? currentResult.sgpa.toFixed(2)
+                            : "—"}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          currentResult.superseded
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {currentResult.superseded ? "SUPERSEDED" : "PUBLISHED"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Subject Grade Table */}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#FAF6EE] text-[#5C4533] font-bold border-b border-[#E8DEC8]">
+                          <th className="py-2.5 px-4 w-28">Subject Code</th>
+                          <th className="py-2.5 px-4">Subject Title</th>
+                          <th className="py-2.5 px-4 text-center w-20">Credits</th>
+                          <th className="py-2.5 px-4 text-center w-20">Grade</th>
+                          <th className="py-2.5 px-4 text-center w-24">Grade Points</th>
+                          <th className="py-2.5 px-4 text-center w-28">Marks</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE5D4] text-[#2A1810]">
+                        {(currentResult.subjects ?? []).length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-6 px-4 text-center text-[#7A6451]">
+                              No subject breakdown included in this publication payload.
+                            </td>
+                          </tr>
+                        ) : (
+                          (currentResult.subjects ?? []).map((sub, i) => (
+                            <tr key={`${sub.subjectCode ?? i}`} className="hover:bg-[#F6EFE5] transition-colors">
+                              <td className="py-3 px-4 font-mono font-bold text-[#7A1526]">
+                                {sub.subjectCode ?? "—"}
+                              </td>
+                              <td className="py-3 px-4 font-medium">{sub.subjectName ?? "—"}</td>
+                              <td className="py-3 px-4 text-center font-mono">
+                                {sub.credits ?? "—"}
+                              </td>
+                              <td className="py-3 px-4 text-center font-mono font-bold text-[#7A1526] text-sm">
+                                {sub.incomplete ? "INC" : (sub.grade ?? "—")}
+                              </td>
+                              <td className="py-3 px-4 text-center font-mono font-semibold">
+                                {sub.gradePoint ?? "—"}
+                              </td>
+                              <td className="py-3 px-4 text-center font-mono">
+                                {sub.totalMarks !== null && sub.totalMarks !== undefined
+                                  ? sub.maxMarks
+                                    ? `${sub.totalMarks} / ${sub.maxMarks}`
+                                    : sub.totalMarks
+                                  : "—"}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )
+            )}
+          </>
+        )}
 
         {/* Security & Confidentiality Notice */}
         <div className="bg-[#FAF6EE] rounded-xl border border-[#E8DEC8] p-4 text-xs text-[#7A6451] flex items-start gap-3">
           <Award className="w-4 h-4 text-[#7A1526] shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            This digital record is issued by the National Defence Academy Examination Section for individual academic verification. Official signed transcripts for university endorsement or commissioning purposes must be collected from the Academic Branch.
+            This digital record displays only published results for your authenticated cadet account. Official signed transcripts must be collected from the Academic Branch.
           </p>
         </div>
       </main>
@@ -231,4 +313,3 @@ export const CadetPortalPage: React.FC = () => {
 };
 
 export default CadetPortalPage;
-

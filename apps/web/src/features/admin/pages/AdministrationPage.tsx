@@ -21,9 +21,12 @@ export const AdministrationPage: React.FC<AdministrationPageProps> = ({ initialT
     setActiveTab,
     users,
     sessions,
+    networkRules,
     auditLogs,
     backups,
+    backupEngine,
     integrations,
+    systemInfo,
     handleRevokeSession,
     handleTriggerBackup,
     toastMessage,
@@ -51,6 +54,7 @@ export const AdministrationPage: React.FC<AdministrationPageProps> = ({ initialT
         {activeTab === "security" && (
           <SecuritySessionsView
             sessions={sessions}
+            networkRules={networkRules}
             onRevokeSession={handleRevokeSession}
           />
         )}
@@ -58,11 +62,12 @@ export const AdministrationPage: React.FC<AdministrationPageProps> = ({ initialT
         {activeTab === "backups" && (
           <BackupRecoveryView
             backups={backups}
+            backupEngine={backupEngine}
             onTriggerBackup={handleTriggerBackup}
           />
         )}
         {activeTab === "integrations" && <IntegrationsView integrations={integrations} />}
-        {activeTab === "settings" && <SystemSettingsView />}
+        {activeTab === "settings" && <SystemSettingsView systemInfo={systemInfo} />}
       </div>
     </div>
   );

@@ -22,6 +22,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
   const {
     data,
     isLoading,
+    error,
+    refetch,
     academicYears,
     selectedYear,
     setSelectedYear,
@@ -87,6 +89,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
         <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1680px] w-full mx-auto">
           {isLoading && !data ? (
             <DashboardSkeleton />
+          ) : error && !data ? (
+            <div className="bg-white dark:bg-[#231A18] rounded-2xl border border-red-300 dark:border-red-900 p-8 text-center space-y-3 shadow-sm">
+              <h3 className="text-base font-serif font-bold text-red-700 dark:text-red-400">
+                Unable to Load Dashboard Overview
+              </h3>
+              <p className="text-xs text-[#7C6E65] dark:text-[#A8988B] max-w-md mx-auto">
+                {error}
+              </p>
+              <button
+                type="button"
+                onClick={refetch}
+                className="px-4 py-2 rounded-lg bg-[#761C2C] text-white text-xs font-semibold hover:bg-[#8A2134]"
+              >
+                Retry
+              </button>
+            </div>
           ) : (
             <>
               {/* NDA Sudan Block Welcome & Heritage Banner */}
