@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { asyncHandler, conflict, HttpError, notFound, pageQuery, paged, parse } from "../http.js";
+import { asyncHandler, badRequest, conflict, HttpError, notFound, pageQuery, paged, parse } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { decryptField, encryptField } from "../security/crypto.js";
@@ -53,7 +53,12 @@ async function scopedWhere(req: import("express").Request, q: z.infer<typeof fil
   if (scope) and.push(scope);
   if (q.q) and.push({ OR: [{ fullName: { contains: q.q, mode: "insensitive" } }, { academyNumber: { contains: q.q, mode: "insensitive" } }, { fullNameHindi: { contains: q.q } }, { fatherName: { contains: q.q, mode: "insensitive" } }] });
   const on = (v?: string) => (v && v !== "ALL" ? v : undefined); // the web client sends "ALL" for an unset filter
-  if (on(q.status)) and.push({ status: q.status });
+  if (on(q.status)) {
+    // tolerate "Active" / "passed out" / "PASSED_OUT"; anything else is a client error, not a server error
+    const st = q.status!.trim().toUpperCase().replace(/[s-]+/g, "_");
+    if (!["ACTIVE", "RELEGATED", "RESIGNED", "WITHDRAWN", "PASSED_OUT"].includes(st)) throw badRequest(`Unknown status "${q.status}"`);
+    and.push({ status: st });
+  }
   if (on(q.squadronId)) and.push({ squadronId: q.squadronId });
   if (on(q.courseId)) and.push({ courseId: q.courseId });
   if (on(q.streamId)) and.push({ course: { streamId: q.streamId } });
