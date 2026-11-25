@@ -90,8 +90,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
         >
           Username / Official ID
         </label>
-        <div className="relative flex items-center h-11 sm:h-[48px] w-full rounded-lg bg-[#1E1815]/90 border border-[#554A44] transition-all duration-200 focus-within:border-[#C5A059] focus-within:ring-2 focus-within:ring-[#C5A059]/25">
-          <div className="pl-3.5 pointer-events-none text-[#8E8279]">
+        <div className="relative w-full">
+          <div className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8E8279] z-10">
             <User className="w-[17px] h-[17px]" strokeWidth={1.8} />
           </div>
           <input
@@ -100,11 +100,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
             type="text"
             required
             autoComplete="username"
+            spellCheck={false}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             disabled={isLoading}
             placeholder="Enter Username / Official ID"
-            className="w-full h-full bg-transparent text-[#F5EDE1] placeholder-[#6E635B] text-xs sm:text-sm pl-3 pr-3.5 outline-none disabled:opacity-60"
+            className="nda-login-input w-full h-11 sm:h-[48px] rounded-lg bg-[#1E1815] border border-[#554A44] text-[#F5EDE1] placeholder-[#6E635B] text-xs sm:text-sm pl-10 pr-3.5 outline-none transition-all duration-200 focus:border-[#C5A059] focus:ring-2 focus:ring-[#C5A059]/25 disabled:opacity-60"
           />
         </div>
       </div>
@@ -117,8 +118,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
         >
           Password
         </label>
-        <div className="relative flex items-center h-11 sm:h-[48px] w-full rounded-lg bg-[#1E1815]/90 border border-[#554A44] transition-all duration-200 focus-within:border-[#C5A059] focus-within:ring-2 focus-within:ring-[#C5A059]/25">
-          <div className="pl-3.5 pointer-events-none text-[#8E8279]">
+        <div className="relative w-full">
+          <div className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8E8279] z-10">
             <Lock className="w-[17px] h-[17px]" strokeWidth={1.8} />
           </div>
           <input
@@ -127,17 +128,18 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
             type={showPassword ? "text" : "password"}
             required
             autoComplete="current-password"
+            spellCheck={false}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={isLoading}
             placeholder="Enter Password"
-            className="w-full h-full bg-transparent text-[#F5EDE1] placeholder-[#6E635B] text-xs sm:text-sm pl-3 pr-10 outline-none disabled:opacity-60"
+            className="nda-login-input w-full h-11 sm:h-[48px] rounded-lg bg-[#1E1815] border border-[#554A44] text-[#F5EDE1] placeholder-[#6E635B] text-xs sm:text-sm pl-10 pr-10 outline-none transition-all duration-200 focus:border-[#C5A059] focus:ring-2 focus:ring-[#C5A059]/25 disabled:opacity-60"
           />
           <button
             type="button"
             onClick={() => setShowPassword(!showPassword)}
             disabled={isLoading}
-            className="absolute right-2.5 text-[#8E8279] hover:text-[#C5A059] transition-colors focus:outline-none focus:text-[#C5A059] p-1.5"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E8279] hover:text-[#C5A059] transition-colors focus:outline-none focus:text-[#C5A059] p-1.5 z-10"
             aria-label={showPassword ? "Hide password" : "Show password"}
           >
             {showPassword ? (

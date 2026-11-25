@@ -72,3 +72,34 @@
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Browser Autofill & Selection Reset (Eliminates blue/yellow autofill strips)
+   ========================================================================== */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #1e1815 inset !important;
+  box-shadow: 0 0 0 1000px #1e1815 inset !important;
+  -webkit-text-fill-color: #f5ede1 !important;
+  caret-color: #f5ede1 !important;
+  transition: background-color 50000s ease-in-out 0s;
+}
+
+input:-moz-autofill,
+input:-moz-autofill-preview {
+  box-shadow: 0 0 0 1000px #1e1815 inset !important;
+  -moz-text-fill-color: #f5ede1 !important;
+}
+
+.nda-login-input:-webkit-autofill,
+.nda-login-input:-webkit-autofill:hover,
+.nda-login-input:-webkit-autofill:focus,
+.nda-login-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #1e1815 inset !important;
+  box-shadow: 0 0 0 1000px #1e1815 inset !important;
+  -webkit-text-fill-color: #f5ede1 !important;
+  caret-color: #f5ede1 !important;
+}
+
