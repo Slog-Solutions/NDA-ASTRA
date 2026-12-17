@@ -1,6 +1,6 @@
 # Route index (generated)
 
-Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints**. Every route also requires an authenticated session without a pending forced password change (except `/auth/*`) and, for POST/PUT/PATCH/DELETE, the `X-CSRF-Token` header. Each URL is also served under the `/api` alias. "Scope enforced in handler" means record-level checks (assignment, lock, publication, cadet scope) apply on top of the permission. Request schemas are the Zod source verbatim.
+Generated from source by `infra/scripts/gen-route-index.mjs` — **196 endpoints**. Every route also requires an authenticated session without a pending forced password change (except `/auth/*`) and, for POST/PUT/PATCH/DELETE, the `X-CSRF-Token` header. Each URL is also served under the `/api` alias. "Scope enforced in handler" means record-level checks (assignment, lock, publication, cadet scope) apply on top of the permission. Request schemas are the Zod source verbatim.
 
 
 ## /admin
@@ -163,6 +163,27 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints
 ### `POST /api/v1/allotment/runs/:id/discard`
 - **Permission:** all of: `class.allocate`
 - **Source:** `modules/allotment.ts`
+
+
+## /annexures
+
+### `GET /api/v1/annexures`
+- **Permission:** all of: `documents.download`
+- **Source:** `modules/annexures.ts`
+- **Request** — `query: pageQuery.extend({ cadetId: z.string().optional(), runId: z.string().optional(), category: z.string().optional(), latestOnly: z.enum(["true", "false"]).default("true") })`
+
+### `POST /api/v1/annexures`
+- **Permission:** all of: `documents.upload`
+- **Source:** `modules/annexures.ts`
+- **Request** — `query: z.object({ title: z.string().trim().min(1).max(160), category: z.string().trim().min(1).max(60), cadetId: z.string().optional(), runId: z.string().optional(), /** upload a NEW VERSION of an existing annexure (same groupKey); omitted → a new annexure */ replaces: z.string().optional(), filename: z.string().trim().max(200).optional(), })`
+
+### `GET /api/v1/annexures/:id`
+- **Permission:** all of: `documents.download`
+- **Source:** `modules/annexures.ts`
+
+### `GET /api/v1/annexures/:id/download`
+- **Permission:** all of: `documents.download`
+- **Source:** `modules/annexures.ts`
 
 
 ## /assessment-weightages
@@ -498,6 +519,20 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints
 - **Source:** `modules/marks.ts`
 - **Request** — `body: z.object({ entries: z .array( z.object({ cadetId: z.string().min(1), marks: z.number().nullable(), isAbsent: z.boolean().default(false), isAtc: z.boolean().default(false), /** version the client last saw; required when the row already exists */ expectedVersion: z.number().int().optional(), }), ) .min(1) .max(500), })`
 
+### `POST /api/v1/marks/assessments/:id/import/commit`
+- **Permission:** any of: `marks.enter`, `marks.enter_admin`
+- **Source:** `modules/marks.ts`
+- **Request** — `body: z.object({ csv: z.string().min(1).max(500_000), stateToken: z.string().optional() })`
+
+### `POST /api/v1/marks/assessments/:id/import/preview`
+- **Permission:** any of: `marks.enter`, `marks.enter_admin`
+- **Source:** `modules/marks.ts`
+- **Request** — `body: z.object({ csv: z.string().min(1).max(500_000), stateToken: z.string().optional() })`
+
+### `GET /api/v1/marks/assessments/:id/import/template`
+- **Permission:** any of: `marks.enter`, `marks.enter_admin`
+- **Source:** `modules/marks.ts`
+
 ### `GET /api/v1/marks/assessments/:id/roster`
 - **Permission:** all of: `marks.read`
 - **Source:** `modules/marks.ts`
@@ -733,6 +768,29 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints
 
 ## /moderation
 
+### `GET /api/v1/moderation/adjustments`
+- **Permission:** all of: `results.review`
+- **Source:** `modules/moderationAdjustments.ts`
+- **Request** — `query: pageQuery.extend({ requestId: z.string().optional(), runId: z.string().optional(), cadetId: z.string().optional(), status: z.enum(["PROPOSED", "APPROVED", "REJECTED", "APPLIED", "WITHDRAWN"]).optional() })`
+
+### `GET /api/v1/moderation/adjustments/:aid`
+- **Permission:** all of: `results.review`
+- **Source:** `modules/moderationAdjustments.ts`
+
+### `POST /api/v1/moderation/adjustments/:aid/apply`
+- **Permission:** all of: `moderation.apply`
+- **Source:** `modules/moderationAdjustments.ts`
+
+### `POST /api/v1/moderation/adjustments/:aid/decide`
+- **Permission:** all of: `results.moderate`
+- **Source:** `modules/moderationAdjustments.ts`
+- **Request** — `body: z.object({ approve: z.boolean(), note: z.string().trim().min(5).max(500) })`
+
+### `POST /api/v1/moderation/adjustments/:aid/withdraw`
+- **Permission:** all of: `moderation.propose`
+- **Source:** `modules/moderationAdjustments.ts`
+- **Request** — `body: z.object({ note: z.string().trim().min(5).max(500) })`
+
 ### `GET /api/v1/moderation/advisory-board`
 - **Permission:** all of: `results.moderate`
 - **Source:** `modules/moderation.ts`
@@ -750,6 +808,15 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints
 - **Permission:** all of: `results.review`
 - **Source:** `modules/moderation.ts`
 
+### `GET /api/v1/moderation/policy`
+- **Permission:** all of: `results.review`
+- **Source:** `modules/moderationAdjustments.ts`
+
+### `PUT /api/v1/moderation/policy`
+- **Permission:** all of: `moderation.configure`
+- **Source:** `modules/moderationAdjustments.ts`
+- **Request** — `body: z.object({ authority: z.string().trim().min(5).max(300).nullable(), reason: z.string().trim().min(5).max(500) })`
+
 ### `GET /api/v1/moderation/requests`
 - **Permission:** all of: `results.review`
 - **Source:** `modules/moderation.ts`
@@ -759,10 +826,15 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints
 - **Source:** `modules/moderation.ts`
 - **Request** — `body: z.object({ runId: z.string(), rationale: z.string().trim().min(10).max(1000) })`
 
+### `POST /api/v1/moderation/requests/:id/adjustments`
+- **Permission:** all of: `moderation.propose`
+- **Source:** `modules/moderationAdjustments.ts`
+- **Request** — `body: z.object({ cadetId: z.string(), subjectId: z.string(), proposedPercent: z.coerce.number().min(0).max(100).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "at most 2 decimals"), reason: z.string().trim().min(10).max(1000), annexureIds: z.array(z.string()).max(10).default([]), })`
+
 ### `POST /api/v1/moderation/requests/:id/decide`
 - **Permission:** all of: `results.moderate`
 - **Source:** `modules/moderation.ts`
-- **Request** — `body: z.object({ decision: z.enum(["NO_CHANGE", "REFER_BACK", "REJECT_REQUEST"]), detail: z.string().trim().min(5).max(1000) })`
+- **Request** — `body: z.object({ decision: z.enum(["NO_CHANGE", "ADJUSTED", "REFER_BACK", "REJECT_REQUEST"]), detail: z.string().trim().min(5).max(1000) })`
 
 
 ## /notifications
@@ -837,11 +909,17 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **180 endpoints
 ### `GET /api/v1/results/corrections`
 - **Permission:** all of: `results.review`
 - **Source:** `modules/moderation.ts`
+- **Request** — `query: pageQuery.extend({ status: z.enum(["PENDING", "APPROVED_PENDING_APPLICATION", "REJECTED", "APPLIED"]).optional(), cadetId: z.string().optional(), publicationId: z.string().optional() })`
 
 ### `POST /api/v1/results/corrections`
-- **Permission:** all of: `results.review`
+- **Permission:** all of: `results.amend`
 - **Source:** `modules/moderation.ts`
-- **Request** — `body: z.object({ publicationId: z.string(), cadetId: z.string(), reason: z.string().trim().min(10).max(1000) })`
+- **Request** — `body: z.object({ publicationId: z.string(), cadetId: z.string(), reason: z.string().trim().min(10).max(1000), proposedChange: z.record(z.unknown()).optional(), annexureIds: z.array(z.string()).max(10).default([]) })`
+
+### `POST /api/v1/results/corrections/:cid/apply`
+- **Permission:** all of: `results.amend`
+- **Source:** `modules/moderation.ts`
+- **Request** — `body: z.object({ newPublicationId: z.string() })`
 
 ### `POST /api/v1/results/corrections/:cid/decide`
 - **Permission:** all of: `results.approve`
