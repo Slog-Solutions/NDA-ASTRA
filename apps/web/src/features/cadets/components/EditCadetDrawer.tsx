@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { X, Edit2, ShieldAlert, Layers, AlertCircle, CheckCircle2 } from "lucide-react";
 import type { CadetDetail } from "../types/cadet.types";
 import {
+  allocateClass,
   changeCadetStatus,
   fetchCadetAudit,
   fetchCadetById,
@@ -24,7 +25,15 @@ interface EditCadetDrawerProps {
 
 const toDateInput = (iso?: string | null) => (iso ? iso.slice(0, 10) : "");
 const fmtDateTime = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+  iso
+    ? new Date(iso).toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "—";
 
 const STATUS_OPTIONS = [
   ["ACTIVE", "Active"],
@@ -55,10 +64,22 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
   const [courseId, setCourseId] = useState(cadet?.course?.id || "");
   const [squadronId, setSquadronId] = useState(cadet?.squadron?.id || "");
 
-  // Read-only / pending PATCH persistence fields from GET /cadets/:id
+  // Personal sub-fields (editable)
   const [domicileState, setDomicileState] = useState("");
   const [domicileCountry, setDomicileCountry] = useState("");
-  const [hindiStudied, setHindiStudied] = useState<boolean | null>(null);
+  const [hindiStudied, setHindiStudied] = useState(false);
+
+  // Educational background sub-fields (editable)
+  const [schoolName, setSchoolName] = useState("");
+  const [schoolBoard, setSchoolBoard] = useState("");
+  const [schoolState, setSchoolState] = useState("");
+  const [schoolYearPassed, setSchoolYearPassed] = useState("");
+
+  // Inline Class Allotment (editable)
+  const [academicYearId, setAcademicYearId] = useState("");
+  const [classGroupId, setClassGroupId] = useState("");
+  const [initialClassGroupId, setInitialClassGroupId] = useState("");
+  const [allocReason, setAllocReason] = useState("Class allocation updated via Cadet Profile");
 
   // Status lifecycle sub-panel
   const [showStatusPanel, setShowStatusPanel] = useState(false);
@@ -78,6 +99,8 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
+  const academicYears = masterData?.academicYears ?? [];
+
   useEffect(() => {
     if (!isOpen || !cadet?.id) return;
     let active = true;
@@ -96,6 +119,10 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
     setCourseId(cadet.course?.id || "");
     setSquadronId(cadet.squadron?.id || "");
     setNextStatus(cadet.status || "ACTIVE");
+    setAllocReason("Class allocation updated via Cadet Profile");
+
+    const defaultAy = academicYears.find((y) => y.isCurrent)?.id ?? academicYears[0]?.id ?? "";
+    setAcademicYearId(defaultAy);
 
     setLoadingDetail(true);
     void fetchCadetById(cadet.id)
@@ -112,7 +139,17 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
         setSquadronId(d.squadron?.id || "");
         setDomicileState(d.personal?.state || "");
         setDomicileCountry(d.personal?.country || "");
-        setHindiStudied(d.personal?.hindiStudied ?? null);
+        setHindiStudied(Boolean(d.personal?.hindiStudied));
+        const sc = d.schools?.[0];
+        setSchoolName(sc?.schoolName || "");
+        setSchoolBoard(sc?.board || "");
+        setSchoolState(sc?.state || "");
+        setSchoolYearPassed(sc?.yearPassed != null ? String(sc.yearPassed) : "");
+        const openAlloc = d.allocations?.find((a) => !a.toDate);
+        const curClsId = openAlloc?.classGroupId ?? "";
+        setClassGroupId(curClsId);
+        setInitialClassGroupId(curClsId);
+        if (openAlloc?.academicYearId) setAcademicYearId(openAlloc.academicYearId);
         setNextStatus(d.status || "ACTIVE");
       })
       .catch(() => {})
@@ -146,6 +183,13 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
   const squadrons = useMemo(
     () => (masterData?.squadrons ?? []).filter((sq) => sq.active !== false || sq.id === squadronId),
     [masterData?.squadrons, squadronId]
+  );
+  const eligibleClasses = useMemo(
+    () =>
+      (masterData?.classes ?? []).filter(
+        (cl) => (cl.active !== false || cl.id === classGroupId) && (!courseId || !cl.courseId || cl.courseId === courseId)
+      ),
+    [masterData?.classes, courseId, classGroupId]
   );
 
   const selectedCourse = useMemo(
@@ -181,8 +225,9 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
     };
   }, [activeAllocation, masterData?.classes]);
 
+  const classChanged = Boolean(classGroupId && classGroupId !== initialClassGroupId);
   const courseClassConflict = Boolean(
-    activeClassRecord?.courseId && courseId && activeClassRecord.courseId !== courseId
+    activeClassRecord?.courseId && courseId && activeClassRecord.courseId !== courseId && !classChanged
   );
 
   const isDirty = Boolean(
@@ -194,7 +239,15 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
         dateOfBirth !== toDateInput(detail.dateOfBirth) ||
         dateOfReporting !== toDateInput(detail.dateOfReporting) ||
         courseId !== (detail.course?.id || "") ||
-        squadronId !== (detail.squadron?.id || ""))
+        squadronId !== (detail.squadron?.id || "") ||
+        domicileState.trim() !== (detail.personal?.state || "") ||
+        domicileCountry.trim() !== (detail.personal?.country || "") ||
+        hindiStudied !== Boolean(detail.personal?.hindiStudied) ||
+        schoolName.trim() !== (detail.schools?.[0]?.schoolName || "") ||
+        schoolBoard.trim() !== (detail.schools?.[0]?.board || "") ||
+        schoolState.trim() !== (detail.schools?.[0]?.state || "") ||
+        schoolYearPassed.trim() !== (detail.schools?.[0]?.yearPassed != null ? String(detail.schools[0].yearPassed) : "") ||
+        classGroupId !== initialClassGroupId)
   );
 
   if (!isOpen || !cadet) return null;
@@ -223,6 +276,24 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
       setErrorMsg("Date of Reporting cannot be earlier than Date of Birth.");
       return;
     }
+    if (schoolYearPassed.trim()) {
+      const yr = Number(schoolYearPassed.trim());
+      if (!Number.isInteger(yr) || yr < 1950 || yr > 2100) {
+        setErrorMsg("Year Passed must be a valid 4-digit year (1950–2100).");
+        return;
+      }
+    }
+    if (classChanged) {
+      if (!academicYearId) {
+        setErrorMsg("Select an Academic Year to assign the selected class.");
+        return;
+      }
+      if (allocReason.trim().length < 3) {
+        setErrorMsg("Enter a class allocation reason (at least 3 characters).");
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -236,8 +307,30 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
         dateOfReporting: dateOfReporting || null,
         courseId: courseId || null,
         squadronId: squadronId || null,
+        personal: {
+          state: domicileState.trim() || null,
+          country: domicileCountry.trim() || null,
+          hindiStudied,
+        },
+        school: schoolName.trim()
+          ? {
+              schoolName: schoolName.trim(),
+              board: schoolBoard.trim() || undefined,
+              state: schoolState.trim() || undefined,
+              yearPassed: schoolYearPassed.trim() ? Number(schoolYearPassed.trim()) : undefined,
+            }
+          : undefined,
       });
-      setSuccessMsg("Cadet profile updated and audited.");
+
+      if (classChanged && academicYearId) {
+        await allocateClass(cadet.id, classGroupId, academicYearId, allocReason.trim());
+      }
+
+      setSuccessMsg(
+        classChanged
+          ? "Cadet profile and class allocation updated."
+          : "Cadet profile updated and audited."
+      );
       onSuccess();
       setTimeout(() => {
         onClose();
@@ -269,9 +362,7 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
   };
 
   const cls =
-    "w-full px-3 py-2 rounded-lg bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]";
-
-  const schools = detail?.schools ?? [];
+    "w-full px-3 py-2 rounded-lg bg-white dark:bg-[#281D1A] border border-[#D5C6B5] dark:border-[#4B3632] text-xs text-[#231A17] dark:text-[#F8F2E8] focus:outline-none focus:ring-1 focus:ring-[#761C2C]";
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/55 backdrop-blur-sm flex justify-end">
@@ -377,9 +468,6 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
                   onChange={(e) => setAcademyNumber(e.target.value)}
                   className={`${cls} font-mono`}
                 />
-                <p className="mt-1 text-[11px] text-[#6B5B51]">
-                  Internal ID ({cadet.id.slice(0, 8)}…) and historical records remain preserved.
-                </p>
               </div>
               <div>
                 <label htmlFor="edit-reporting-date" className="block font-medium text-[#4A3B32] mb-1">
@@ -488,30 +576,45 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
                   className={cls}
                 />
               </div>
+              <div>
+                <label htmlFor="edit-state" className="block font-medium text-[#4A3B32] mb-1">
+                  Domicile State
+                </label>
+                <input
+                  id="edit-state"
+                  type="text"
+                  maxLength={80}
+                  value={domicileState}
+                  onChange={(e) => setDomicileState(e.target.value)}
+                  className={cls}
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-country" className="block font-medium text-[#4A3B32] mb-1">
+                  Country
+                </label>
+                <input
+                  id="edit-country"
+                  type="text"
+                  maxLength={80}
+                  value={domicileCountry}
+                  onChange={(e) => setDomicileCountry(e.target.value)}
+                  className={cls}
+                />
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              <div className="p-2.5 rounded-lg bg-white border border-[#E8DDCE]">
-                <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Domicile State</span>
-                <strong className="text-[#231A17]">{domicileState || "Not recorded"}</strong>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white border border-[#E8DDCE]">
-                <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Country</span>
-                <strong className="text-[#231A17]">{domicileCountry || "Not recorded"}</strong>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white border border-[#E8DDCE]">
-                <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Hindi Studied</span>
-                <strong className="text-[#231A17]">
-                  {hindiStudied == null ? "Not recorded" : hindiStudied ? "Yes" : "No"}
-                </strong>
-              </div>
-            </div>
-            <p className="text-[11px] text-[#6B5B51]">
-              Note: Domicile State, Country, and Hindi Studied are displayed from the persisted record; editing those sub-fields requires backend{" "}
-              <code className="font-mono">PATCH /api/v1/cadets/:id</code> personal support from Claude Code.
-            </p>
+            <label className="flex items-center gap-2 text-[12px] text-[#4A3B32] pt-1">
+              <input
+                type="checkbox"
+                className="accent-[#761C2C]"
+                checked={hindiStudied}
+                onChange={(e) => setHindiStudied(e.target.checked)}
+              />
+              Hindi studied at qualifying examination level
+            </label>
           </section>
 
-          {/* Section C — Academic Information */}
+          {/* Section C — Academic Information & Class Allocation */}
           <section className="space-y-3 rounded-xl border border-[#E8DDCE] bg-[#FCF9F5] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-serif font-bold text-sm text-[#761C2C]">Section C — Academic Information</h4>
@@ -522,7 +625,7 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D5C6B5] bg-white hover:border-[#761C2C] text-[11px] font-semibold text-[#761C2C]"
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  Manage Class Allocation
+                  Open Class Drawer
                 </button>
               )}
             </div>
@@ -554,9 +657,65 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
                   ))}
                 </select>
               </div>
+
+              <div>
+                <label htmlFor="edit-ay" className="block font-medium text-[#4A3B32] mb-1">
+                  Academic Year (for Class Allocation)
+                </label>
+                <select
+                  id="edit-ay"
+                  value={academicYearId}
+                  onChange={(e) => setAcademicYearId(e.target.value)}
+                  className={cls}
+                >
+                  <option value="">— Select Academic Year —</option>
+                  {academicYears.map((ay) => (
+                    <option key={ay.id} value={ay.id}>
+                      {ay.label}
+                      {ay.isCurrent ? " (Current)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="edit-class-group" className="block font-medium text-[#4A3B32] mb-1">
+                  Class Allotment
+                </label>
+                <select
+                  id="edit-class-group"
+                  value={classGroupId}
+                  onChange={(e) => setClassGroupId(e.target.value)}
+                  className={cls}
+                >
+                  <option value="">— Unassigned —</option>
+                  {eligibleClasses.map((cl) => (
+                    <option key={cl.id} value={cl.id}>
+                      {cl.code} — {cl.name}
+                      {cl.semester?.label ? ` (${cl.semester.label})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {classChanged && (
+              <div>
+                <label htmlFor="edit-alloc-reason" className="block font-medium text-[#4A3B32] mb-1">
+                  Class Allocation / Reassignment Reason * (min 3 chars)
+                </label>
+                <input
+                  id="edit-alloc-reason"
+                  type="text"
+                  maxLength={300}
+                  value={allocReason}
+                  onChange={(e) => setAllocReason(e.target.value)}
+                  className={cls}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-2.5 rounded-lg bg-white border border-[#E8DDCE]">
                 <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Associated Stream (Derived)</span>
                 <strong className="text-[#231A17]">
@@ -564,17 +723,9 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
                 </strong>
               </div>
               <div className="p-2.5 rounded-lg bg-white border border-[#E8DDCE]">
-                <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Academic Year &amp; Semester</span>
+                <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Active Semester</span>
                 <strong className="text-[#231A17]">
-                  {activeClassRecord
-                    ? [activeClassRecord.academicYearLabel, activeClassRecord.semesterLabel].filter(Boolean).join(" · ") || "Assigned"
-                    : "Not allotted"}
-                </strong>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white border border-[#E8DDCE]">
-                <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Current Class Allotment</span>
-                <strong className="text-[#231A17]">
-                  {activeClassRecord ? `${activeClassRecord.code} — ${activeClassRecord.name}` : "Unassigned"}
+                  {activeClassRecord?.semesterLabel ?? "Not allotted"}
                 </strong>
               </div>
             </div>
@@ -582,8 +733,7 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
             {courseClassConflict && (
               <div role="alert" className="p-3 rounded-lg bg-[#FEF7E0] border border-[#FEEFC3] text-[#8A5300] text-[11.5px]">
                 The selected course differs from the cadet&apos;s current class allocation (
-                <strong>{activeClassRecord?.code}</strong>). After saving, use{" "}
-                <strong>Manage Class Allocation</strong> to reassign the cadet to a compatible class.
+                <strong>{activeClassRecord?.code}</strong>). Select a compatible class above before saving.
               </div>
             )}
           </section>
@@ -591,32 +741,61 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
           {/* Section D — Educational Background */}
           <section className="space-y-3 rounded-xl border border-[#E8DDCE] bg-[#FCF9F5] p-4">
             <h4 className="font-serif font-bold text-sm text-[#761C2C]">Section D — Educational Background</h4>
-            {schools.length === 0 ? (
-              <p className="text-[#6B5B51]">No previous school record entered during registration.</p>
-            ) : (
-              <div className="space-y-2">
-                {schools.map((sc) => (
-                  <div key={sc.id} className="p-3 rounded-lg bg-white border border-[#E8DDCE] grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div>
-                      <span className="text-[10.5px] uppercase text-[#8C7A6B] block">School / Institution</span>
-                      <strong>{sc.schoolName}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Board</span>
-                      <strong>{sc.board || "—"}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10.5px] uppercase text-[#8C7A6B] block">State</span>
-                      <strong>{sc.state || "—"}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10.5px] uppercase text-[#8C7A6B] block">Year Passed</span>
-                      <strong>{sc.yearPassed ?? "—"}</strong>
-                    </div>
-                  </div>
-                ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="edit-school-name" className="block font-medium text-[#4A3B32] mb-1">
+                  Previous School / Institution
+                </label>
+                <input
+                  id="edit-school-name"
+                  type="text"
+                  maxLength={200}
+                  value={schoolName}
+                  onChange={(e) => setSchoolName(e.target.value)}
+                  className={cls}
+                />
               </div>
-            )}
+              <div>
+                <label htmlFor="edit-school-board" className="block font-medium text-[#4A3B32] mb-1">
+                  Board
+                </label>
+                <input
+                  id="edit-school-board"
+                  type="text"
+                  maxLength={80}
+                  value={schoolBoard}
+                  onChange={(e) => setSchoolBoard(e.target.value)}
+                  className={cls}
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-school-state" className="block font-medium text-[#4A3B32] mb-1">
+                  School State
+                </label>
+                <input
+                  id="edit-school-state"
+                  type="text"
+                  maxLength={80}
+                  value={schoolState}
+                  onChange={(e) => setSchoolState(e.target.value)}
+                  className={cls}
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-school-year" className="block font-medium text-[#4A3B32] mb-1">
+                  Year Passed
+                </label>
+                <input
+                  id="edit-school-year"
+                  type="number"
+                  min={1950}
+                  max={2100}
+                  value={schoolYearPassed}
+                  onChange={(e) => setSchoolYearPassed(e.target.value)}
+                  className={cls}
+                />
+              </div>
+            </div>
           </section>
 
           {/* Section E — Record Administration */}
@@ -641,7 +820,10 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
               <div className="space-y-1.5">
                 <span className="text-[11px] font-semibold text-[#6B5B51] block">Recent Audit Events</span>
                 {auditEvents.slice(0, 5).map((ev) => (
-                  <div key={ev.id} className="p-2 rounded-lg bg-white border border-[#E8DDCE] flex flex-wrap justify-between gap-2 text-[11px]">
+                  <div
+                    key={ev.id}
+                    className="p-2 rounded-lg bg-white border border-[#E8DDCE] flex flex-wrap justify-between gap-2 text-[11px]"
+                  >
                     <span className="font-mono font-semibold text-[#761C2C]">{ev.action}</span>
                     <span className="text-[#6B5B51]">
                       {ev.actorRole ?? "System"} · {fmtDateTime(ev.at)}
@@ -654,7 +836,8 @@ export const EditCadetDrawer: React.FC<EditCadetDrawerProps> = ({
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px] flex gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
               <span>
-                All permitted profile, status, and class allocation updates are recorded in the tamper-evident audit trail under your authenticated role.
+                All permitted profile, status, and class allocation updates are recorded in the tamper-evident audit
+                trail under your authenticated role.
               </span>
             </div>
           </section>
