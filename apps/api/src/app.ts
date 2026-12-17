@@ -7,6 +7,7 @@ import { errorHandler } from "./http.js";
 import { authRouter } from "./modules/auth.js";
 import { adminRouter } from "./modules/admin.js";
 import { cadetsRouter } from "./modules/cadets.js";
+import { facultyImportRouter, scheduleImportRouter, subjectImportRouter } from "./modules/bulkImports.js";
 import { cadetImportRouter, cadetMediaRouter, portalAdminRouter, portalRouter } from "./modules/cadetExtras.js";
 import { facultyRouter } from "./modules/faculty.js";
 import { examinationsRouter } from "./modules/examinations.js";
@@ -63,15 +64,16 @@ export function createApp() {
 
   mount("/admin", adminRouter, backupsRouter, integrationsRouter, securityEventsRouter);
   mount("/cadets", cadetImportRouter, cadetMediaRouter, portalAdminRouter, cadetsRouter);
-  mount("/faculty", marksWorkRouter, facultyLoginRouter, facultyClassRouter, facultyRouter);
+  mount("/faculty", facultyImportRouter, marksWorkRouter, facultyLoginRouter, facultyClassRouter, facultyRouter);
   mount("/examinations", examinationsRouter);
   mount("/marks", marksRouter);
   mount("/locks", locksRouter);
+  mount("/masters/subjects", subjectImportRouter);
   mount("/masters", curriculumRouter, mastersRouter);
   // resource aliases requested by the API specification (same routers, additional prefixes)
   mount("/examination-types", examinationTypesRouter);
   mount("/assessments", assessmentsRouter);
-  mount("/examination-schedules", schedulesRouter);
+  mount("/examination-schedules", scheduleImportRouter, schedulesRouter);
   mount("/assessment-weightages", weightagesRouter);
   mount("/subject-credits", subjectCreditsRouter);
   mount("/grading-policies", policiesRouter);
