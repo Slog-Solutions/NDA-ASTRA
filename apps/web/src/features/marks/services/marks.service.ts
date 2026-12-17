@@ -35,12 +35,20 @@ async function build(): Promise<MarksSnapshot> {
   // assessments are the authority (server-scoped to what this user may see); masters only add context for the filters
   const list = await apiRequest<{ items: any[] }>(`${BASE}/marks/assessments`);
   let m: MarksLookups = { years: [], streams: [], courses: [], semesters: [], classes: [], subjects: [], mastersLoaded: false };
+  let schedules: any[] = [];
   try {
-    const [years, streams, courses, semesters, classes, subjects] = await Promise.all([
-      all("/masters/academic-years"), all("/masters/academic-streams"), all("/masters/courses"), all("/masters/semesters"), all("/masters/classes"), all("/masters/subjects"),
+    const [years, streams, courses, semesters, classes, subjects, schedRes] = await Promise.all([
+      all("/masters/academic-years"),
+      all("/masters/academic-streams"),
+      all("/masters/courses"),
+      all("/masters/semesters"),
+      all("/masters/classes"),
+      all("/masters/subjects"),
+      apiRequest<{ items: any[] }>(`${BASE}/examinations/schedules`).catch(() => ({ items: [] })),
     ]);
+    schedules = schedRes.items ?? [];
     m = {
-      years: years.map((y) => ({ id: y.id, label: y.label })),
+      years: years.map((y) => ({ id: y.id, label: y.label, isCurrent: !!y.isCurrent })),
       streams: streams.map((s) => ({ id: s.id, name: s.name })),
       courses: courses.map((c) => ({ id: c.id, code: c.code, name: c.name, streamId: c.streamId ?? null })),
       semesters: semesters.map((s) => ({ id: s.id, label: s.label, academicYearId: s.academicYearId ?? null })),
@@ -50,20 +58,40 @@ async function build(): Promise<MarksSnapshot> {
     };
   } catch { /* the filters degrade to assessment-derived options */ }
   const classCourse = new Map(m.classes.map((c) => [c.id, c.courseId]));
-  const courseStream = new Map(m.courses.map((c) => [c.id, c.streamId]));
+  const courseById = new Map(m.courses.map((c) => [c.id, c]));
+  const streamById = new Map(m.streams.map((s) => [s.id, s]));
   const semYear = new Map(m.semesters.map((s) => [s.id, s]));
+
+  const findSchedule = (a: any) =>
+    schedules.find((s) => s.assessmentId === a.id) ??
+    schedules.find(
+      (s) =>
+        !s.assessmentId &&
+        s.subjectId === a.subjectId &&
+        s.classGroupId === a.classGroupId &&
+        s.examTypeId === a.examTypeId &&
+        (!s.semesterId || s.semesterId === a.semesterId),
+    ) ??
+    null;
 
   const assessments: AssessmentLite[] = list.items
     .filter((a) => a.status !== "CANCELLED")
     .map((a) => {
       const courseId = classCourse.get(a.classGroupId) ?? null;
+      const course = courseId ? courseById.get(courseId) : undefined;
+      const streamId = course?.streamId ?? null;
+      const stream = streamId ? streamById.get(streamId) : undefined;
       const sem = semYear.get(a.semesterId);
+      const sched = findSchedule(a);
       return {
         id: a.id, title: a.title, subjectId: a.subjectId, subjectCode: a.subject?.code ?? "", subjectName: a.subject?.name ?? "",
         classGroupId: a.classGroupId, classCode: a.classGroup?.code ?? "", className: a.classGroup?.name ?? "",
         examTypeId: a.examTypeId, examTypeName: a.examType?.name ?? "", semesterId: a.semesterId,
         maxMarks: Number(a.maxMarks), status: a.status, entryOpensAt: a.entryOpensAt ?? null, entryClosesAt: a.entryClosesAt ?? null, autoLockAt: a.autoLockAt ?? null,
-        courseId, streamId: courseId ? courseStream.get(courseId) ?? null : null, academicYearId: sem?.academicYearId ?? null, semesterLabel: sem?.label ?? null,
+        courseId, courseCode: course?.code ?? null, streamId, streamName: stream?.name ?? null,
+        academicYearId: sem?.academicYearId ?? null, semesterLabel: sem?.label ?? null,
+        scheduleStartsAt: sched?.startsAt ?? null, scheduleEndsAt: sched?.endsAt ?? null,
+        marksCount: Number(a._count?.marks ?? 0),
       };
     });
   return { ...m, assessments };

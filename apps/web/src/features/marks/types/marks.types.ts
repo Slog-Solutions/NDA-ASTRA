@@ -20,13 +20,18 @@ export interface AssessmentLite {
   autoLockAt: string | null;
   /** Resolved from the masters; null when the masters are not readable by this user. */
   courseId: string | null;
+  courseCode: string | null;
   streamId: string | null;
+  streamName: string | null;
   academicYearId: string | null;
   semesterLabel: string | null;
+  scheduleStartsAt: string | null;
+  scheduleEndsAt: string | null;
+  marksCount: number;
 }
 
 export interface MarksLookups {
-  years: { id: string; label: string }[];
+  years: { id: string; label: string; isCurrent?: boolean }[];
   streams: { id: string; name: string }[];
   courses: { id: string; code: string; name: string; streamId: string | null }[];
   semesters: { id: string; label: string; academicYearId: string | null }[];

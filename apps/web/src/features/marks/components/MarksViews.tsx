@@ -260,6 +260,9 @@ export const AuditView: React.FC<{ snap: MarksSnapshot | null }> = ({ snap }) =>
   const [open, setOpen] = useState<AuditRow | null>(null);
   const [q, setQ] = useState("");
   useEffect(() => {
+    if (!aid && snap?.assessments.length) setAid(snap.assessments[0]!.id);
+  }, [aid, snap?.assessments]);
+  useEffect(() => {
     if (!aid) { setData(null); return; }
     let live = true;
     setLoading(true);
