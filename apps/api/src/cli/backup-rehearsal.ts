@@ -10,7 +10,10 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { env } from "../config/env.js";
 import { prisma } from "../db.js";
-import { restoreLogical, runBackup, verifyBackup } from "../services/backup.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import crypto from "node:crypto";
+import { restoreAnnexureArchive, restoreLogical, runBackup, verifyBackup } from "../services/backup.js";
 
 const src = env.DATABASE_URL;
 const srcName = /\/([^/?]+)(\?|$)/.exec(src)![1]!;
@@ -49,10 +52,28 @@ for (const t of tables) {
   if (a !== b && t !== "BackupRecord" && t !== "AuditEvent") { diff++; console.log(`    MISMATCH ${t}: source ${a} restored ${b}`); }
 }
 console.log(`    ${tables.length} tables, ${total} restored rows, ${diff} mismatching tables`);
+const key = ["AcademicYear", "AcademicStream", "AcademyCourse", "Department", "Subject", "CurriculumVersion", "CurriculumSubject", "ExaminationSchedule", "Assessment", "MarksEntry", "ResultCompilationRun", "ResultPublication", "ResultPublicationVersion", "ModerationRequest", "ModerationAdjustment", "ResultCorrectionRequest", "AnnexureFile", "AuditEvent", "User", "Role", "UserRoleAssignment"];
+console.log("    key tables (source → restored): " + (await Promise.all(key.map(async (t) => { const c = async (d: PrismaClient | typeof prisma) => Number((await d.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) n FROM "${t}"`))[0]!.n); return `${t} ${await c(prisma)}→${await c(dst)}`; }))).join(", "));
 step(7, "foreign-key integrity of the restored database");
 const fks = await dst.$queryRaw<{ conname: string; rel: string }[]>`SELECT c.conname, c.conrelid::regclass::text AS rel FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE c.contype='f' AND n.nspname='public' AND NOT c.convalidated`;
 console.log(`    ${fks.length === 0 ? "all foreign-key constraints present and validated" : `${fks.length} unvalidated constraints`}`);
+step(8, "annexure files: restore the companion archive into a temporary directory and compare against the restored metadata");
+let annexOk = true;
+const annexRows = await dst.$queryRaw<{ storedName: string; sha256: string }[]>`SELECT "storedName", "sha256" FROM "AnnexureFile"`;
+if (annexRows.length === 0) console.log("    no annexure records in this database (nothing to compare)");
+else {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "nda-rehearsal-annex-"));
+  try {
+    const ar = await restoreAnnexureArchive(rec.filePath!, tmp);
+    for (const row of annexRows) {
+      const buf = await fs.readFile(path.join(tmp, path.basename(row.storedName))).catch(() => null);
+      if (!buf || crypto.createHash("sha256").update(buf).digest("hex") !== row.sha256) { annexOk = false; console.log(`    MISSING/CORRUPT ${row.storedName}`); }
+    }
+    console.log(`    ${ar.restored}/${annexRows.length} annexure files restored and hash-verified${annexOk ? "" : " — FAILED"}${ar.missing.length ? `; ${ar.missing.length} were already missing at backup time` : ""}`);
+  } catch (e) { annexOk = false; console.log(`    annexure archive failed: ${(e as Error).message}`); }
+  finally { await fs.rm(tmp, { recursive: true, force: true }); }
+}
 await dst.$disconnect();
 await prisma.$disconnect();
-console.log(`\nREHEARSAL ${diff === 0 && fks.length === 0 ? "PASSED" : "FAILED"} — scratch database: ${scratchName}`);
-process.exit(diff === 0 && fks.length === 0 ? 0 : 1);
+console.log(`\nREHEARSAL ${diff === 0 && fks.length === 0 && annexOk ? "PASSED" : "FAILED"} — scratch database: ${scratchName}`);
+process.exit(diff === 0 && fks.length === 0 && annexOk ? 0 : 1);

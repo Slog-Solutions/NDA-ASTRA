@@ -22,7 +22,7 @@ function key(): Buffer {
   return Buffer.from(crypto.hkdfSync("sha256", Buffer.from(env.FIELD_ENCRYPTION_KEY, "hex"), Buffer.alloc(0), "nda-erms-backup", 32));
 }
 
-export function seal(type: "L" | "D", plain: Buffer): Buffer {
+export function seal(type: "L" | "D" | "F", plain: Buffer): Buffer {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv("aes-256-gcm", key(), iv);
   c.setAAD(Buffer.concat([MAGIC, Buffer.from(type)]));
@@ -30,14 +30,53 @@ export function seal(type: "L" | "D", plain: Buffer): Buffer {
   return Buffer.concat([MAGIC, Buffer.from(type), iv, enc, c.getAuthTag()]);
 }
 
-export function open(file: Buffer): { type: "L" | "D"; plain: Buffer } {
+export function open(file: Buffer): { type: "L" | "D" | "F"; plain: Buffer } {
   if (!file.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("Not an NDA-ERMS backup file");
-  const type = String.fromCharCode(file[MAGIC.length]!) as "L" | "D";
+  const type = String.fromCharCode(file[MAGIC.length]!) as "L" | "D" | "F";
   const o = MAGIC.length + 1;
   const d = crypto.createDecipheriv("aes-256-gcm", key(), file.subarray(o, o + 12));
   d.setAAD(Buffer.concat([MAGIC, Buffer.from(type)]));
   d.setAuthTag(file.subarray(file.length - 16));
   return { type, plain: Buffer.concat([d.update(file.subarray(o + 12, file.length - 16)), d.final()]) }; // throws if tampered
+}
+
+const annexureDir = () => path.resolve(env.STORAGE_DIR, "annexures");
+const companionOf = (backupFile: string) => `${backupFile}.files`;
+
+/**
+ * Annexure FILES live on disk (not in the database), so the database dump alone cannot restore them. Each backup therefore
+ * writes an encrypted companion archive (type "F") holding every annexure file referenced by AnnexureFile rows, with its
+ * recorded SHA-256. A referenced file that is missing/corrupt on disk is listed in the manifest, never silently skipped.
+ */
+export async function buildAnnexureArchive(): Promise<{ plain: Buffer; files: number; missing: string[] } | null> {
+  const rows = await prisma.annexureFile.findMany({ select: { id: true, storedName: true, sha256: true, sizeBytes: true } });
+  if (rows.length === 0) return null;
+  const files: { storedName: string; sha256: string; sizeBytes: number; b64: string }[] = [];
+  const missing: string[] = [];
+  for (const r of rows) {
+    try {
+      const buf = await fs.readFile(path.join(annexureDir(), path.basename(r.storedName)));
+      if (sha256(buf) !== r.sha256) { missing.push(`${r.id} (hash differs)`); continue; }
+      files.push({ storedName: r.storedName, sha256: r.sha256, sizeBytes: buf.length, b64: buf.toString("base64") });
+    } catch { missing.push(`${r.id} (file missing)`); }
+  }
+  const manifest = { format: "nda-erms-annexures-1", createdAt: new Date().toISOString(), expected: rows.length, missing, files: files.map(({ b64: _b, ...m }) => m) };
+  return { plain: zlib.gzipSync(Buffer.from(JSON.stringify({ manifest, files }))), files: files.length, missing };
+}
+
+/** Write the archive's files into `targetDir` (never the live directory unless explicitly allowed). Hash-checks every file. */
+export async function restoreAnnexureArchive(backupFile: string, targetDir: string, opts: { allowLive?: boolean } = {}) {
+  if (path.resolve(targetDir) === annexureDir() && !opts.allowLive) throw new Error("Refusing to restore annexure files over the live storage directory without --replace-live-database");
+  const { type, plain } = open(await fs.readFile(companionOf(backupFile)));
+  if (type !== "F") throw new Error("Not an annexure archive");
+  const { manifest, files } = JSON.parse(zlib.gunzipSync(plain).toString("utf8")) as { manifest: { expected: number; missing: string[] }; files: { storedName: string; sha256: string; b64: string }[] };
+  await fs.mkdir(targetDir, { recursive: true });
+  for (const f of files) {
+    const buf = Buffer.from(f.b64, "base64");
+    if (sha256(buf) !== f.sha256) throw new Error(`Annexure archive entry ${f.storedName} fails its SHA-256 check`);
+    await fs.writeFile(path.join(targetDir, path.basename(f.storedName)), buf, { mode: 0o600 });
+  }
+  return { restored: files.length, expected: manifest.expected, missing: manifest.missing };
 }
 
 const backupDir = () => path.resolve(env.STORAGE_DIR, "backups");
@@ -86,6 +125,8 @@ export async function runBackup(kind: "MANUAL" | "SCHEDULED", requestedById?: st
     const sealed = seal(payload.type, payload.plain);
     const file = path.join(backupDir(), `nda-erms-${new Date().toISOString().replace(/[:.]/g, "-")}-${rec.id.slice(0, 8)}.ndabak`);
     await fs.writeFile(file, sealed, { mode: 0o600 });
+    const arch = await buildAnnexureArchive();
+    if (arch) await fs.writeFile(companionOf(file), seal("F", arch.plain), { mode: 0o600 });
     const done = await prisma.backupRecord.update({ where: { id: rec.id }, data: { state: "SUCCEEDED", finishedAt: new Date(), filePath: file, sizeBytes: BigInt(sealed.length), sha256: sha256(sealed) } });
     await verifyBackup(done.id).catch(() => undefined); // verification is its own recorded step
     return prisma.backupRecord.findUniqueOrThrow({ where: { id: rec.id } });
@@ -112,6 +153,12 @@ export async function verifyBackup(id: string): Promise<{ ok: boolean; detail: s
       for (const [t, c] of Object.entries(meta.counts)) if ((seen[t] ?? 0) !== c) return { ok: false, detail: `Row count mismatch in ${t}: manifest ${c}, file ${seen[t] ?? 0}` };
       detail = `OK: ${Object.keys(meta.counts).length} tables, ${lines.length - 1} rows`;
     }
+    const comp = await fs.readFile(companionOf(rec.filePath)).catch(() => null);
+    if (comp) {
+      const a = open(comp); // authenticated decrypt
+      const m = (JSON.parse(zlib.gunzipSync(a.plain).toString("utf8")) as { manifest: { files: unknown[]; missing: string[] } }).manifest;
+      detail += `; annexure files: ${m.files.length}${m.missing.length ? `, ${m.missing.length} referenced but missing/corrupt on disk` : ""}`;
+    }
     await prisma.backupRecord.update({ where: { id }, data: { verifiedAt: new Date() } });
     return { ok: true, detail };
   } catch (e) {
@@ -125,7 +172,7 @@ export async function applyRetention(days: number, keepMin = 3) {
   const cutoff = Date.now() - days * 86_400_000;
   let removed = 0;
   for (const b of all.slice(keepMin)) {
-    if (b.startedAt.getTime() < cutoff && b.filePath) { await fs.rm(b.filePath, { force: true }); await prisma.backupRecord.update({ where: { id: b.id }, data: { state: "CANCELLED", filePath: null, error: "expired by retention policy" } }); removed++; }
+    if (b.startedAt.getTime() < cutoff && b.filePath) { await fs.rm(b.filePath, { force: true }); await fs.rm(companionOf(b.filePath), { force: true }); await prisma.backupRecord.update({ where: { id: b.id }, data: { state: "CANCELLED", filePath: null, error: "expired by retention policy" } }); removed++; }
   }
   return removed;
 }
