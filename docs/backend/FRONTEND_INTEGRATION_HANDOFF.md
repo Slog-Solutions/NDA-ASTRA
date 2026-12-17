@@ -94,6 +94,60 @@ Statuses: `PROPOSED → APPROVED | REJECTED`, `APPROVED → APPLIED`, `PROPOSED|
 ### G. Document renderer
 No contract change. Hindi/Devanagari now renders correctly in PDF titles, headers, meta and mixed cells; HTML exports embed the font.
 
+## Phase III contracts — academic configuration (verified by `tests/academicMasters.test.ts`, `spec.test.ts`, `phase2.test.ts`, `integration.test.ts`)
+All values below are **fictional documentation values**. Pagination envelope everywhere: `{ items, page, pageSize, total, pages }` (`?page=&pageSize=&q=`). Errors: `{ error: { code, message, details?, requestId } }`. All mutating calls need the `X-CSRF-Token` header (from `GET /auth/me` → `csrfToken`).
+
+### H. Generic master resources (streams, courses, years, semesters, squadrons, **departments**, classes, subjects, examination types)
+Mounted at `/api/v1/masters/{academic-streams|courses|academic-years|semesters|squadrons|departments|classes|subjects}` and `/api/v1/examination-types`. Read = `academic.read` (subjects: `subject.read`; examination types: `examination.read`); write = `academic.manage` (subjects: `subject.manage`; examination types: `examination.manage`). Instructors/cadets get **403** on writes.
+
+| Verb | Path | Notes |
+|---|---|---|
+| `GET` | `/masters/<res>?q=&active=true|false&page=&pageSize=` + **filters** | filters (exact match, new): `subjects?departmentId=`, `courses?streamId=`, `classes?courseId=&semesterId=`, `semesters?academicYearId=` |
+| `GET` | `/masters/<res>/:id` | 404 `NOT_FOUND` |
+| `POST` | `/masters/<res>` | 201; **duplicate `code` → 409 `CONFLICT`**; empty/over-long fields → 400 `VALIDATION_ERROR` |
+| `PATCH` | `/masters/<res>/:id` | partial update; send `{ "active": false }` to deactivate |
+| — | there is **no DELETE** | history must survive; deactivate instead (a `DELETE` returns 404) |
+
+Create bodies — department/stream/squadron/exam type: `{ "code": "DEPT-X", "name": "Example Department", "active": true }` (code ≤30, name ≤120). Course: `+ "streamId": "<id>"|null, "startYear": 2026`. Semester: `{ academicYearId, number 1-12, label, startDate?, endDate? }`. Class: `{ code, name, courseId, semesterId? }` (unknown `courseId` → 4xx FK error). Subject: `{ code, name ≤160, departmentId?|null, active? }`.
+- **Departments** list rows include `_count: { subjects, faculty }` so the UI can show usage before deactivating. Deactivating keeps the department attached to its subjects/faculty (history preserved); inactive masters are refused for *new* assessments (`INACTIVE_MASTER`).
+- **Subjects** list rows include `_count: { curricula }`. **A subject master carries no credits.** Credits exist only on a curriculum row (§I); show "Not mapped to a curriculum" (never `0`) when `_count.curricula === 0`.
+- Audit: every create/update writes `<Entity>.created|updated`.
+- Empty state: no departments → show "No departments defined" with a *Create department* action (the endpoint above); do not block subject creation (`departmentId` is optional).
+- **Course ↔ stream:** the schema allows **one optional stream per course** (`AcademyCourse.streamId`). Whether an academy intake may span several streams is NDA decision #1 (pending) — do not offer multi-stream selection; if NDA confirms it, a join table + migration will be added without touching existing records.
+
+### I. Curriculum (credits live here)
+`/api/v1/masters/curricula` — read `subject.read`, write `subject.manage`.
+- `GET /curricula` → `{ items:[{ id, streamId, version, label, status: "DRAFT"|"CONFIRMED"|..., stream:{code,name}, _count:{subjects} }] }`
+- `GET /curricula/:id` → adds `subjects:[{ id, subjectId, semesterId, credits, isElective, subject:{code,name}, semester:{label,number} }]` and `creditsBySemester:{ "1": 12.5 }`.
+- `POST /curricula` `{ streamId, label, effectiveFrom? }` → 201, **version auto-increments per stream, status `DRAFT`**.
+- `POST /curricula/:id/subjects` `{ semesterId, subjectId, credits (>0, ≤30), isElective? }` → 201. Errors: 409 duplicate (same subject+semester in this curriculum), 422 `SUBJECT_INACTIVE`, 404, **409 `CURRICULUM_FROZEN`** if not DRAFT.
+- `PATCH /curricula/:id/subjects/:rowId` `{ credits?, isElective? }`, `DELETE …/:rowId` — DRAFT only.
+- `POST /curricula/:id/confirm` `{ reason (≥5) }` → `CONFIRMED`; **422 `CURRICULUM_EMPTY`** with no rows. A confirmed curriculum is immutable history: create a new version for changes. Result runs snapshot the credits they used, so later versions never alter published results.
+- **Theory / practical:** there is no separate "component" table. A subject with theory and practical parts is modelled as **several `Assessment`s of the same subject/class/semester** (e.g. title `Theory`, title `Practical`, optional `category`), each with its own `maxMarks` and `weightage`; the sum of weightages per subject/class/semester may not exceed 100 (`422 WEIGHTAGE_EXCEEDED`). Credits stay one number per subject per curriculum. The compile step combines the assessments by weightage; no NDA-specific formula is assumed. If NDA requires separate pass thresholds per component, that is a new decision (not invented here).
+
+### J. Grading policies (no NDA policy ships; nothing is auto-created)
+`/api/v1/grading-policies` (alias `/api/v1/policies`): read `grading.read`, write `grading.configure`.
+- `GET /versions?status=&code=` · `GET /versions/:id` · `POST /versions` `{ policyCode, name, kind="GRADING", authority (≥5), mode="ABSOLUTE", roundingDecimals 0-4, roundingMode, bands:[{ grade, minPercent, maxPercent?, gradePoint, isPass }], config?, effectiveFrom?, effectiveTo? }` → DRAFT; **422 `POLICY_INVALID`** with `details` listing overlaps/gaps/duplicates. `PATCH /versions/:id` (DRAFT only) · `POST /versions/:id/validate` · `POST /versions/:id/confirm {reason ≥10}` (one-way; `usableForFinalResults` becomes true) · `POST /versions/:id/retire {reason}`.
+- `GET|POST /assignments`, `POST /assignments/:id/end` bind a CONFIRMED version to a subject/stream/semester with effective dates.
+- `RELATIVE` mode is accepted as data but **blocks compilation** (policy-blocked, #3/#32). Show it as "not available".
+- Empty state: no confirmed policy → compilation returns a structured `POLICY_CONFIGURATION_REQUIRED` refusal; show it, never a fake grade.
+
+### K. Class allotment
+`/api/v1/allotment` — all need `class.allocate` (RESULT_ADMIN/EXAM_ADMIN-level roles).
+- Rules: `GET /rules?academicYearId=&courseId=&status=` · `POST /rules` `{ name, academicYearId, courseId, semesterId?, targetClassId, priority 1-10000 (default 100), maxCapacity?, criteria:{ squadronIds?:[id], order?:"ACADEMY_NUMBER"|"NAME" } }` (DRAFT; 422 `COURSE_MISMATCH|SEMESTER_MISMATCH|YEAR_MISMATCH|INVALID_TARGET_CLASS`) · `PATCH /rules/:id` (DRAFT only, else 409 `RULE_IMMUTABLE`) · `POST /rules/:id/confirm {authority ≥5, reason ≥5}` (**author ≠ confirmer**, 403) · `POST /rules/:id/retire {reason}`.
+- Plan: `POST /preview {academicYearId, courseId, semesterId?}` → 201 `{ run, eligible, summary:{toAllocate,alreadyPlaced,unallocated}, canCommit, notice? }`; **422 `POLICY_CONFIGURATION_REQUIRED`** when no rule exists. A preview from DRAFT rules has `canCommit:false`.
+- `GET /runs` · `GET /runs/:id` · `POST /runs/:id/commit {reason ≥5}` (atomic, re-validated, stale-plan rejected, history kept) · `POST /runs/:id/discard`.
+- **Manual override:** `POST /cadets/:id/allocate` (alias `PATCH /cadets/:id/class-allocation`) `{ classGroupId, academicYearId, reason ≥3 }` — cadet must be ACTIVE and the class active, same course/year; closes the previous allocation (history preserved). Capacity is enforced only through a rule's `maxCapacity` during automatic allotment.
+
+### L. Result lifecycle & publication
+`POST /results` (compile; `idempotencyKey` required) → `POST /results/:id/advance { to, note?, approvalRef? }` through `COMPILED → UNDER_REVIEW → APPROVED → PUBLISHED` (`results.review` / `results.approve` / `results.publish`). Rejections to display: `ILLEGAL_TRANSITION` (409), `POLICY_CONFIGURATION_REQUIRED` (422), `BLOCKING_ISSUES` (422, `details.blocking[]`), `STALE_RESULT_RUN` (409 — marks changed since compile; recompile), `FORBIDDEN` for compiler = approver (separation of duties), moderation gate `MODERATION_REQUIRED` when `results.moderation_required`. Publishing again for the same scope creates a **newer version**; the previous one is superseded, never edited (see §E for amendments).
+
+### M. Backup management (technical administrator; `backups.read` / `backups.execute`)
+`GET /admin/backups` · `POST /admin/backups` (runs a backup now) · `POST /admin/backups/:id/verify` · `POST /admin/backups/apply-retention`. A backup now also writes an encrypted **annexure companion** (`<file>.files`); `verify` reports e.g. `OK: 86 tables, 2,275 rows; annexure files: 12`, and `, N referenced but missing/corrupt on disk` when files were lost. **There is no restore endpoint by design** — restore is the CLI (`pnpm --filter @nda/api restore -- --file … --target <scratch-db-url> --yes [--annexure-dir <dir>]`); the UI must say so.
+
+### N. Contract review of the current frontend (done, no redesign)
+All 67 distinct `apiRequest` paths used by `apps/web` were compared with the backend route index (plus factory-generated import and allotment confirm/retire routes): **no contract mismatch found**. Phase II endpoints (§A–§F: three CSV importers, adjustments, amendments, annexures, moderation policy) are **not yet called by any frontend screen**.
+
 ## Not available yet
  (frontend must show an honest unavailable state)
 Certificate Key signing (501 by design); applying moderation adjustments until a policy authority is recorded (`POLICY_BLOCKED`); relative grading; Torch List / Best-5 reports; Migration Certificate and ADBD papers; external result publication. See `docs/FINAL_SYSTEM_READINESS_REPORT.md`.

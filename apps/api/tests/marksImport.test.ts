@@ -99,6 +99,18 @@ describe("bulk marks import — hardening", () => {
   });
   const entriesCount = () => prisma.marksEntry.count({ where: { assessmentId: g.assessment.id } });
 
+  it("decimal precision: more than 2 decimals is refused in preview, commit and manual entry (never silently rounded)", async () => {
+    const p = await a.post(`${base}/import/preview`, { csv: hc([`${gnos[0]},41.456,`, `${gnos[1]},41.45,`]) });
+    expect(p.status).toBe(200);
+    expect(p.body.rows[0].errors.map((e: any) => e.code)).toContain("PRECISION");
+    expect(p.body.rows[1].errors).toHaveLength(0);
+    expect(p.body.canCommit).toBe(false);
+    expect((await a.post(`${base}/import/commit`, { csv: hc([`${gnos[0]},41.456,`]), stateToken: p.body.stateToken })).status).toBeGreaterThanOrEqual(400);
+    const manual = await a.put(`${base}/entries`, { entries: [{ cadetId: g.cadets[0]!.id, marks: 41.456 }] });
+    expect(manual.status).toBeGreaterThanOrEqual(400);
+    expect(await prisma.marksEntry.count({ where: { assessmentId: g.assessment.id, cadetId: g.cadets[0]!.id } })).toBe(0);
+  });
+
   it("classifies every kind of bad row", async () => {
     const outsider = await prisma.cadet.create({ data: { academyNumber: `ITEST-OUT-${g.t}`, fullName: "ITEST outsider", isDemo: true } }); // exists, but not in this class
     const p = await a.post(`${base}/import/preview`, { csv: hc([`NOPE-1,10,`, `${gnos[0]},10,`, `${gnos[0]},11,`, `${gnos[1]},-3,`, `${gnos[1]},abc,`, `${gnos[2]},51,`, `${gnos[2]},,PRESENT`, `${gnos[2]},5,ABSENT`, `${outsider.academyNumber},9,`, `=1+1,5,`]) });
