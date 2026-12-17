@@ -132,6 +132,7 @@ export interface CadetWizardMasterData {
     active?: boolean;
     course?: { code: string } | null;
     semester?: { label: string } | null;
+    _count?: { allocations?: number };
   }[];
   semesters?: {
     id: string;
@@ -996,9 +997,28 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
           {step === 5 && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-[#FAF7F2] dark:bg-[#281D1A] border border-[#E8DDCE] dark:border-[#3D2C28] space-y-2.5">
-                <h4 className="font-serif font-bold text-sm text-[#761C2C] dark:text-[#D4AF37]">
-                  Cadet Verification Summary
-                </h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-serif font-bold text-sm text-[#761C2C] dark:text-[#D4AF37]">
+                    Cadet Verification Summary
+                  </h4>
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    {[
+                      [1, "Edit Academy"],
+                      [2, "Edit Personal"],
+                      [3, "Edit Academic"],
+                      [4, "Edit Education"],
+                    ].map(([sNum, label]) => (
+                      <button
+                        key={sNum}
+                        type="button"
+                        onClick={() => { setErrorMsg(""); setStep(Number(sNum)); }}
+                        className="px-2 py-0.5 rounded border border-[#D5C6B5] bg-white hover:border-[#761C2C] text-[#761C2C] font-medium"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11.5px]">
                   <div>
                     <span className="text-[#8C7A6B]">Academy Number:</span>{" "}

@@ -227,6 +227,7 @@ export const CadetRegistryPage: React.FC = () => {
                 error={c.listError}
                 onRetry={c.refetch}
                 hasActiveFilters={hasActiveFilters}
+                masterData={c.masterData}
               />
             </section>
           )}
@@ -242,6 +243,8 @@ export const CadetRegistryPage: React.FC = () => {
         isOpen={drawerOpen}
         summary={summary}
         cadet={c.selectedCadet}
+        masterData={c.masterData}
+        canReadAudit={can("audit.read")}
         isLoading={c.isLoadingDetail}
         error={c.detailError}
         onClose={closeProfile}
@@ -273,6 +276,14 @@ export const CadetRegistryPage: React.FC = () => {
         onClose={() => { setIsEditDrawerOpen(false); setActiveCadetForDrawer(null); }}
         cadet={activeCadetForDrawer}
         masterData={c.masterData}
+        canChangeStatus={can("cadet.status_change")}
+        canManageClass={can("class.allocate")}
+        canReadAudit={can("audit.read")}
+        onManageClass={(cad) => {
+          setIsEditDrawerOpen(false);
+          setActiveCadetForDrawer(cad);
+          setIsClassDrawerOpen(true);
+        }}
         onSuccess={() => { void c.refetch(); }}
       />
 

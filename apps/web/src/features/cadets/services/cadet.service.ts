@@ -49,6 +49,24 @@ export async function fetchCadetById(id: string): Promise<CadetDetail> {
   return apiRequest<CadetDetail>(`/api/v1/cadets/${encodeURIComponent(id)}`);
 }
 
+export async function fetchCadetAcademicHistory(id: string): Promise<{
+  id: string;
+  academyNumber: string;
+  fullName: string;
+  enrollments: { id: string; fromDate: string; toDate?: string | null; stream: { code: string; name: string } }[];
+  allocations: { id: string; fromDate: string; toDate?: string | null; method?: string; reason?: string; classGroup: { code: string; name: string }; academicYear: { label: string } }[];
+  statusHistory: { id: string; fromStatus?: string | null; toStatus: string; reason: string; effectiveOn?: string | null; createdAt: string }[];
+  publishedResults: { examination: string; publishedAt?: string | null; sgpa?: number; cgpa?: number; result?: string; [k: string]: unknown }[];
+}> {
+  return apiRequest(`/api/v1/cadets/${encodeURIComponent(id)}/academic-history`);
+}
+
+export async function fetchCadetAudit(id: string): Promise<{
+  items: { id: string; action: string; actorId?: string | null; actorRole?: string | null; reason?: string | null; at: string }[];
+}> {
+  return apiRequest(`/api/v1/cadets/${encodeURIComponent(id)}/audit`);
+}
+
 export async function createCadet(data: {
   academyNumber: string;
   fullName: string;
@@ -82,6 +100,17 @@ export async function updateCadet(
   data: Partial<CadetDetail> & {
     courseId?: string | null;
     squadronId?: string | null;
+    personal?: {
+      state?: string | null;
+      country?: string | null;
+      hindiStudied?: boolean | null;
+    };
+    school?: {
+      schoolName: string;
+      board?: string;
+      state?: string;
+      yearPassed?: number;
+    };
   },
 ): Promise<CadetListItem> {
   return apiRequest<CadetListItem>(`/api/v1/cadets/${id}`, {
@@ -157,6 +186,7 @@ export async function fetchMasterDropdowns() {
       active?: boolean;
       course?: { code: string } | null;
       semester?: { label: string } | null;
+      _count?: { allocations?: number };
     }>("classes"),
     get<{
       id: string;

@@ -24,6 +24,11 @@ interface CadetTableProps {
   error?: string | null;
   onRetry?: () => void;
   hasActiveFilters?: boolean;
+  masterData?: {
+    streams: { id: string; code: string; name: string }[];
+    courses: { id: string; code: string; name: string; streamId?: string | null; stream?: { code: string; name: string } | null }[];
+    classes: { id: string; code: string; name: string; semester?: { label: string } | null }[];
+  };
 }
 
 const STATUS_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
@@ -82,7 +87,7 @@ const iconBtn = "p-1.5 rounded-md text-[#6B5B51] hover:bg-[#F3E9D8] hover:text-[
 export const CadetTable: React.FC<CadetTableProps> = ({
   cadets, total, page, pageSize, totalPages, onPageChange, onPageSizeChange, selectedCadetId,
   onViewCadet, onEditCadet, onManageClass, onExportSelected, sortBy, sortDir, onSort,
-  isLoading, error, onRetry, hasActiveFilters,
+  isLoading, error, onRetry, hasActiveFilters, masterData,
 }) => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [menuId, setMenuId] = useState<string | null>(null);
@@ -132,8 +137,8 @@ export const CadetTable: React.FC<CadetTableProps> = ({
               <th scope="col" className="py-3 px-2 w-14 uppercase tracking-wider font-semibold">Photo</th>
               <th scope="col" className="py-3 px-3"><SortHeader label="Academy No." k="academyNumber" sortBy={sortBy} sortDir={sortDir} onSort={onSort} /></th>
               <th scope="col" className="py-3 px-3"><SortHeader label="Cadet Name" k="fullName" sortBy={sortBy} sortDir={sortDir} onSort={onSort} /></th>
-              <th scope="col" className="py-3 px-3 uppercase tracking-wider font-semibold">Course</th>
-              <th scope="col" className="py-3 px-3 uppercase tracking-wider font-semibold">Class</th>
+              <th scope="col" className="py-3 px-3 uppercase tracking-wider font-semibold">Course &amp; Stream</th>
+              <th scope="col" className="py-3 px-3 uppercase tracking-wider font-semibold">Class &amp; Semester</th>
               <th scope="col" className="py-3 px-3 uppercase tracking-wider font-semibold">Squadron</th>
               <th scope="col" className="py-3 px-3"><SortHeader label="Status" k="status" sortBy={sortBy} sortDir={sortDir} onSort={onSort} /></th>
               <th scope="col" className="py-3 px-3 text-center uppercase tracking-wider font-semibold">Actions</th>
@@ -164,7 +169,15 @@ export const CadetTable: React.FC<CadetTableProps> = ({
               cadets.map((c, idx) => {
                 const checked = selectedIds.has(c.id);
                 const active = selectedCadetId === c.id;
-                const cls = c.currentClass?.name ?? c.allocations?.[0]?.classGroup?.name;
+                const clsObj = c.currentClass ?? c.allocations?.[0]?.classGroup;
+                const cls = clsObj?.name;
+                const courseMaster = c.course?.code ? masterData?.courses.find((x) => x.code === c.course?.code) : null;
+                const streamCode =
+                  c.course?.stream?.code ??
+                  courseMaster?.stream?.code ??
+                  (courseMaster?.streamId ? masterData?.streams.find((s) => s.id === courseMaster.streamId)?.code : null);
+                const classMaster = clsObj?.code ? masterData?.classes.find((x) => x.code === clsObj.code) : null;
+                const semLabel = classMaster?.semester?.label ?? null;
                 return (
                   <tr
                     key={c.id}
@@ -180,9 +193,21 @@ export const CadetTable: React.FC<CadetTableProps> = ({
                       <span className="font-semibold">{c.fullName}</span>
                       {c.fullNameHindi && <span lang="hi" className="block text-[11.5px] text-[#6B5B51] leading-tight">{c.fullNameHindi}</span>}
                     </td>
-                    <td className="px-3 text-[#4A3B32] whitespace-nowrap">{c.course?.code ?? "—"}</td>
+                    <td className="px-3 text-[#4A3B32] whitespace-nowrap">
+                      <span className="font-medium">{c.course ? `${c.course.code} — ${c.course.name}` : "—"}</span>
+                      {streamCode && <span className="block text-[11px] text-[#6B5B51]">{streamCode}</span>}
+                    </td>
                     <td className="px-3 whitespace-nowrap">
-                      {cls ? <span className="inline-block px-2 py-0.5 rounded-md bg-[#FBF3DF] border border-[#E6D3A6] text-[#6B4E12] text-[11.5px] font-semibold">{cls}</span> : <span className="text-[#8C7A6B]">Not allotted</span>}
+                      {cls ? (
+                        <>
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-[#FBF3DF] border border-[#E6D3A6] text-[#6B4E12] text-[11.5px] font-semibold">
+                            {clsObj?.code ? `${clsObj.code} — ${cls}` : cls}
+                          </span>
+                          {semLabel && <span className="block text-[11px] text-[#6B5B51] mt-0.5">{semLabel}</span>}
+                        </>
+                      ) : (
+                        <span className="text-[#8C7A6B]">Unassigned</span>
+                      )}
                     </td>
                     <td className="px-3 text-[#4A3B32] whitespace-nowrap">{c.squadron?.name ?? "—"}</td>
                     <td className="px-3 whitespace-nowrap"><StatusPill status={c.status} /></td>

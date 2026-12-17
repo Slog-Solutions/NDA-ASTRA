@@ -10,11 +10,17 @@ export interface CadetListItem {
     id: string;
     code: string;
     name: string;
+    streamId?: string | null;
     stream?: { id: string; code: string; name: string } | null;
   } | null;
   allocations?: {
-    classGroup?: { id: string; code: string; name: string } | null;
-    academicYear?: { id: string; label: string } | null;
+    id?: string;
+    classGroupId?: string;
+    academicYearId?: string;
+    method?: string | null;
+    reason?: string | null;
+    classGroup?: { id?: string; code: string; name: string; semesterId?: string | null } | null;
+    academicYear?: { id?: string; label: string } | null;
     fromDate?: string | null;
     toDate?: string | null;
   }[];
@@ -34,6 +40,8 @@ export interface CadetDetail extends CadetListItem {
   fatherName?: string | null;
   dateOfBirth?: string | null;
   dateOfReporting?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
   personal?: {
     state?: string | null;
     country?: string | null;
