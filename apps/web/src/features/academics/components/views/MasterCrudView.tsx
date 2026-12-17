@@ -37,7 +37,7 @@ export interface MasterSpec {
 const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null);
 const mono = "font-mono font-semibold text-[#7A1526] whitespace-nowrap";
 
-export const MASTER_SPECS: Record<"years" | "streams" | "courses" | "semesters" | "squadrons" | "classes", MasterSpec> = {
+export const MASTER_SPECS: Record<"years" | "streams" | "courses" | "semesters" | "departments" | "squadrons" | "classes", MasterSpec> = {
   years: {
     path: "academic-years",
     title: "Academic Years",
@@ -137,6 +137,24 @@ export const MASTER_SPECS: Record<"years" | "streams" | "courses" | "semesters" 
     fields: [
       { key: "code", label: "Code", type: "text", required: true, upper: true },
       { key: "name", label: "Squadron name", type: "text", required: true },
+    ],
+  },
+  departments: {
+    path: "departments",
+    title: "Academic Departments",
+    subtitle: "Academic departments used across Subject Masters and Faculty Profiles. Deactivating preserves historical associations.",
+    noun: "departments",
+    singular: "Department",
+    icon: null,
+    hasActive: true,
+    lookups: [],
+    cols: [
+      { header: "Code", cell: (r) => <span className={mono}>{r.code}</span> },
+      { header: "Department name", cell: (r) => <span className="font-semibold">{r.name}</span> },
+    ],
+    fields: [
+      { key: "code", label: "Department code", type: "text", required: true, upper: true, hint: "Example: CSE, MATH, PHY" },
+      { key: "name", label: "Department name", type: "text", required: true, hint: "Example: Computer Science" },
     ],
   },
   classes: {

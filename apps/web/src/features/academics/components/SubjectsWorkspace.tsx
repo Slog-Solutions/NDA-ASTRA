@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Upload, Download, Search, RotateCcw, Eye, Edit2, X, FileText } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Plus, Upload, Download, Search, RotateCcw, Eye, Edit2, X, FileText, Building2, Award, ArrowRight } from "lucide-react";
 import type { SubjectItem, SubjectFilterParams, StreamItem, SemesterItem, SubjectMapping } from "../types/academic.types";
 import {
-  createSubject, updateSubject, mapSubjectToCurriculum, updateMappingCredits, type CurriculumOption,
+  createSubject, updateSubject, mapSubjectToCurriculum, updateMappingCredits, fetchDepartments, fetchCurriculumOptions, type CurriculumOption,
 } from "../services/academic.service";
+import { useAuth } from "../../../context/AuthContext";
 import { apiRequest, errorMessage } from "../../../lib/api";
 import { EmptyState, FieldLabel, NotConfigured, Overlay, Pager, StatusPill, ghostBtn, iconBtn, inputCls, primaryBtn } from "../../../components/NdaUi";
 
@@ -56,16 +58,23 @@ const SubjectForm: React.FC<{
   subject: SubjectItem | null;
   departments: Props["departments"];
   curricula: CurriculumOption[];
+  streams: StreamItem[];
   semesters: SemesterItem[];
   onClose: () => void;
   onSaved: (msg: string) => void;
-}> = ({ subject, departments, curricula, semesters, onClose, onSaved }) => {
+  onMastersUpdated: () => void;
+}> = ({ subject, departments, curricula, streams, semesters, onClose, onSaved, onMastersUpdated }) => {
+  const navigate = useNavigate();
+  const { permissions } = useAuth();
+  const canAcademicManage = permissions.includes("academic.manage");
   const editing = !!subject;
   const [code, setCode] = useState(subject?.code ?? "");
   const [name, setName] = useState(subject?.name ?? "");
+  const [localDepts, setLocalDepts] = useState(departments);
+  const [localCurricula, setLocalCurricula] = useState(curricula);
   const [departmentId, setDepartmentId] = useState(subject?.department?.id ?? "");
   const [active, setActive] = useState(subject ? subject.status === "ACTIVE" : true);
-  const draft = curricula.filter((c) => c.status === "DRAFT");
+  const draft = localCurricula.filter((c) => c.status === "DRAFT");
   const [curriculumId, setCurriculumId] = useState("");
   const [semesterId, setSemesterId] = useState("");
   const [credits, setCredits] = useState("");
@@ -74,6 +83,75 @@ const SubjectForm: React.FC<{
   const [err, setErr] = useState<string | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+
+  // Nested quick-create modals (preserve unsaved subject form values)
+  const [deptModalOpen, setDeptModalOpen] = useState(false);
+  const [deptCode, setDeptCode] = useState("");
+  const [deptName, setDeptName] = useState("");
+  const [deptErr, setDeptErr] = useState<string | null>(null);
+  const [deptBusy, setDeptBusy] = useState(false);
+
+  const [currModalOpen, setCurrModalOpen] = useState(false);
+  const [currStreamId, setCurrStreamId] = useState(streams[0]?.id ?? "");
+  const [currLabel, setCurrLabel] = useState("");
+  const [currErr, setCurrErr] = useState<string | null>(null);
+  const [currBusy, setCurrBusy] = useState(false);
+
+  useEffect(() => { setLocalDepts(departments); }, [departments]);
+  useEffect(() => { setLocalCurricula(curricula); }, [curricula]);
+
+  const handleQuickCreateDept = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deptCode.trim() || !deptName.trim()) {
+      setDeptErr("Department code and name are required.");
+      return;
+    }
+    setDeptBusy(true);
+    setDeptErr(null);
+    try {
+      const created = await apiRequest<{ id: string; code: string; name: string }>("/api/v1/masters/departments", {
+        method: "POST",
+        body: JSON.stringify({ code: deptCode.trim().toUpperCase(), name: deptName.trim(), active: true }),
+      });
+      const updated = await fetchDepartments();
+      setLocalDepts(updated);
+      setDepartmentId(created.id);
+      onMastersUpdated();
+      setDeptModalOpen(false);
+      setDeptCode("");
+      setDeptName("");
+    } catch (ex) {
+      setDeptErr(errorMessage(ex, "Could not create department"));
+    } finally {
+      setDeptBusy(false);
+    }
+  };
+
+  const handleQuickCreateCurriculum = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currStreamId || !currLabel.trim()) {
+      setCurrErr("Academic stream and curriculum label are required.");
+      return;
+    }
+    setCurrBusy(true);
+    setCurrErr(null);
+    try {
+      const created = await apiRequest<{ id: string }>("/api/v1/masters/curricula", {
+        method: "POST",
+        body: JSON.stringify({ streamId: currStreamId, label: currLabel.trim() }),
+      });
+      const updated = await fetchCurriculumOptions();
+      setLocalCurricula(updated);
+      setCurriculumId(created.id);
+      onMastersUpdated();
+      setCurrModalOpen(false);
+      setCurrLabel("");
+    } catch (ex) {
+      setCurrErr(errorMessage(ex, "Could not create draft curriculum"));
+    } finally {
+      setCurrBusy(false);
+    }
+  };
 
   const wantsMapping = !!(curriculumId || semesterId || credits);
 
@@ -137,22 +215,14 @@ const SubjectForm: React.FC<{
         {err && <div role="alert" className="p-3 rounded-lg bg-[#FCE8E6] border border-[#FAD2CF] text-xs text-[#B3261E]">{err}</div>}
 
         <section>
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#7A1526] mb-2">Subject details</h3>
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#7A1526] mb-2">Section A — Subject Identity</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FieldLabel label="Subject code *" error={fieldErr.code} hint="Unique. Duplicates are rejected by the server.">
               <input className={`${inputCls} font-mono uppercase`} value={code} onChange={(e) => setCode(e.target.value)} maxLength={30} />
             </FieldLabel>
-            <FieldLabel label="Department" hint={departments.length === 0 ? "No departments are defined in the master." : undefined}>
-              <select className={inputCls} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                <option value="">No department</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
+            <FieldLabel label="Subject name *" error={fieldErr.name}>
+              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={160} />
             </FieldLabel>
-            <div className="sm:col-span-2">
-              <FieldLabel label="Subject name *" error={fieldErr.name}>
-                <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={160} />
-              </FieldLabel>
-            </div>
             {editing && (
               <label className="flex items-center gap-2 text-[13px] sm:col-span-2">
                 <input type="checkbox" className="accent-[#7A1526]" checked={active} onChange={(e) => setActive(e.target.checked)} />
@@ -160,6 +230,31 @@ const SubjectForm: React.FC<{
               </label>
             )}
           </div>
+        </section>
+
+        <section>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#7A1526]">Section B — Department Configuration</h3>
+            {canAcademicManage && (
+              <button
+                type="button"
+                onClick={() => { setDeptErr(null); setDeptModalOpen(true); }}
+                className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#7A1526] hover:underline"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>+ Add Department</span>
+              </button>
+            )}
+          </div>
+          <FieldLabel
+            label="Academic Department (optional)"
+            hint={localDepts.length === 0 ? "No academic departments have been configured yet." : undefined}
+          >
+            <select className={inputCls} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+              <option value="">No department</option>
+              {localDepts.map((d) => <option key={d.id} value={d.id}>{d.code} — {d.name}</option>)}
+            </select>
+          </FieldLabel>
         </section>
 
         {editing && subject!.mappings.length > 0 && (
@@ -186,10 +281,38 @@ const SubjectForm: React.FC<{
         )}
 
         <section>
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#7A1526] mb-1">{editing ? "Add to another curriculum (optional)" : "Curriculum mapping (optional)"}</h3>
-          <p className="text-[11.5px] text-[#6B5B51] mb-2">Credits are stored on the curriculum, not on the subject. Leave blank to create the subject without credits; map it later.</p>
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#7A1526] mb-1">
+            {editing ? "Section C — Add to Another Curriculum (Optional)" : "Section C — Curriculum Mapping & Credits (Optional)"}
+          </h3>
+          <p className="text-[11.5px] text-[#6B5B51] mb-2">
+            Subject masters can be created independently. Credits and semester placement are assigned through a curriculum. Theory &amp; Practical components and max marks are configured under <strong>Examinations &rarr; Assessment &amp; Weightage</strong>.
+          </p>
           {draft.length === 0 ? (
-            <p className="text-[12px] p-3 rounded-lg bg-[#FEF7E0] border border-[#FEEFC3] text-[#8A5300]">No DRAFT curriculum exists. Create one in the Curriculum tab before assigning credits.</p>
+            <div className="p-3 rounded-lg bg-[#FEF7E0] border border-[#FEEFC3] text-[#8A5300] space-y-2">
+              <p className="text-[12px]">
+                No DRAFT curriculum exists. Create a draft curriculum to assign credits now, or create the subject first and map it later.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {streams.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { setCurrStreamId(streams[0]?.id ?? ""); setCurrErr(null); setCurrModalOpen(true); }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#7A1526] text-white text-[11.5px] font-semibold hover:bg-[#5E0F1D]"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Create Draft Curriculum</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { onClose(); navigate("/academics/curriculum"); }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#D5C6B5] text-[#50131E] text-[11.5px] font-semibold hover:bg-[#FAF6EE]"
+                >
+                  <span>Go to Curriculum Tab</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <FieldLabel label="Draft curriculum" error={fieldErr.curriculum}>
@@ -214,6 +337,61 @@ const SubjectForm: React.FC<{
           )}
         </section>
       </form>
+
+      {deptModalOpen && (
+        <Overlay
+          title="Add Department"
+          subtitle="Create an academic department without losing your subject details"
+          onClose={() => setDeptModalOpen(false)}
+          footer={
+            <>
+              <button type="button" className={ghostBtn} onClick={() => setDeptModalOpen(false)}>Cancel</button>
+              <button type="submit" form="quick-dept-form" disabled={deptBusy} className={primaryBtn}>
+                {deptBusy ? "Saving..." : "Save Department"}
+              </button>
+            </>
+          }
+        >
+          <form id="quick-dept-form" onSubmit={handleQuickCreateDept} className="space-y-3" noValidate>
+            {deptErr && <div role="alert" className="p-2.5 rounded-lg bg-[#FCE8E6] border border-[#FAD2CF] text-xs text-[#B3261E]">{deptErr}</div>}
+            <FieldLabel label="Department code *" hint="Example: CSE, MATH, PHY">
+              <input className={`${inputCls} font-mono uppercase`} value={deptCode} onChange={(e) => setDeptCode(e.target.value)} maxLength={30} required />
+            </FieldLabel>
+            <FieldLabel label="Department name *" hint="Example: Computer Science">
+              <input className={inputCls} value={deptName} onChange={(e) => setDeptName(e.target.value)} maxLength={120} required />
+            </FieldLabel>
+          </form>
+        </Overlay>
+      )}
+
+      {currModalOpen && (
+        <Overlay
+          title="Create Draft Curriculum"
+          subtitle="Create a DRAFT curriculum for an academic stream to assign subject credits"
+          onClose={() => setCurrModalOpen(false)}
+          footer={
+            <>
+              <button type="button" className={ghostBtn} onClick={() => setCurrModalOpen(false)}>Cancel</button>
+              <button type="submit" form="quick-curr-form" disabled={currBusy} className={primaryBtn}>
+                {currBusy ? "Creating..." : "Create Draft"}
+              </button>
+            </>
+          }
+        >
+          <form id="quick-curr-form" onSubmit={handleQuickCreateCurriculum} className="space-y-3" noValidate>
+            {currErr && <div role="alert" className="p-2.5 rounded-lg bg-[#FCE8E6] border border-[#FAD2CF] text-xs text-[#B3261E]">{currErr}</div>}
+            <FieldLabel label="Academic Stream *">
+              <select className={inputCls} value={currStreamId} onChange={(e) => setCurrStreamId(e.target.value)} required>
+                <option value="">Select stream...</option>
+                {streams.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
+              </select>
+            </FieldLabel>
+            <FieldLabel label="Curriculum Label *" hint="Example: B.Sc. (CS) 2026-27 Curriculum">
+              <input className={inputCls} value={currLabel} onChange={(e) => setCurrLabel(e.target.value)} maxLength={120} required />
+            </FieldLabel>
+          </form>
+        </Overlay>
+      )}
     </Overlay>
   );
 };
@@ -421,7 +599,12 @@ export const SubjectsWorkspace: React.FC<Props> = (p) => {
                 <td className="px-3"><StatusPill active={s.status === "ACTIVE"} /></td>
                 <td className="px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                   <button type="button" className={iconBtn} title="View" aria-label={`View ${s.code}`} onClick={() => setView(s)}><Eye className="w-4 h-4" /></button>
-                  {p.canManage && <button type="button" className={iconBtn} title="Edit" aria-label={`Edit ${s.code}`} onClick={() => setForm({ subject: s })}><Edit2 className="w-4 h-4" /></button>}
+                  {p.canManage && <button type="button" className={iconBtn} title="Edit / Map to Curriculum" aria-label={`Edit ${s.code}`} onClick={() => setForm({ subject: s })}><Edit2 className="w-4 h-4" /></button>}
+                  {p.canManage && s.mappings.length === 0 && (
+                    <button type="button" className={iconBtn} title="Map to Curriculum" aria-label={`Map ${s.code} to curriculum`} onClick={() => setForm({ subject: s })}>
+                      <Award className="w-4 h-4 text-[#7A1526]" />
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -433,9 +616,10 @@ export const SubjectsWorkspace: React.FC<Props> = (p) => {
 
       {form && (
         <SubjectForm
-          subject={form.subject} departments={p.departments} curricula={p.curricula} semesters={p.semesters}
+          subject={form.subject} departments={p.departments} curricula={p.curricula} streams={p.streams} semesters={p.semesters}
           onClose={() => setForm(null)}
           onSaved={(msg) => { setForm(null); setNotice(msg); p.onChanged(); }}
+          onMastersUpdated={p.onChanged}
         />
       )}
       {view && !form && (

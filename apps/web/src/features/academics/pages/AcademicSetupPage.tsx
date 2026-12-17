@@ -71,6 +71,38 @@ export const AcademicSetupPage: React.FC<AcademicSetupPageProps> = ({ initialTab
 
           <AcademicHeaderBanner />
           <AcademicKpiGrid stats={a.stats} error={a.statsError} onCardClick={a.setActiveTab} onRetry={a.refetch} />
+
+          {/* Contextual Configuration Sequence (non-blocking guide) */}
+          <div className="rounded-xl border border-[#E8DDCE] bg-[#FCF9F5] px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-[#50131E] mr-1">Setup Sequence:</span>
+            {([
+              { id: "years", label: "Years" },
+              { id: "streams", label: `Streams (${a.stats?.academicStreams.value ?? 0})` },
+              { id: "courses", label: `Courses (${a.stats?.academyCourses.value ?? 0})` },
+              { id: "semesters", label: `Semesters (${a.semesters.length})` },
+              { id: "departments", label: `Departments (${a.departments.length})` },
+              { id: "subjects", label: `Subjects (${a.stats?.subjects.value ?? 0})` },
+              { id: "classes", label: `Classes (${a.stats?.activeClasses.value ?? 0})` },
+              { id: "curriculum", label: `Curriculum (${a.curricula.length})` },
+              { id: "class-allotment-rules", label: "Allotment Rules" },
+            ] as { id: AcademicTabKey; label: string }[]).map((step, idx) => (
+              <React.Fragment key={step.id}>
+                {idx > 0 && <span className="text-[#B8A99A]" aria-hidden="true">&rarr;</span>}
+                <button
+                  type="button"
+                  onClick={() => a.setActiveTab(step.id)}
+                  className={`px-2 py-0.5 rounded-md transition-colors ${
+                    a.activeTab === step.id
+                      ? "bg-[#7A1526] text-white font-semibold"
+                      : "bg-white border border-[#E8DDCE] text-[#5C4533] hover:border-[#C5A059]"
+                  }`}
+                >
+                  {step.label}
+                </button>
+              </React.Fragment>
+            ))}
+          </div>
+
           <AcademicNavTabs activeTab={a.activeTab} onSelectTab={a.setActiveTab} />
 
           {a.activeTab === "subjects" && (
@@ -87,6 +119,7 @@ export const AcademicSetupPage: React.FC<AcademicSetupPageProps> = ({ initialTab
           {a.activeTab === "streams" && <MasterCrudView spec={MASTER_SPECS.streams} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "courses" && <MasterCrudView spec={MASTER_SPECS.courses} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "semesters" && <MasterCrudView spec={MASTER_SPECS.semesters} canManage={canAcademic} onChanged={a.refetch} />}
+          {a.activeTab === "departments" && <MasterCrudView spec={MASTER_SPECS.departments} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "squadrons" && <MasterCrudView spec={MASTER_SPECS.squadrons} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "classes" && <MasterCrudView spec={MASTER_SPECS.classes} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "curriculum" && <CurriculumView canManage={canSubject} onChanged={a.refetch} />}

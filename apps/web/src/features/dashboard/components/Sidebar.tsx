@@ -72,6 +72,7 @@ const standardNavItems: NavItem[] = [
       { id: "academic-streams", label: "Academic Streams", path: "/academics/streams" },
       { id: "academic-courses", label: "Academy Courses / Batches", path: "/academics/courses" },
       { id: "academic-semesters", label: "Semesters", path: "/academics/semesters" },
+      { id: "academic-departments", label: "Departments", path: "/academics/departments" },
       { id: "academic-subjects", label: "Subjects & Credits", path: "/academics/subjects" },
       { id: "academic-squadrons", label: "Squadrons", path: "/academics/squadrons" },
       { id: "academic-classes", label: "Classes", path: "/academics/classes" },

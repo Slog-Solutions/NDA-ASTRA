@@ -1,5 +1,5 @@
 import React from "react";
-import { CalendarDays, GraduationCap, BookOpen, Calendar, FileText, Shield, Layers, Award, Sliders } from "lucide-react";
+import { CalendarDays, GraduationCap, BookOpen, Calendar, Building2, FileText, Shield, Layers, Award, Sliders } from "lucide-react";
 import type { AcademicTabKey } from "../types/academic.types";
 
 interface Props {
@@ -12,6 +12,7 @@ export const TABS: { id: AcademicTabKey; label: string; crumb: string; icon: Rea
   { id: "streams", label: "Streams", crumb: "Academic Streams", icon: GraduationCap },
   { id: "courses", label: "Courses / Batches", crumb: "Academy Courses / Batches", icon: BookOpen },
   { id: "semesters", label: "Semesters", crumb: "Semesters", icon: Calendar },
+  { id: "departments", label: "Departments", crumb: "Departments", icon: Building2 },
   { id: "subjects", label: "Subjects & Credits", crumb: "Subjects & Credits", icon: FileText },
   { id: "squadrons", label: "Squadrons", crumb: "Squadrons", icon: Shield },
   { id: "classes", label: "Classes", crumb: "Classes", icon: Layers },
@@ -24,7 +25,7 @@ export const TABS: { id: AcademicTabKey; label: string; crumb: string; icon: Rea
  * Labels wrap inside their cell.
  */
 export const AcademicNavTabs: React.FC<Props> = ({ activeTab, onSelectTab }) => (
-  <div role="tablist" aria-label="Academic setup sections" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 bg-white rounded-xl border border-[#E8DDCE] shadow-[0_2px_8px_rgba(61,13,25,0.06)] overflow-hidden">
+  <div role="tablist" aria-label="Academic setup sections" className="grid grid-cols-2 sm:grid-cols-5 min-[1360px]:grid-cols-10 bg-white rounded-xl border border-[#E8DDCE] shadow-[0_2px_8px_rgba(61,13,25,0.06)] overflow-hidden">
     {TABS.map((tab, i) => {
       const Icon = tab.icon;
       const active = activeTab === tab.id;

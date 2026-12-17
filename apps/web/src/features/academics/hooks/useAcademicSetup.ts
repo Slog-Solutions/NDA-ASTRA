@@ -21,7 +21,7 @@ import {
 import { errorMessage } from "../../../lib/api";
 
 export const TAB_KEYS: AcademicTabKey[] = [
-  "years", "streams", "courses", "semesters", "subjects", "squadrons", "classes", "curriculum", "class-allotment-rules",
+  "years", "streams", "courses", "semesters", "departments", "subjects", "squadrons", "classes", "curriculum", "class-allotment-rules",
 ];
 
 const DEFAULT_FILTERS: SubjectFilterParams = {

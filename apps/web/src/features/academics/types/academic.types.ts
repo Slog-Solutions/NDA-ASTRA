@@ -3,6 +3,7 @@ export type AcademicTabKey =
   | "streams"
   | "courses"
   | "semesters"
+  | "departments"
   | "subjects"
   | "squadrons"
   | "classes"

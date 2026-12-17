@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { CheckCircle2, AlertTriangle, Play, RefreshCw } from "lucide-react";
+import { CheckCircle2, AlertTriangle, Play, RefreshCw, Plus, ShieldCheck } from "lucide-react";
 import { apiRequest, errorMessage } from "../../../../lib/api";
+import { FieldLabel, Overlay, ghostBtn, inputCls, primaryBtn } from "../../../../components/NdaUi";
 
 interface AllotmentRule {
   id: string;
@@ -17,6 +18,8 @@ export const AllotmentRulesView: React.FC = () => {
   const [rules, setRules] = useState<AllotmentRule[]>([]);
   const [academicYears, setAcademicYears] = useState<{ id: string; label: string }[]>([]);
   const [courses, setCourses] = useState<{ id: string; code: string; name: string }[]>([]);
+  const [classes, setClasses] = useState<{ id: string; code: string; name: string; courseId?: string; semesterId?: string | null }[]>([]);
+  const [semesters, setSemesters] = useState<{ id: string; label: string; academicYearId?: string }[]>([]);
   const [selectedAy, setSelectedAy] = useState("");
   const [selectedCourse, setSelectedCourse] = useState("");
 
@@ -25,28 +28,53 @@ export const AllotmentRulesView: React.FC = () => {
   const [previewResult, setPreviewResult] = useState<any | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Create Rule modal
+  const [createOpen, setCreateOpen] = useState(false);
+  const [ruleName, setRuleName] = useState("");
+  const [ruleAy, setRuleAy] = useState("");
+  const [ruleCourse, setRuleCourse] = useState("");
+  const [ruleSemester, setRuleSemester] = useState("");
+  const [ruleClass, setRuleClass] = useState("");
+  const [rulePriority, setRulePriority] = useState("100");
+  const [ruleCapacity, setRuleCapacity] = useState("");
+  const [ruleErr, setRuleErr] = useState<string | null>(null);
+  const [ruleBusy, setRuleBusy] = useState(false);
+
+  // Confirm Rule modal
+  const [confirmRuleId, setConfirmRuleId] = useState<string | null>(null);
+  const [authority, setAuthority] = useState("");
+  const [confirmReason, setConfirmReason] = useState("");
+  const [confirmErr, setConfirmErr] = useState<string | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
   const loadData = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const [rulesRes, ayRes, coRes] = await Promise.all([
+      const [rulesRes, ayRes, coRes, clsRes, semRes] = await Promise.all([
         apiRequest<{ items?: AllotmentRule[] }>("/api/v1/allotment/rules"),
         apiRequest<{ items?: { id: string; label: string }[] }>("/api/v1/masters/academic-years?pageSize=50"),
         apiRequest<{ items?: { id: string; code: string; name: string }[] }>("/api/v1/masters/courses?pageSize=50"),
+        apiRequest<{ items?: { id: string; code: string; name: string; courseId?: string; semesterId?: string | null }[] }>("/api/v1/masters/classes?pageSize=200"),
+        apiRequest<{ items?: { id: string; label: string; academicYearId?: string }[] }>("/api/v1/masters/semesters?pageSize=100"),
       ]);
       setRules(rulesRes.items ?? []);
       const ays = ayRes.items ?? [];
       const cos = coRes.items ?? [];
       setAcademicYears(ays);
       setCourses(cos);
+      setClasses(clsRes.items ?? []);
+      setSemesters(semRes.items ?? []);
       if (ays[0] && !selectedAy) setSelectedAy(ays[0].id);
       if (cos[0] && !selectedCourse) setSelectedCourse(cos[0].id);
+      if (ays[0] && !ruleAy) setRuleAy(ays[0].id);
+      if (cos[0] && !ruleCourse) setRuleCourse(cos[0].id);
     } catch (err) {
       setErrorMsg(errorMessage(err));
     } finally {
       setIsLoading(false);
     }
-  }, [selectedAy, selectedCourse]);
+  }, [selectedAy, selectedCourse, ruleAy, ruleCourse]);
 
   useEffect(() => {
     void loadData();
@@ -70,6 +98,62 @@ export const AllotmentRulesView: React.FC = () => {
       setErrorMsg(errorMessage(err));
     } finally {
       setIsPreviewing(false);
+    }
+  };
+
+  const handleCreateRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ruleName.trim() || !ruleAy || !ruleCourse || !ruleClass) {
+      setRuleErr("Rule name, academic year, course, and target class are required.");
+      return;
+    }
+    setRuleBusy(true);
+    setRuleErr(null);
+    try {
+      await apiRequest("/api/v1/allotment/rules", {
+        method: "POST",
+        body: JSON.stringify({
+          name: ruleName.trim(),
+          academicYearId: ruleAy,
+          courseId: ruleCourse,
+          semesterId: ruleSemester || null,
+          targetClassId: ruleClass,
+          priority: Number(rulePriority) || 100,
+          maxCapacity: ruleCapacity ? Number(ruleCapacity) : null,
+        }),
+      });
+      setCreateOpen(false);
+      setRuleName("");
+      setRuleCapacity("");
+      await loadData();
+    } catch (err) {
+      setRuleErr(errorMessage(err, "Could not create rule"));
+    } finally {
+      setRuleBusy(false);
+    }
+  };
+
+  const handleConfirmRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!confirmRuleId || authority.trim().length < 5 || confirmReason.trim().length < 5) {
+      setConfirmErr("Authority citation and confirmation reason (min 5 characters each) are required.");
+      return;
+    }
+    setConfirmBusy(true);
+    setConfirmErr(null);
+    try {
+      await apiRequest(`/api/v1/allotment/rules/${encodeURIComponent(confirmRuleId)}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ authority: authority.trim(), reason: confirmReason.trim() }),
+      });
+      setConfirmRuleId(null);
+      setAuthority("");
+      setConfirmReason("");
+      await loadData();
+    } catch (err) {
+      setConfirmErr(errorMessage(err, "Could not confirm rule"));
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -114,6 +198,14 @@ export const AllotmentRulesView: React.FC = () => {
           >
             <Play className="w-3.5 h-3.5" />
             <span>{isPreviewing ? "Running Preview..." : "Preview Allocation Run"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setRuleErr(null); setCreateOpen(true); }}
+            className={primaryBtn}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create Rule</span>
           </button>
         </div>
       </div>
@@ -183,14 +275,107 @@ export const AllotmentRulesView: React.FC = () => {
                   Target Class: {rule.targetClassId} • Max Capacity: {rule.maxCapacity ?? "Unlimited"}
                 </p>
               </div>
-              <div className="text-right text-xs">
-                <span className="text-[#8C7A6B] block">Priority:</span>
-                <strong className="font-mono">{rule.priority}</strong>
+              <div className="flex items-center gap-3 text-right text-xs">
+                <div>
+                  <span className="text-[#8C7A6B] block">Priority:</span>
+                  <strong className="font-mono">{rule.priority}</strong>
+                </div>
+                {rule.status === "DRAFT" && (
+                  <button
+                    type="button"
+                    onClick={() => { setConfirmRuleId(rule.id); setAuthority(""); setConfirmReason(""); setConfirmErr(null); }}
+                    className={`${ghostBtn} !h-8 !text-xs`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#7A1526]" />
+                    <span>Confirm</span>
+                  </button>
+                )}
               </div>
             </div>
           ))
         )}
       </div>
+
+      {createOpen && (
+        <Overlay
+          title="Create Class Allotment Rule"
+          subtitle="Creates a DRAFT rule validated against active classes, courses, and semesters"
+          onClose={() => setCreateOpen(false)}
+          footer={
+            <>
+              <button type="button" className={ghostBtn} onClick={() => setCreateOpen(false)}>Cancel</button>
+              <button type="submit" form="create-rule-form" disabled={ruleBusy} className={primaryBtn}>
+                {ruleBusy ? "Saving..." : "Save Rule"}
+              </button>
+            </>
+          }
+        >
+          <form id="create-rule-form" onSubmit={handleCreateRule} className="space-y-3" noValidate>
+            {ruleErr && <div role="alert" className="p-2.5 rounded-lg bg-[#FCE8E6] border border-[#FAD2CF] text-xs text-[#B3261E]">{ruleErr}</div>}
+            <FieldLabel label="Rule Name *">
+              <input className={inputCls} value={ruleName} onChange={(e) => setRuleName(e.target.value)} maxLength={120} placeholder="e.g. Course 154 Sem I Class A" />
+            </FieldLabel>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FieldLabel label="Academic Year *">
+                <select className={inputCls} value={ruleAy} onChange={(e) => { setRuleAy(e.target.value); setRuleSemester(""); }}>
+                  <option value="">Select...</option>
+                  {academicYears.map((y) => <option key={y.id} value={y.id}>{y.label}</option>)}
+                </select>
+              </FieldLabel>
+              <FieldLabel label="Course *">
+                <select className={inputCls} value={ruleCourse} onChange={(e) => { setRuleCourse(e.target.value); setRuleClass(""); }}>
+                  <option value="">Select...</option>
+                  {courses.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+                </select>
+              </FieldLabel>
+              <FieldLabel label="Semester (optional)">
+                <select className={inputCls} value={ruleSemester} onChange={(e) => setRuleSemester(e.target.value)}>
+                  <option value="">Any semester</option>
+                  {semesters.filter((s) => !ruleAy || s.academicYearId === ruleAy).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select>
+              </FieldLabel>
+              <FieldLabel label="Target Class *">
+                <select className={inputCls} value={ruleClass} onChange={(e) => setRuleClass(e.target.value)}>
+                  <option value="">Select...</option>
+                  {classes.filter((cl) => !ruleCourse || cl.courseId === ruleCourse).map((cl) => <option key={cl.id} value={cl.id}>{cl.code} — {cl.name}</option>)}
+                </select>
+              </FieldLabel>
+              <FieldLabel label="Priority">
+                <input type="number" min={1} max={10000} className={inputCls} value={rulePriority} onChange={(e) => setRulePriority(e.target.value)} />
+              </FieldLabel>
+              <FieldLabel label="Max Capacity (optional)">
+                <input type="number" min={1} max={5000} className={inputCls} value={ruleCapacity} onChange={(e) => setRuleCapacity(e.target.value)} placeholder="Unlimited" />
+              </FieldLabel>
+            </div>
+          </form>
+        </Overlay>
+      )}
+
+      {confirmRuleId && (
+        <Overlay
+          title="Confirm Allotment Rule"
+          subtitle="Two-person confirmation: cite the NDA instruction authorizing this rule"
+          onClose={() => setConfirmRuleId(null)}
+          footer={
+            <>
+              <button type="button" className={ghostBtn} onClick={() => setConfirmRuleId(null)}>Cancel</button>
+              <button type="submit" form="confirm-rule-form" disabled={confirmBusy} className={primaryBtn}>
+                {confirmBusy ? "Confirming..." : "Confirm Rule"}
+              </button>
+            </>
+          }
+        >
+          <form id="confirm-rule-form" onSubmit={handleConfirmRule} className="space-y-3" noValidate>
+            {confirmErr && <div role="alert" className="p-2.5 rounded-lg bg-[#FCE8E6] border border-[#FAD2CF] text-xs text-[#B3261E]">{confirmErr}</div>}
+            <FieldLabel label="NDA Authority / Directive Citation *">
+              <input className={inputCls} value={authority} onChange={(e) => setAuthority(e.target.value)} maxLength={300} placeholder="e.g. Academic Branch Standing Order 2026" />
+            </FieldLabel>
+            <FieldLabel label="Confirmation Reason *">
+              <textarea rows={3} className="w-full rounded-lg border border-[#D5C6B5] p-2.5 text-[13px]" value={confirmReason} onChange={(e) => setConfirmReason(e.target.value)} maxLength={300} />
+            </FieldLabel>
+          </form>
+        </Overlay>
+      )}
     </div>
   );
 };
