@@ -10,10 +10,12 @@
 const url = process.env.DATABASE_URL ?? "";
 const m = /^postgres(?:ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(?::\d+)?\/([^/?]+)/.exec(url);
 if (!m) throw new Error("Test guard: DATABASE_URL must point at a LOCAL PostgreSQL database.");
-const name = m[2]!;
-if (!/(_test|_ci|_claude_dev)$/.test(name)) {
+const dbName = m[2]!;
+if (!/(_test|_ci|_claude_dev)$/.test(dbName)) {
   throw new Error(
-    `Test guard: refusing to run tests against database "${name}". ` +
+    `Test guard: refusing to run tests against database "${dbName}". ` +
       `Use an isolated database whose name ends in _test, _ci or _claude_dev (never the normal app or demo database).`,
   );
 }
+
+export {};
