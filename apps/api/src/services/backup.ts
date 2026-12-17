@@ -131,7 +131,14 @@ export async function applyRetention(days: number, keepMin = 3) {
 }
 
 /** Restore into the database named by `targetUrl` (default: DATABASE_URL). Destructive: wipes target data. */
-export async function restoreLogical(filePath: string, targetUrl = env.DATABASE_URL) {
+const dbNameOf = (url: string) => /\/([^/?]+)(\?|$)/.exec(url)?.[1] ?? "";
+
+/**
+ * Restore REPLACES all data in the target. Safety: restoring over the application's own live database must be requested
+ * explicitly (`allowLive`); rehearsals and ordinary use pass a scratch database URL.
+ */
+export async function restoreLogical(filePath: string, targetUrl = env.DATABASE_URL, opts: { allowLive?: boolean } = {}) {
+  if (dbNameOf(targetUrl) === dbNameOf(env.DATABASE_URL) && !opts.allowLive) throw new Error(`Refusing to restore over the live database "${dbNameOf(targetUrl)}". Restore into a scratch database first, or pass the explicit live-restore flag.`);
   const { type, plain } = open(await fs.readFile(filePath));
   if (type !== "L") throw new Error("This is a pg_dump backup: use pg_restore on the decrypted payload (see docs/deployment/BACKUP_RESTORE.md)");
   const lines = zlib.gunzipSync(plain).toString("utf8").split("\n");
