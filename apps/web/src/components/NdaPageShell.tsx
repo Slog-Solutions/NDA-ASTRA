@@ -127,22 +127,12 @@ export function ModuleNavigation<T extends string>({
   onSelectTab: (tab: T) => void;
   ariaLabel?: string;
 }) {
-  const colsClass =
-    tabs.length <= 3
-      ? "grid-cols-1 sm:grid-cols-3"
-      : tabs.length === 4
-      ? "grid-cols-2 sm:grid-cols-4"
-      : tabs.length === 5
-      ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
-      : tabs.length === 6
-      ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
-      : "grid-cols-2 sm:grid-cols-4 min-[1300px]:grid-cols-8";
-
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`grid ${colsClass} bg-white rounded-xl border border-[#E8DDCE] shadow-[0_2px_8px_rgba(61,13,25,0.06)] overflow-hidden`}
+      style={{ ["--cols" as string]: tabs.length }}
+      className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-[repeat(var(--cols),minmax(0,1fr))] bg-white rounded-xl border border-[#E8DDCE] shadow-[0_2px_8px_rgba(61,13,25,0.06)] overflow-hidden"
     >
       {tabs.map((tab, i) => {
         const Icon = tab.icon;

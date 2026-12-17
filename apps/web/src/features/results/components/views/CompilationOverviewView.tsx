@@ -89,7 +89,19 @@ export const CompilationOverviewView: React.FC<CompilationOverviewViewProps> = (
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFE5D4] text-[#2A1810]">
-              {batches.map((b) => (
+              {batches.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 px-4 text-center">
+                    <p className="font-serif font-bold text-base text-[#7A1526]">
+                      No Compilation Batches Recorded Yet
+                    </p>
+                    <p className="text-xs text-[#6B5B51] mt-1 max-w-md mx-auto">
+                      Complete marks entry, validation, and grading policy setup, then click &ldquo;Run New Compilation&rdquo; to compile results.
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                batches.map((b) => (
                 <tr key={b.id} className="hover:bg-[#F6EFE5] transition-colors">
                   <td className="py-3 px-4 font-mono font-bold text-[#7A1526]">
                     {b.batchCode}
@@ -119,7 +131,8 @@ export const CompilationOverviewView: React.FC<CompilationOverviewViewProps> = (
                     {b.compiledAt}
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>

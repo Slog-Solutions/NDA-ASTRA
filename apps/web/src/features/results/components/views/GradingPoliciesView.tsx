@@ -1,6 +1,7 @@
-import React, { useState } from "react";
-import { Sliders, ShieldCheck, Plus, CheckCircle2, History, Scale } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Scale } from "lucide-react";
 import { GradingPolicy } from "../../types/results.types";
+import { EmptyState } from "../../../../components/NdaUi";
 
 interface GradingPoliciesViewProps {
   policies: GradingPolicy[];
@@ -8,6 +9,12 @@ interface GradingPoliciesViewProps {
 
 export const GradingPoliciesView: React.FC<GradingPoliciesViewProps> = ({ policies }) => {
   const [selectedPolicy, setSelectedPolicy] = useState<GradingPolicy | null>(policies[0] ?? null);
+
+  useEffect(() => {
+    if (!selectedPolicy && policies[0]) {
+      setSelectedPolicy(policies[0]);
+    }
+  }, [policies, selectedPolicy]);
 
   return (
     <div className="space-y-6">
@@ -28,7 +35,12 @@ export const GradingPoliciesView: React.FC<GradingPoliciesViewProps> = ({ polici
         </div>
       </div>
 
-      {/* Main Layout: Policies List on Left, Detail Bands on Right */}
+      {policies.length === 0 ? (
+        <div className="bg-white rounded-xl border border-[#E8DDCE] shadow-sm">
+          <EmptyState noun="grading policy versions" />
+        </div>
+      ) : (
+      /* Main Layout: Policies List on Left, Detail Bands on Right */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Policy Cards (~40% width) */}
         <div className="lg:col-span-5 space-y-3">
@@ -116,6 +128,7 @@ export const GradingPoliciesView: React.FC<GradingPoliciesViewProps> = ({ polici
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

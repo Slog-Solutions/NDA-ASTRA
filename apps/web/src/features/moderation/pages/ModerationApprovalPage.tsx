@@ -229,8 +229,8 @@ export const ModerationApprovalPage: React.FC = () => {
               {activeTab === "queue"
                 ? "Result compilation runs in UNDER_REVIEW state eligible for moderation referral."
                 : activeTab === "pending"
-                ? "Open moderation requests awaiting an independent moderator decision."
-                : "Read-only historical record of completed moderation decisions."}
+                  ? "Open moderation requests awaiting an independent moderator decision."
+                  : "Read-only historical record of completed moderation decisions."}
             </p>
           </div>
           <div className="relative w-full sm:w-64">
