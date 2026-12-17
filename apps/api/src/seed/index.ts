@@ -10,11 +10,13 @@ import { env } from "../config/env.js";
 import { prisma } from "../db.js";
 import { generateTemporaryPassword, hashPassword } from "../security/password.js";
 import { syncRbac } from "../services/rbac.js";
+import { assertDisposableDatabase } from "./guard.js";
 
 export async function seedDemo() {
   if (env.NODE_ENV === "production" || !env.ALLOW_DEMO_SEED) {
     throw new Error("Demo seeding is disabled (needs NODE_ENV!=production and ALLOW_DEMO_SEED=true)");
   }
+  assertDisposableDatabase("seed demo data"); // never the normal working database, whatever the flag says
   await syncRbac();
   if ((await prisma.cadet.count({ where: { isDemo: true } })) > 0) {
     console.log("Demo data already present. Run `pnpm db:reset-demo` to rebuild it.");
