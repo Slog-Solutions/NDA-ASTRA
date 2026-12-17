@@ -11,7 +11,21 @@ export const PerformanceOverview: React.FC<PerformanceOverviewProps> = ({ data }
   const [showDropdown, setShowDropdown] = useState(false);
 
   if (!data) {
-    return (<div className="rounded-2xl bg-white dark:bg-[#231A18] border border-[#E8DFD5] dark:border-[#382C27] p-5 sm:p-6"><h3 className="font-serif font-bold text-base sm:text-lg text-[#231A17] dark:text-[#FAF5EE] mb-2">Academic Performance Overview</h3><p className="text-sm text-[#7A6E65] dark:text-[#A89C8F]">No compiled results are available yet. Performance statistics appear here once results have been compiled.</p></div>);
+    return (
+      <div className="h-full rounded-2xl bg-white dark:bg-[#231A18] border border-[#E8DFD5] dark:border-[#382C27] p-5 sm:p-6 shadow-[0_4px_16px_rgba(0,0,0,0.04)] flex flex-col justify-center">
+        <div className="flex items-center gap-2 mb-2">
+          <div className="p-1.5 rounded-lg bg-[#50131E]/10 dark:bg-[#50131E]/30 text-[#89001D] dark:text-[#E5A95D]">
+            <Calendar className="w-4 h-4" />
+          </div>
+          <h3 className="font-serif font-bold text-base sm:text-lg text-[#231A17] dark:text-[#FAF5EE]">
+            Academic Performance Overview
+          </h3>
+        </div>
+        <p className="text-sm text-[#7A6E65] dark:text-[#A89C8F]">
+          No compiled results are available yet. Stream-wise performance metrics appear here once results have been compiled and validated.
+        </p>
+      </div>
+    );
   }
   const perf = data;
   const streams = perf.streamAverages ?? [];

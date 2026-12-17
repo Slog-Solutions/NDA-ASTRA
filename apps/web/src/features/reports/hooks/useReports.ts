@@ -68,9 +68,9 @@ export function useReports() {
       const [rData, runsRes, years, courses, streams, semesters, squadrons] = await Promise.all([
         fetchReportsRegistry(),
         apiRequest<{ items?: any[] }>("/api/v1/results?page=1&pageSize=50").catch(() => { failed.push("result runs"); return { items: [] as any[] }; }),
-        getM<{ id: string; label: string }>("years"),
+        getM<{ id: string; label: string }>("academic-years"),
         getM<{ id: string; code: string; name: string; streamId?: string }>("courses"),
-        getM<{ id: string; code: string; name: string }>("streams"),
+        getM<{ id: string; code: string; name: string }>("academic-streams"),
         getM<{ id: string; label: string; academicYearId?: string }>("semesters"),
         getM<{ id: string; code: string; name: string }>("squadrons"),
       ]);

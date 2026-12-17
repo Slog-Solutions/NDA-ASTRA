@@ -32,26 +32,43 @@ export async function fetchDocumentCatalog(): Promise<DocumentCatalogResponse> {
     items: { code: string; needs?: string[]; blocked?: string }[];
   }>("/api/v1/documents");
 
+const NEED_LABELS: Record<string, string> = {
+  assessmentId: "Select an assessment to generate this register",
+  runId: "Select an eligible result compilation",
+  cadetId: "Select a cadet",
+};
+
+const SCOPE_LABELS: Record<string, string> = {
+  assessmentId: "Assessment Marks",
+  runId: "Result Compilation",
+  cadetId: "Cadet Record",
+};
+
   return {
     notice: res.notice,
-    items: (res.items ?? []).map((item) => ({
-      id: item.code,
-      kind: KIND_MAP[item.code] ?? "EXAM_ANNEXURE",
-      documentCode: item.code.toUpperCase(),
-      title: TITLE_MAP[item.code] ?? item.code,
-      description: item.blocked
-        ? item.blocked
-        : `Requires: ${(item.needs ?? []).join(", ") || "No parameters"}. ${res.notice}`,
-      targetScope: (item.needs ?? []).join(", ") || "Policy Blocked",
-      version: "Server-Generated",
-      lastGenerated: "On Demand",
-      generatedBy: "NDA ASTRA Document Engine",
-      fileSize: "Dynamic",
-      isProvisional: true,
-      provisionalNote: item.blocked || res.notice,
-      needs: item.needs ?? [],
-      blocked: item.blocked,
-    })),
+    items: (res.items ?? []).map((item) => {
+      const needs = item.needs ?? [];
+      const readableNeeds = needs.map((n) => NEED_LABELS[n] ?? n).join("; ");
+      const readableScope = needs.map((n) => SCOPE_LABELS[n] ?? n).join(" · ") || "Awaiting NDA Policy";
+      return {
+        id: item.code,
+        kind: KIND_MAP[item.code] ?? "EXAM_ANNEXURE",
+        documentCode: item.code.toUpperCase(),
+        title: TITLE_MAP[item.code] ?? item.code,
+        description: item.blocked
+          ? item.blocked
+          : `${readableNeeds ? `${readableNeeds}. ` : ""}${res.notice}`,
+        targetScope: readableScope,
+        version: "Provisional",
+        lastGenerated: "On Demand",
+        generatedBy: "NDA ASTRA Document Engine",
+        fileSize: "Generated PDF",
+        isProvisional: true,
+        provisionalNote: item.blocked || res.notice,
+        needs,
+        blocked: item.blocked,
+      };
+    }),
   };
 }
 

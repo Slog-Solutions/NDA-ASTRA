@@ -116,7 +116,19 @@ export const ModerationApprovalPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EFE5D4] text-[#2A1810]">
-                  {requests.map((r) => (
+                  {requests.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 px-4 text-center">
+                        <p className="font-serif font-bold text-base text-[#7A1526]">
+                          No Moderation Requests Found
+                        </p>
+                        <p className="text-xs text-[#6B5B51] mt-1 max-w-md mx-auto">
+                          Authorized marks correction and academic scrutiny requests will appear here once submitted.
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    requests.map((r) => (
                     <tr key={r.id} className="hover:bg-[#F6EFE5] transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-[#7A1526]">
                         {r.referenceNo}
@@ -159,32 +171,19 @@ export const ModerationApprovalPage: React.FC = () => {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
 
-          {/* Institutional Developer Attribution Footer */}
-          <footer
-            className="mt-8 py-4 flex items-center justify-center select-none"
-            aria-label="Application Credits"
-          >
-            <div className="flex items-center justify-center w-full max-w-xl">
-              <div
-                className="flex-1 h-px bg-gradient-to-r from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-              <span className="font-serif italic text-[#7C6E65] dark:text-[#D4AF37] text-xs px-4 tracking-wider whitespace-nowrap">
-                Developed by SLOG Solutions Pvt. Ltd.
-              </span>
-              <div
-                className="flex-1 h-px bg-gradient-to-l from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-            </div>
-          </footer>
         </main>
+
+        <footer className="shrink-0 px-4 sm:px-7 py-3 bg-[#FAF6EE] border-t border-[#E8DDCE] flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-[#6B5B51]">
+          <span><strong className="text-[#50131E]">NDA ASTRA</strong> &nbsp;|&nbsp; National Defence Academy, Khadakwasla, Pune</span>
+          <span className="font-serif italic">Developed by SLOG Solutions Pvt. Ltd.</span>
+        </footer>
       </div>
 
       {/* Moderation Review Detail Drawer */}

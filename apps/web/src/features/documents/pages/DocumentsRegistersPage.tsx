@@ -216,25 +216,12 @@ export const DocumentsRegistersPage: React.FC = () => {
             onDownload={handleDownload}
           />
 
-          <footer
-            className="mt-8 py-4 flex items-center justify-center select-none"
-            aria-label="Application Credits"
-          >
-            <div className="flex items-center justify-center w-full max-w-xl">
-              <div
-                className="flex-1 h-px bg-gradient-to-r from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-              <span className="font-serif italic text-[#7C6E65] dark:text-[#D4AF37] text-xs px-4 tracking-wider whitespace-nowrap">
-                Developed by SLOG Solutions Pvt. Ltd.
-              </span>
-              <div
-                className="flex-1 h-px bg-gradient-to-l from-transparent via-[#C5A059]/40 to-[#C5A059]/85 max-w-[50px] sm:max-w-[150px]"
-                aria-hidden="true"
-              />
-            </div>
-          </footer>
         </main>
+
+        <footer className="shrink-0 px-4 sm:px-7 py-3 bg-[#FAF6EE] border-t border-[#E8DDCE] flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-[#6B5B51]">
+          <span><strong className="text-[#50131E]">NDA ASTRA</strong> &nbsp;|&nbsp; National Defence Academy, Khadakwasla, Pune</span>
+          <span className="font-serif italic">Developed by SLOG Solutions Pvt. Ltd.</span>
+        </footer>
       </div>
 
       <DocumentPrintPreviewModal

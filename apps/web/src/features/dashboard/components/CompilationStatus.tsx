@@ -9,6 +9,8 @@ interface CompilationStatusProps {
 
 export const CompilationStatus: React.FC<CompilationStatusProps> = ({ data }) => {
   const status = data ?? { percentage: 0, completed: 0, inProgress: 0, pending: 0, canCompile: false, activeBatchId: null };
+  const totalRuns = status.completed + status.inProgress + status.pending;
+  const hasRuns = totalRuns > 0;
   const pct = status.percentage;
 
   // Donut SVG parameters
@@ -30,7 +32,17 @@ export const CompilationStatus: React.FC<CompilationStatusProps> = ({ data }) =>
           </h3>
         </div>
 
-        {/* Center Donut Chart and Legend */}
+        {/* Center Donut Chart or Empty State */}
+        {!hasRuns ? (
+          <div className="my-6 py-4 px-3 rounded-xl bg-[#FAF6F0] dark:bg-[#2C211D] border border-[#E8DFD5] dark:border-[#382C27] text-center space-y-1.5">
+            <p className="font-serif font-bold text-sm text-[#50131E] dark:text-[#F8F2E8]">
+              No compilation runs yet
+            </p>
+            <p className="text-xs text-[#7A6E65] dark:text-[#A89C8F]">
+              Configure academic setup, marks entry, and grading policies before starting result compilation.
+            </p>
+          </div>
+        ) : (
         <div className="flex flex-col sm:flex-row items-center justify-center gap-6 my-4">
           {/* Donut SVG */}
           <div className="relative w-36 h-36 flex items-center justify-center shrink-0">
@@ -113,15 +125,16 @@ export const CompilationStatus: React.FC<CompilationStatusProps> = ({ data }) =>
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Primary Action Button */}
       <div className="mt-4 pt-2">
         <Link
-          to="/results"
+          to={hasRuns ? "/results" : "/results/compile"}
           className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#89001D] to-[#680016] hover:from-[#9E0022] hover:to-[#78001A] text-white font-serif font-medium text-sm tracking-wide shadow-md transition-all duration-150 hover:-translate-y-0.5"
         >
-          <span>Continue Compilation</span>
+          <span>{hasRuns ? "Continue Compilation" : "Open Result Compilation"}</span>
           <ArrowRight className="w-4 h-4" />
         </Link>
       </div>

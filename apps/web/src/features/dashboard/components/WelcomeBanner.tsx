@@ -1,11 +1,13 @@
 import React from "react";
 import type { UserContext } from "../types/dashboard.types";
+import { useAuth } from "../../../context/AuthContext";
 
 interface WelcomeBannerProps {
   user?: UserContext;
 }
 
 export const WelcomeBanner: React.FC<WelcomeBannerProps> = ({ user }) => {
+  const { user: authUser } = useAuth();
   // Determine greeting based on local time
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -14,8 +16,8 @@ export const WelcomeBanner: React.FC<WelcomeBannerProps> = ({ user }) => {
     return "Good Evening";
   };
 
-  const displayName = user?.displayName ?? "";
-  const displayRole = user?.primaryRole ?? "";
+  const displayName = user?.displayName || authUser?.displayName || authUser?.username || "Officer";
+  const displayRole = user?.primaryRole || authUser?.roles?.[0] || "Authorized User";
 
   return (
     <section className="relative w-full rounded-2xl overflow-hidden bg-gradient-to-r from-[#440F19] via-[#5C1523] to-[#360B13] border border-[#7A1D2F]/70 shadow-[0_12px_32px_rgba(40,10,15,0.4)] text-white select-none mb-6">
