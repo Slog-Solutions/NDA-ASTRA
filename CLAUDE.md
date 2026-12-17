@@ -1,8 +1,8 @@
 # NDA ASTRA — agent instructions
 
-- **Single branch: `main`.** No other branches (local or remote). See `docs/development/AGENT_COORDINATION.md`.
-- Stage explicit files only; never `git add .`, `reset --hard`, `clean -fd`, or force-push.
-- **No dummy/fictional data in the normal database** (`nda_erms`). Demo data only in `nda_erms_demo`; tests only in `*_test` / `*_ci` / `*_claude_dev` databases.
+- **Single branch: `main`** — locally and on `origin`; GitHub's default branch is `main`. Never create, push or keep any other branch (no `master`, feature, `claude/*`, `antigravity/*` or temporary branches). Work and push verified commits **directly to `main`**. Full rules: `docs/development/AGENT_COORDINATION.md`.
+- **Commit only through the lock:** `node infra/scripts/git-commit-safe.mjs -m "msg" <explicit paths>` (serialises index access, commits only the listed paths, prints what was committed). Never `git add .` / `git add -A`, `reset --hard`, `clean -fd`, force-push, auto-stash, or discard another agent's work. Never commit the other agent's unreviewed changes. Never merge/rebase while the other agent is editing overlapping files; if a safe commit is impossible, stop and report the conflict.
+- **The owner's manually entered records in `nda_erms` are untouchable.** No reset, truncate, delete, demo seed, dummy records, auto-created grading policy or moderation authority. Demo data only in `*_demo`; tests only in `*_test` / `*_ci` / `*_claude_dev` (seed/reset scripts and the test suite refuse any other database).
 - No invented NDA policies, formulas, grading bands or fabricated numbers; unavailable data shows as unavailable.
-- Backend owns RBAC/record-level scope; the frontend never fakes success or counts.
-- Backend = Claude; frontend = Antigravity (see coordination doc).
+- Backend owns RBAC/record-level scope; the frontend never fakes success or counts, and hidden buttons are not security controls.
+- Ownership: **Claude** = backend (`apps/api`), Prisma schema/migrations, backend tests and docs, `infra/`; **Antigravity** = frontend (`apps/web`) and frontend tests. Shared config/contract files (lockfiles, `.env*`, `package.json`, `packages/*`, `docs/backend/FRONTEND_INTEGRATION_HANDOFF.md`) need coordination — one editor at a time.
