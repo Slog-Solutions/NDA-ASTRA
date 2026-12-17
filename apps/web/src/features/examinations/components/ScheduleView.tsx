@@ -174,7 +174,7 @@ export const ScheduleView: React.FC<ViewProps> = ({ snap, loading, error, onRetr
     finally { setBusy(false); }
   };
 
-  const cols = 13;
+  const cols = 11;
   return (
     <section className="rounded-xl border border-[#E8DDCE] bg-white shadow-[0_2px_10px_rgba(61,13,25,0.06)] overflow-hidden">
       <div className="px-4 sm:px-5 pt-4 pb-4 border-b border-[#E8DDCE]">
@@ -206,11 +206,22 @@ export const ScheduleView: React.FC<ViewProps> = ({ snap, loading, error, onRetr
       {notice && <div role="status" className="px-5 py-2 text-[12.5px] bg-[#E6F4EA] text-[#137333] flex justify-between">{notice}<button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}><X className="w-3.5 h-3.5" /></button></div>}
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1180px] text-left text-[13px] text-[#231A17] border-collapse">
+        <table className="w-full text-left text-[12.5px] text-[#231A17] border-collapse">
           <thead>
-            <tr className="bg-[#50131E] text-[#FAF6EE] text-[11.5px] uppercase tracking-wider font-semibold">
-              <th className="py-3 pl-4 pr-2 w-10"><input type="checkbox" aria-label="Select all rows" className="accent-[#C5A059]" checked={allChecked} disabled={!pageRows.length} onChange={() => setSelected(allChecked ? new Set() : new Set(pageRows.map((r) => r.id)))} /></th>
-              {["Examination", "Subject code", "Subject name", "Exam type", "Class", "Date", "Day", "Time", "Duration", "Max marks", "Status", "Actions"].map((h) => <th key={h} className={`py-3 px-3 ${h === "Actions" ? "text-center" : ""}`}>{h}</th>)}
+            <tr className="bg-[#50131E] text-[#FAF6EE] text-[11px] uppercase tracking-wider font-semibold">
+              <th className="py-3 pl-3 pr-1.5 w-9"><input type="checkbox" aria-label="Select all rows" className="accent-[#C5A059]" checked={allChecked} disabled={!pageRows.length} onChange={() => setSelected(allChecked ? new Set() : new Set(pageRows.map((r) => r.id)))} /></th>
+              {["Examination", "Subject code", "Subject name", "Exam type", "Class", "Date", "Time", "Max marks", "Status", "Actions"].map((h) => (
+                <th
+                  key={h}
+                  className={`py-3 px-2 whitespace-nowrap ${
+                    h === "Actions"
+                      ? "text-center pr-3 sticky right-0 bg-[#50131E] shadow-[-6px_0_10px_-6px_rgba(0,0,0,0.35)]"
+                      : ""
+                  }`}
+                >
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody aria-busy={loading}>
@@ -227,20 +238,29 @@ export const ScheduleView: React.FC<ViewProps> = ({ snap, loading, error, onRetr
                   </div>
                 </td></tr>
               ) : pageRows.map((s, i) => (
-                <tr key={s.id} onClick={() => setView(s.id)} className={`h-[54px] border-b border-[#F0E6D8] cursor-pointer hover:bg-[#F8F0E2] ${i % 2 ? "bg-[#FCF9F5]" : "bg-white"}`}>
-                  <td className="pl-4 pr-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${s.title}`} className="accent-[#7A1526]" checked={selected.has(s.id)} onChange={() => setSelected((p) => { const n = new Set(p); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} /></td>
-                  <td className="px-3 font-semibold max-w-[220px] truncate" title={s.title}>{s.title}</td>
-                  <td className="px-3 font-mono font-semibold text-[#7A1526] whitespace-nowrap">{s.subjectCode ?? <NotConfigured>—</NotConfigured>}</td>
-                  <td className="px-3 max-w-[200px] truncate">{s.subjectName ?? <NotConfigured>—</NotConfigured>}</td>
-                  <td className="px-3 whitespace-nowrap">{s.examTypeName}</td>
-                  <td className="px-3 whitespace-nowrap">{s.classCode ? <span className="inline-block px-2 py-0.5 rounded-md bg-[#FBF3DF] border border-[#E6D3A6] text-[#6B4E12] text-[11.5px] font-semibold">{s.classCode}</span> : <NotConfigured>—</NotConfigured>}</td>
-                  <td className="px-3 whitespace-nowrap tabular-nums">{istDate(s.startsAt)}</td>
-                  <td className="px-3">{istDay(s.startsAt)}</td>
-                  <td className="px-3 whitespace-nowrap tabular-nums">{istTime(s.startsAt)}–{istTime(s.endsAt)}</td>
-                  <td className="px-3 whitespace-nowrap">{duration(s.startsAt, s.endsAt)}</td>
-                  <td className="px-3 tabular-nums">{s.maxMarks ?? <NotConfigured>No assessment</NotConfigured>}</td>
-                  <td className="px-3"><PublishPill published={s.published} /></td>
-                  <td className="px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                <tr key={s.id} onClick={() => setView(s.id)} className={`group h-[54px] border-b border-[#F0E6D8] cursor-pointer hover:bg-[#F8F0E2] ${i % 2 ? "bg-[#FCF9F5]" : "bg-white"}`}>
+                  <td className="pl-3 pr-1.5" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${s.title}`} className="accent-[#7A1526]" checked={selected.has(s.id)} onChange={() => setSelected((p) => { const n = new Set(p); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} /></td>
+                  <td className="px-2 font-semibold max-w-[150px] truncate" title={s.title}>{s.title}</td>
+                  <td className="px-2 font-mono font-semibold text-[#7A1526] whitespace-nowrap">{s.subjectCode ?? <NotConfigured>—</NotConfigured>}</td>
+                  <td className="px-2 max-w-[140px] truncate" title={s.subjectName ?? undefined}>{s.subjectName ?? <NotConfigured>—</NotConfigured>}</td>
+                  <td className="px-2 whitespace-nowrap">{s.examTypeName}</td>
+                  <td className="px-2 whitespace-nowrap">{s.classCode ? <span className="inline-block px-2 py-0.5 rounded-md bg-[#FBF3DF] border border-[#E6D3A6] text-[#6B4E12] text-[11px] font-semibold">{s.classCode}</span> : <NotConfigured>—</NotConfigured>}</td>
+                  <td className="px-2 whitespace-nowrap tabular-nums">
+                    <div>{istDate(s.startsAt)}</div>
+                    <div className="text-[11px] text-[#6B5B51]">{istDay(s.startsAt)}</div>
+                  </td>
+                  <td className="px-2 whitespace-nowrap tabular-nums">
+                    <div>{istTime(s.startsAt)}–{istTime(s.endsAt)}</div>
+                    <div className="text-[11px] text-[#6B5B51]">{duration(s.startsAt, s.endsAt)}</div>
+                  </td>
+                  <td className="px-2 tabular-nums whitespace-nowrap">{s.maxMarks ?? <NotConfigured>No assessment</NotConfigured>}</td>
+                  <td className="px-2 whitespace-nowrap"><PublishPill published={s.published} /></td>
+                  <td
+                    className={`px-2 pr-3 text-center whitespace-nowrap sticky right-0 shadow-[-6px_0_10px_-6px_rgba(61,13,25,0.12)] group-hover:bg-[#F8F0E2] ${
+                      i % 2 ? "bg-[#FCF9F5]" : "bg-white"
+                    }`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button type="button" className={iconBtn} title="View" aria-label={`View ${s.title}`} onClick={() => setView(s.id)}><Eye className="w-4 h-4" /></button>
                     {canSchedule && <button type="button" className={iconBtn} title="Edit" aria-label={`Edit ${s.title}`} onClick={() => setForm({ row: s })}><Edit2 className="w-4 h-4" /></button>}
                     {canSchedule && !s.published && <button type="button" className={iconBtn} title="Delete draft" aria-label={`Delete ${s.title}`} onClick={() => { setReason(""); setCErr(null); setConfirm({ kind: "delete", row: s }); }}><Trash2 className="w-4 h-4" /></button>}
