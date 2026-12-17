@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import fs from "node:fs";
 import path from "node:path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
@@ -10,6 +11,27 @@ const fontDir = (pkg: string) => path.join(path.dirname(require.resolve(`${pkg}/
 const FONT_REG = path.join(fontDir("@fontsource/inter"), "inter-latin-400-normal.woff");
 const FONT_BOLD = path.join(fontDir("@fontsource/inter"), "inter-latin-700-normal.woff");
 const FONT_DEVA = path.join(fontDir("@fontsource/noto-sans-devanagari"), "noto-sans-devanagari-devanagari-400-normal.woff");
+const FONT_DEVA_BOLD = path.join(fontDir("@fontsource/noto-sans-devanagari"), "noto-sans-devanagari-devanagari-700-normal.woff");
+
+const isDevaChar = (cp: number) => (cp >= 0x0900 && cp <= 0x097f) || cp === 0x200c || cp === 0x200d || (cp >= 0xa8e0 && cp <= 0xa8ff) || (cp >= 0x1cd0 && cp <= 0x1cf9);
+/**
+ * Split text into runs that each use ONE font: Devanagari characters (incl. ZWJ/ZWNJ and danda) use Noto Sans Devanagari,
+ * everything else (Latin, digits, punctuation, dashes) uses Inter. The Devanagari font subset has no Latin glyphs and Inter has
+ * no Devanagari glyphs, so a single font per cell/line produced missing-glyph boxes. Whitespace follows the preceding run so
+ * conjuncts/matras are never separated from their base letter (they stay inside one run and are shaped together by fontkit).
+ */
+export function fontRuns(text: string): { text: string; deva: boolean }[] {
+  const runs: { text: string; deva: boolean }[] = [];
+  let deva = false;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    const d: boolean = isDevaChar(cp) ? true : /\s/.test(ch) ? deva : false;
+    if (runs.length && runs[runs.length - 1]!.deva === d) runs[runs.length - 1]!.text += ch;
+    else runs.push({ text: ch, deva: d });
+    deva = d;
+  }
+  return runs;
+}
 
 export interface Column { key: string; label: string; width?: number }
 export interface TableDoc {
@@ -59,12 +81,17 @@ export async function toXlsx(d: TableDoc): Promise<Buffer> {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+let devaFace: string | null = null;
+/** Devanagari font embedded in HTML exports (base64) so Hindi renders on machines without it, fully offline. */
+const devaFontFace = () => (devaFace ??= `@font-face{font-family:"NDA Devanagari";src:url(data:font/woff;base64,${fs.readFileSync(FONT_DEVA).toString("base64")}) format("woff");unicode-range:U+0900-097F,U+200C-200D}`);
+
 export function toHtml(d: TableDoc): Buffer {
   const meta = d.meta ? Object.entries(d.meta).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join("") : "";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.title)}</title>
 <style>
+${devaFontFace()}
 @page{size:A4 landscape;margin:14mm}
-body{font:12px/1.4 system-ui,"Noto Sans Devanagari",sans-serif;color:#101923;margin:24px}
+body{font:12px/1.4 "NDA Devanagari",system-ui,"Noto Sans Devanagari",sans-serif;color:#101923;margin:24px}
 h1{font-size:18px;margin:0 0 2px}h2{font-size:12px;font-weight:400;color:#555;margin:0 0 8px}
 .notice{border:1px solid #b00020;color:#b00020;padding:6px 10px;margin:8px 0;font-weight:600}
 .meta{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px;color:#333}
@@ -89,15 +116,35 @@ export function toPdf(d: TableDoc): Promise<Buffer> {
     doc.registerFont("reg", FONT_REG);
     doc.registerFont("bold", FONT_BOLD);
     doc.registerFont("deva", FONT_DEVA);
-    const hasDeva = (s: string) => /[ऀ-ॿ]/.test(s);
+    doc.registerFont("devabold", FONT_DEVA_BOLD);
+    /** Draw one line of mixed-script text with per-run fonts; trims with an ellipsis (never inside a conjunct) to fit `width`. */
+    const mixed = (text: string, x: number, y: number, o: { size: number; bold?: boolean; width?: number }) => {
+      const fontFor = (deva: boolean) => (deva ? (o.bold ? "devabold" : "deva") : o.bold ? "bold" : "reg");
+      const measure = (t: string) => fontRuns(t).reduce((w, r) => w + doc.font(fontFor(r.deva)).fontSize(o.size).widthOfString(r.text), 0);
+      let t = text;
+      if (o.width && measure(t) > o.width) {
+        const chars = [...t];
+        while (chars.length && measure(chars.join("") + "…") > o.width) chars.pop();
+        while (chars.length && isDevaChar(chars[chars.length - 1]!.codePointAt(0)!) && /[\u093e-\u094f\u0900-\u0903\u094d\u200d]/.test(chars[chars.length - 1]!)) chars.pop(); // do not cut after a matra/virama
+        t = chars.join("") + "…";
+      }
+      let cx = x;
+      for (const r of fontRuns(t)) {
+        doc.font(fontFor(r.deva)).fontSize(o.size).text(r.text, cx, y, { lineBreak: false });
+        cx += doc.widthOfString(r.text);
+      }
+      return cx;
+    };
     const usable = doc.page.width - 60;
     const total = d.columns.reduce((s, c) => s + (c.width ?? 14), 0);
     const widths = d.columns.map((c) => ((c.width ?? 14) / total) * usable);
     const header = () => {
-      doc.font("bold").fontSize(15).fillColor("#50131E").text(d.title, 30, 30);
-      if (d.subtitle) doc.font("reg").fontSize(9).fillColor("#444").text(d.subtitle);
-      if (d.notice) doc.font("bold").fontSize(8.5).fillColor("#B00020").text(d.notice);
-      if (d.meta) doc.font("reg").fontSize(8.5).fillColor("#222").text(Object.entries(d.meta).map(([k, v]) => `${k}: ${v}`).join("   |   "));
+      let y = 30;
+      doc.fillColor("#50131E"); mixed(d.title, 30, y, { size: 15, bold: true, width: usable }); y += 20;
+      if (d.subtitle) { doc.fillColor("#444"); mixed(d.subtitle, 30, y, { size: 9, width: usable }); y += 13; }
+      if (d.notice) { doc.fillColor("#B00020"); mixed(d.notice, 30, y, { size: 8.5, bold: true, width: usable }); y += 12; }
+      if (d.meta) { doc.fillColor("#222"); mixed(Object.entries(d.meta).map(([k, v]) => `${k}: ${v}`).join("   |   "), 30, y, { size: 8.5, width: usable }); y += 12; }
+      doc.x = 30; doc.y = y;
       doc.moveDown(0.5);
     };
     const row = (vals: string[], bold: boolean, fill?: string) => {
@@ -107,8 +154,8 @@ export function toPdf(d: TableDoc): Promise<Buffer> {
       if (fill) doc.rect(30, y, usable, h).fill(fill);
       let x = 30;
       vals.forEach((v, i) => {
-        doc.fillColor("#101923").font(bold ? "bold" : hasDeva(v) ? "deva" : "reg").fontSize(8);
-        doc.text(v, x + 3, y + 4, { width: widths[i]! - 6, height: h - 4, ellipsis: true, lineBreak: false });
+        doc.fillColor("#101923");
+        mixed(v, x + 3, y + 4, { size: 8, bold, width: widths[i]! - 6 });
         x += widths[i]!;
       });
       doc.moveTo(30, y + h).lineTo(30 + usable, y + h).strokeColor("#CCCCCC").lineWidth(0.4).stroke();
@@ -120,7 +167,10 @@ export function toPdf(d: TableDoc): Promise<Buffer> {
     const pages = doc.bufferedPageRange();
     for (let i = 0; i < pages.count; i++) {
       doc.switchToPage(i);
+      const bottom = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0; // writing in the bottom margin must not spawn an extra blank page
       doc.font("reg").fontSize(7.5).fillColor("#666").text(`NDA-ERMS · generated ${new Date().toISOString().slice(0, 16).replace("T", " ")} · page ${i + 1}/${pages.count}`, 30, doc.page.height - 24, { width: usable, align: "right", lineBreak: false });
+      doc.page.margins.bottom = bottom;
     }
     doc.end();
   });
