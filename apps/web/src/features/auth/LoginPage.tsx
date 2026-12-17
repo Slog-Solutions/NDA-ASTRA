@@ -26,7 +26,7 @@ export const LoginPage: React.FC = () => {
       <main className="login-main relative z-10 min-h-0 flex items-center justify-center px-4 py-2 sm:py-3 w-full">
         <section
           aria-label="Officer Authentication Form"
-          className="login-card w-full max-w-[480px] rounded-[20px] border border-[#B38E46]/50 bg-gradient-to-b from-[#281F1C] via-[#1E1715] to-[#140F0E] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.85),0_0_30px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,215,0,0.18)] p-6 sm:px-8 sm:py-7 transition-all duration-300 animate-slide-up"
+          className="login-card w-full max-w-[480px] rounded-[20px] border border-[#B38E46]/50 bg-gradient-to-b from-[#281F1C] via-[#1E1715] to-[#140F0E] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.85),0_0_30px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,215,0,0.18)] p-5 sm:px-8 sm:py-6 transition-all duration-300 animate-slide-up"
         >
           <LoginForm onOpenAssistance={() => setIsAssistanceOpen(true)} />
         </section>

@@ -1,10 +1,19 @@
 import React, { useState } from "react";
-import { User, Lock, Eye, EyeOff, Loader2, AlertCircle } from "lucide-react";
+import { User, Lock, Eye, EyeOff, Loader2, AlertCircle, Sparkles } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { ApiException } from "../../../lib/api";
 import { AcademyCardMotif } from "./AcademyCardMotif";
 import { SecureAccessBadge } from "./SecureAccessBadge";
+
+const DEMO_ACCOUNTS = [
+  { label: "Result Admin", username: "admin", password: "Admin@123" },
+  { label: "Exam Admin", username: "examadmin", password: "Admin@123" },
+  { label: "Instructor 1", username: "instructor1", password: "Admin@123" },
+  { label: "Principal", username: "principal", password: "Admin@123" },
+  { label: "DCCI", username: "dcci", password: "Admin@123" },
+  { label: "Tech Admin", username: "techadmin", password: "Admin@123" },
+] as const;
 
 interface LoginFormProps {
   onOpenAssistance: () => void;
@@ -16,9 +25,17 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [selectedDemoIdx, setSelectedDemoIdx] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleUseDemoCredentials = () => {
+    const account = DEMO_ACCOUNTS[selectedDemoIdx] ?? DEMO_ACCOUNTS[0];
+    setUsername(account.username);
+    setPassword(account.password);
+    setErrorMessage(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,7 +128,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
       </div>
 
       {/* Password Input: 46-48px height */}
-      <div className="mb-4 sm:mb-5">
+      <div className="mb-3.5 sm:mb-4">
         <label
           htmlFor="nda-password"
           className="block text-[11.5px] sm:text-xs font-medium text-[#EDE4D8] mb-1"
@@ -170,8 +187,35 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
         )}
       </button>
 
+      {/* Compact Demo Credentials Bar + Assistance Link */}
+      <div className="mt-3 rounded-lg border border-[#B38E46]/30 bg-[#1B1412]/80 px-2.5 py-2 flex items-center justify-between gap-2">
+        <select
+          aria-label="Select demo role"
+          value={selectedDemoIdx}
+          onChange={(e) => setSelectedDemoIdx(Number(e.target.value))}
+          disabled={isLoading}
+          className="min-w-0 flex-1 bg-[#261D1A] border border-[#554A44] rounded-md px-2.5 py-1.5 text-[11px] text-[#EDE4D8] outline-none focus:border-[#C5A059] cursor-pointer"
+        >
+          {DEMO_ACCOUNTS.map((acc, idx) => (
+            <option key={acc.username} value={idx}>
+              {acc.label} ({acc.username})
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          onClick={handleUseDemoCredentials}
+          disabled={isLoading}
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#C5A059]/50 bg-[#C5A059]/10 hover:bg-[#C5A059]/20 text-[#E5C378] hover:text-[#FFF2CC] text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50"
+        >
+          <Sparkles className="w-3 h-3" />
+          <span>Use Demo Credentials</span>
+        </button>
+      </div>
+
       {/* Need access assistance? Link */}
-      <div className="mt-3.5 sm:mt-4 text-center">
+      <div className="mt-2.5 sm:mt-3 text-center">
         <button
           type="button"
           onClick={onOpenAssistance}
