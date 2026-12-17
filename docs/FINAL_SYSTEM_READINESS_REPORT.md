@@ -121,4 +121,4 @@ The backend and contracts are ready for owner acceptance testing of everything t
 - **Fix:** result-engine credit lookup is now restricted to the class's stream.
 - **Migration:** `20261218090000_curriculum_and_allotment_revision` (additive columns + one FK), applied to `nda_erms` and the test DB.
 - **Still pending owner/NDA decisions (nothing configured in any database):** course↔stream cardinality, official allotment policy, theory/practical pass rules, official grading policies, moderation authority, official curriculum credits.
-- **Housekeeping:** local `.env` `ALLOW_DEMO_SEED=false`; the two authorised rehearsal scratch databases were dropped; a new isolated rehearsal source/target pair (`nda_erms_claude_dev_cleanrehearsal*`) exists from the clean backup rehearsal and awaits owner authorisation to drop.
+- **Housekeeping:** local `.env` `ALLOW_DEMO_SEED=false`; the two authorised rehearsal scratch databases were dropped; a new isolated rehearsal source/target pair (`nda_erms_claude_dev_cleanrehearsal*`) existed from the clean backup rehearsal and were dropped after owner authorisation.
