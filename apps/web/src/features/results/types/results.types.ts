@@ -67,12 +67,12 @@ export interface CompilationBatch {
   semester: string;
   lifecycleState: ResultLifecycleState;
   policyCode: string;
-  totalCadets: number;
-  passedCount: number;
-  failedCount: number;
-  withheldCount: number;
-  averageSgpa: number;
-  highestSgpa: number;
+  totalCadets: number | null;
+  passedCount: number | null;
+  failedCount: number | null;
+  withheldCount: number | null;
+  averageSgpa: number | null;
+  highestSgpa: number | null;
   compiledAt: string;
   compiledBy: string;
   isPublished: boolean;

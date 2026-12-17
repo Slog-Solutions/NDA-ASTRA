@@ -22,6 +22,42 @@ const runView = (r: any) => withIst(strip(r), ["startedAt", "finishedAt"]);
 /** Safe summary of a run's validation (the full report is available from /:id/validation). */
 const summaryOf = (r: any) => ({ blocking: r.blockingCount, warning: r.warningCount });
 
+/**
+ * Persisted outcome aggregates per run (read from SubjectResult / SemesterResult / withholdings; nothing is recalculated
+ * with any rule of its own). A cadet counts as failed when any subject row has isPass=false, as incomplete when any
+ * row is incomplete (and none failed), otherwise as passed — exactly the stored per-subject outcomes.
+ */
+async function runStats(runIds: string[]) {
+  const out = new Map<string, { cadets: number; passed: number; failed: number; incomplete: number; withheld: number; averageSgpa: number | null; highestSgpa: number | null }>();
+  if (runIds.length === 0) return out;
+  const [subj, sem, wh] = await Promise.all([
+    prisma.subjectResult.findMany({ where: { runId: { in: runIds } }, select: { runId: true, cadetId: true, isPass: true, incomplete: true } }),
+    prisma.semesterResult.findMany({ where: { runId: { in: runIds } }, select: { runId: true, sgpa: true } }),
+    prisma.resultWithholdingReason.findMany({ where: { runId: { in: runIds }, releasedAt: null }, select: { runId: true, cadetId: true } }),
+  ]);
+  for (const id of runIds) {
+    const cadets = new Map<string, { fail: boolean; inc: boolean }>();
+    for (const r of subj) if (r.runId === id) {
+      const c = cadets.get(r.cadetId) ?? { fail: false, inc: false };
+      if (r.isPass === false) c.fail = true;
+      if (r.incomplete) c.inc = true;
+      cadets.set(r.cadetId, c);
+    }
+    const vals = [...cadets.values()];
+    const sg = sem.filter((x) => x.runId === id && x.sgpa != null).map((x) => Number(x.sgpa));
+    out.set(id, {
+      cadets: cadets.size,
+      failed: vals.filter((c) => c.fail).length,
+      incomplete: vals.filter((c) => !c.fail && c.inc).length,
+      passed: vals.filter((c) => !c.fail && !c.inc).length,
+      withheld: new Set(wh.filter((w) => w.runId === id).map((w) => w.cadetId)).size,
+      averageSgpa: sg.length ? Math.round((sg.reduce((a, b) => a + b, 0) / sg.length) * 100) / 100 : null,
+      highestSgpa: sg.length ? Math.max(...sg) : null,
+    });
+  }
+  return out;
+}
+
 // ── Pre-compilation validation report (writes nothing) ──
 resultsRouter.post(
   "/validate",
@@ -118,7 +154,8 @@ resultsRouter.get(
       prisma.resultCompilationRun.findMany({ where, orderBy: { startedAt: "desc" }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { _count: { select: { subjectResults: true } } } }),
       prisma.resultCompilationRun.count({ where }),
     ]);
-    res.json(paged(items.map((r) => ({ ...runView(r), validation: summaryOf(r) })), total, q.page, q.pageSize));
+    const stats = await runStats(items.map((r) => r.id));
+    res.json(paged(items.map((r) => ({ ...runView(r), validation: summaryOf(r), stats: stats.get(r.id) })), total, q.page, q.pageSize));
   }),
 );
 

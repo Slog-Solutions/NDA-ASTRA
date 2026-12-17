@@ -48,7 +48,7 @@ export const DashboardKpiGrid: React.FC<KpiGridProps> = ({ kpis }) => {
               {data.totalCadets.value}
             </div>
             <p className="text-[11.5px] font-medium text-emerald-600 dark:text-emerald-400 truncate flex items-center gap-1">
-              <span>{data.totalCadets.trend || "+2.8% ↑"}</span>
+              <span>{data.totalCadets.trend ?? ""}</span>
             </p>
           </div>
         </div>
@@ -71,7 +71,7 @@ export const DashboardKpiGrid: React.FC<KpiGridProps> = ({ kpis }) => {
               {data.activeCourses.value}
             </div>
             <p className="text-[11.5px] text-[#7A6E65] dark:text-[#B5A89C] truncate">
-              {data.activeCourses.streams || "B.Sc., B.Tech., BCA, B.A."}
+              {data.activeCourses.streams ?? "—"}
             </p>
           </div>
         </div>
@@ -117,7 +117,7 @@ export const DashboardKpiGrid: React.FC<KpiGridProps> = ({ kpis }) => {
               {data.examsThisTerm.value}
             </div>
             <p className="text-[11px] sm:text-[11.5px] text-[#7A6E65] dark:text-[#B5A89C] truncate">
-              {data.examsThisTerm.label || "6 Completed | 12 Upcoming"}
+              {data.examsThisTerm.label ?? "—"}
             </p>
           </div>
         </div>

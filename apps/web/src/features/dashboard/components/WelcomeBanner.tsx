@@ -14,8 +14,8 @@ export const WelcomeBanner: React.FC<WelcomeBannerProps> = ({ user }) => {
     return "Good Evening";
   };
 
-  const displayName = user?.displayName || "Col. A. Sharma";
-  const displayRole = user?.primaryRole || "Result Admin";
+  const displayName = user?.displayName ?? "";
+  const displayRole = user?.primaryRole ?? "";
 
   return (
     <section className="relative w-full rounded-2xl overflow-hidden bg-gradient-to-r from-[#440F19] via-[#5C1523] to-[#360B13] border border-[#7A1D2F]/70 shadow-[0_12px_32px_rgba(40,10,15,0.4)] text-white select-none mb-6">

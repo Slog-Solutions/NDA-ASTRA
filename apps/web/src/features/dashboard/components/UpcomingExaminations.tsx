@@ -8,42 +8,7 @@ interface UpcomingExaminationsProps {
 }
 
 export const UpcomingExaminations: React.FC<UpcomingExaminationsProps> = ({ exams }) => {
-  const defaultExams: UpcomingExamItem[] = [
-    {
-      id: "exam-1",
-      date: "12 Feb 2025",
-      subject: "Engineering Mathematics",
-      course: "B.Tech.",
-      class: "B-2",
-      type: "Semester",
-    },
-    {
-      id: "exam-2",
-      date: "14 Feb 2025",
-      subject: "Physics - II",
-      course: "B.Sc.",
-      class: "A-1",
-      type: "Semester",
-    },
-    {
-      id: "exam-3",
-      date: "17 Feb 2025",
-      subject: "Data Structures",
-      course: "B.Sc. (CS)",
-      class: "C-1",
-      type: "CA Test",
-    },
-    {
-      id: "exam-4",
-      date: "20 Feb 2025",
-      subject: "Political Science",
-      course: "B.A.",
-      class: "D-1",
-      type: "Semester",
-    },
-  ];
-
-  const items = exams && exams.length > 0 ? exams : defaultExams;
+  const items = exams ?? [];
 
   return (
     <div className="rounded-2xl bg-white dark:bg-[#231A18] border border-[#E8DFD5] dark:border-[#382C27] p-5 sm:p-6 shadow-[0_4px_16px_rgba(0,0,0,0.04)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)] select-none">
@@ -80,6 +45,7 @@ export const UpcomingExaminations: React.FC<UpcomingExaminationsProps> = ({ exam
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F2EBE1] dark:divide-[#2F2420]">
+            {items.length === 0 && <tr><td colSpan={5} className="py-4 px-3 text-sm text-[#7A6E65] dark:text-[#A89C8F]">No upcoming examinations scheduled.</td></tr>}
             {items.map((row) => (
               <tr
                 key={row.id}

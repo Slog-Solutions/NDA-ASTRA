@@ -1,4 +1,5 @@
-import { Router } from "express";
+import crypto from "node:crypto";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { validateMark } from "@nda/academic-domain";
 import { prisma, type Tx } from "../db.js";
@@ -130,75 +131,213 @@ const entriesBody = z.object({
     .max(500),
 });
 
+type EntryInput = { cadetId: string; marks: number | null; isAbsent: boolean; isAtc: boolean; expectedVersion?: number };
+
+/**
+ * The single write path for draft marks (used by the grid save AND the bulk import commit), so imports can never
+ * bypass locks, entry windows, roster/scope checks, max-marks validation, optimistic concurrency or the audit trail.
+ * With dryRun it runs every check but writes nothing and returns the row problems instead of throwing.
+ */
+async function saveDraftEntries(req: Request, assessmentId: string, entries: EntryInput[], opts: { dryRun?: boolean } = {}) {
+return prisma.$transaction(async (tx) => {
+    await acquireWriteGuard(tx); // from here no lock can be created until this transaction ends
+    const a = await loadAssessment(assessmentId, tx);
+    const mode = await assertCanEnterMarks(req.auth!, a, tx);
+    await assertNotLocked(a, req.auth!.userId, tx);
+    assertWindowOpen(a, mode);
+
+    const max = Number(a.maxMarks);
+    const roster = new Set((await rosterCadets(a.classGroupId, tx)).map((c) => c.id));
+    const existing = await tx.marksEntry.findMany({ where: { assessmentId: a.id, attempt: 1, cadetId: { in: entries.map((e) => e.cadetId) } } });
+    const exMap = new Map(existing.map((e) => [e.cadetId, e]));
+
+    // 1) validate EVERYTHING first so a bad row never causes a partial save
+    const problems: { cadetId: string; message: string; code: string }[] = [];
+    const seen = new Set<string>();
+    for (const e of entries) {
+      if (seen.has(e.cadetId)) problems.push({ cadetId: e.cadetId, code: "DUPLICATE_ROW", message: "Cadet appears twice in the request" });
+      seen.add(e.cadetId);
+      if (!roster.has(e.cadetId)) problems.push({ cadetId: e.cadetId, code: "NOT_IN_CLASS", message: "Cadet is not an active member of this class" });
+      if ((e.isAbsent || e.isAtc) && e.marks !== null) problems.push({ cadetId: e.cadetId, code: "MARKS_WITH_ABSENCE", message: "Marks must be blank for an absent/ATC cadet" });
+      if (e.isAbsent && e.isAtc) problems.push({ cadetId: e.cadetId, code: "ABSENT_AND_ATC", message: "Choose either Absent or ATC, not both" });
+      if (e.marks !== null) {
+        const v = validateMark(e.marks, max);
+        if (!v.ok) problems.push({ cadetId: e.cadetId, code: v.code, message: v.message });
+      }
+      const ex = exMap.get(e.cadetId);
+      if (ex) {
+        if (ex.status !== "DRAFT") problems.push({ cadetId: e.cadetId, code: "NOT_EDITABLE", message: `Entry is ${ex.status}; use the correction workflow` });
+        else if (e.expectedVersion !== undefined && e.expectedVersion !== ex.version)
+          problems.push({ cadetId: e.cadetId, code: "STALE_VERSION", message: "Entry was changed by someone else; reload before saving" });
+        else if (e.expectedVersion === undefined) problems.push({ cadetId: e.cadetId, code: "VERSION_REQUIRED", message: "expectedVersion is required when updating a saved entry" });
+      }
+    }
+    if (opts.dryRun) return { problems, saved: [] as any[] };
+    if (problems.length) throw conflict("Some rows could not be saved; nothing was written", problems, "ROW_ERRORS");
+
+    // 2) write (+ per-cadet tamper-evident trail)
+    const before: unknown[] = [];
+    const after: unknown[] = [];
+    const out = [];
+    const trail = [];
+    const lockCtx = lockContextOf({ locked: false, reason: null, source: "NONE", lockId: null });
+    for (const e of entries) {
+      const ex = exMap.get(e.cadetId);
+      if (ex) {
+        before.push({ cadetId: e.cadetId, marks: num(ex.marks), isAbsent: ex.isAbsent, isAtc: ex.isAtc, version: ex.version });
+        // atomic compare-and-set on the version: of two simultaneous saves exactly one can win
+        const won = await tx.marksEntry.updateMany({ where: { id: ex.id, version: ex.version, status: "DRAFT" }, data: { marks: e.marks, isAbsent: e.isAbsent, isAtc: e.isAtc, version: { increment: 1 }, enteredById: req.auth!.userId } });
+        if (won.count !== 1) throw conflict("Some rows could not be saved; nothing was written", [{ cadetId: e.cadetId, code: "STALE_VERSION", message: "Entry was changed by someone else; reload before saving" }], "ROW_ERRORS");
+        const u = await tx.marksEntry.findUniqueOrThrow({ where: { id: ex.id } });
+        out.push(u);
+        trail.push({ action: "MARKS_UPDATED" as const, assessmentId: a.id, cadetId: e.cadetId, marksEntryId: ex.id, previousMarks: num(ex.marks), newMarks: e.marks, previousFlags: flagsOf(ex), newFlags: flagsOf(e), authContext: authContextOf(mode), lockContext: lockCtx });
+      } else {
+        before.push({ cadetId: e.cadetId, marks: null, new: true });
+        const c = await tx.marksEntry.create({ data: { cadetId: e.cadetId, assessmentId: a.id, attempt: 1, marks: e.marks, isAbsent: e.isAbsent, isAtc: e.isAtc, enteredById: req.auth!.userId } });
+        out.push(c);
+        trail.push({ action: (e.marks === null && !e.isAbsent && !e.isAtc ? "DRAFT_CREATED" : "MARKS_ENTERED") as "DRAFT_CREATED" | "MARKS_ENTERED", assessmentId: a.id, cadetId: e.cadetId, marksEntryId: c.id, previousMarks: null, newMarks: e.marks, previousFlags: null, newFlags: flagsOf(e), authContext: authContextOf(mode), lockContext: lockCtx });
+      }
+      after.push({ cadetId: e.cadetId, marks: e.marks, isAbsent: e.isAbsent, isAtc: e.isAtc });
+    }
+    await writeMarksAudit(tx, req, trail);
+    await audit(req, { action: "marks.draft_saved", entityType: "Assessment", entityId: a.id, before, after, reason: mode === "ADMIN" ? "admin entry" : null }, tx);
+    return { problems: [] as typeof problems, saved: out as any[] };
+  });
+}
+
 marksRouter.put(
   "/assessments/:id/entries",
   requireAnyPermission("marks.enter", "marks.enter_admin"),
   asyncHandler(async (req, res) => {
     const body = parse(entriesBody, req.body);
-    const saved = await prisma.$transaction(async (tx) => {
-      await acquireWriteGuard(tx); // from here no lock can be created until this transaction ends
-      const a = await loadAssessment(req.params.id!, tx);
-      const mode = await assertCanEnterMarks(req.auth!, a, tx);
-      await assertNotLocked(a, req.auth!.userId, tx);
-      assertWindowOpen(a, mode);
-
-      const max = Number(a.maxMarks);
-      const roster = new Set((await rosterCadets(a.classGroupId, tx)).map((c) => c.id));
-      const existing = await tx.marksEntry.findMany({ where: { assessmentId: a.id, attempt: 1, cadetId: { in: body.entries.map((e) => e.cadetId) } } });
-      const exMap = new Map(existing.map((e) => [e.cadetId, e]));
-
-      // 1) validate EVERYTHING first so a bad row never causes a partial save
-      const problems: { cadetId: string; message: string; code: string }[] = [];
-      const seen = new Set<string>();
-      for (const e of body.entries) {
-        if (seen.has(e.cadetId)) problems.push({ cadetId: e.cadetId, code: "DUPLICATE_ROW", message: "Cadet appears twice in the request" });
-        seen.add(e.cadetId);
-        if (!roster.has(e.cadetId)) problems.push({ cadetId: e.cadetId, code: "NOT_IN_CLASS", message: "Cadet is not an active member of this class" });
-        if ((e.isAbsent || e.isAtc) && e.marks !== null) problems.push({ cadetId: e.cadetId, code: "MARKS_WITH_ABSENCE", message: "Marks must be blank for an absent/ATC cadet" });
-        if (e.isAbsent && e.isAtc) problems.push({ cadetId: e.cadetId, code: "ABSENT_AND_ATC", message: "Choose either Absent or ATC, not both" });
-        if (e.marks !== null) {
-          const v = validateMark(e.marks, max);
-          if (!v.ok) problems.push({ cadetId: e.cadetId, code: v.code, message: v.message });
-        }
-        const ex = exMap.get(e.cadetId);
-        if (ex) {
-          if (ex.status !== "DRAFT") problems.push({ cadetId: e.cadetId, code: "NOT_EDITABLE", message: `Entry is ${ex.status}; use the correction workflow` });
-          else if (e.expectedVersion !== undefined && e.expectedVersion !== ex.version)
-            problems.push({ cadetId: e.cadetId, code: "STALE_VERSION", message: "Entry was changed by someone else; reload before saving" });
-          else if (e.expectedVersion === undefined) problems.push({ cadetId: e.cadetId, code: "VERSION_REQUIRED", message: "expectedVersion is required when updating a saved entry" });
-        }
-      }
-      if (problems.length) throw conflict("Some rows could not be saved; nothing was written", problems, "ROW_ERRORS");
-
-      // 2) write (+ per-cadet tamper-evident trail)
-      const before: unknown[] = [];
-      const after: unknown[] = [];
-      const out = [];
-      const trail = [];
-      const lockCtx = lockContextOf({ locked: false, reason: null, source: "NONE", lockId: null });
-      for (const e of body.entries) {
-        const ex = exMap.get(e.cadetId);
-        if (ex) {
-          before.push({ cadetId: e.cadetId, marks: num(ex.marks), isAbsent: ex.isAbsent, isAtc: ex.isAtc, version: ex.version });
-          // atomic compare-and-set on the version: of two simultaneous saves exactly one can win
-          const won = await tx.marksEntry.updateMany({ where: { id: ex.id, version: ex.version, status: "DRAFT" }, data: { marks: e.marks, isAbsent: e.isAbsent, isAtc: e.isAtc, version: { increment: 1 }, enteredById: req.auth!.userId } });
-          if (won.count !== 1) throw conflict("Some rows could not be saved; nothing was written", [{ cadetId: e.cadetId, code: "STALE_VERSION", message: "Entry was changed by someone else; reload before saving" }], "ROW_ERRORS");
-          const u = await tx.marksEntry.findUniqueOrThrow({ where: { id: ex.id } });
-          out.push(u);
-          trail.push({ action: "MARKS_UPDATED" as const, assessmentId: a.id, cadetId: e.cadetId, marksEntryId: ex.id, previousMarks: num(ex.marks), newMarks: e.marks, previousFlags: flagsOf(ex), newFlags: flagsOf(e), authContext: authContextOf(mode), lockContext: lockCtx });
-        } else {
-          before.push({ cadetId: e.cadetId, marks: null, new: true });
-          const c = await tx.marksEntry.create({ data: { cadetId: e.cadetId, assessmentId: a.id, attempt: 1, marks: e.marks, isAbsent: e.isAbsent, isAtc: e.isAtc, enteredById: req.auth!.userId } });
-          out.push(c);
-          trail.push({ action: (e.marks === null && !e.isAbsent && !e.isAtc ? "DRAFT_CREATED" : "MARKS_ENTERED") as "DRAFT_CREATED" | "MARKS_ENTERED", assessmentId: a.id, cadetId: e.cadetId, marksEntryId: c.id, previousMarks: null, newMarks: e.marks, previousFlags: null, newFlags: flagsOf(e), authContext: authContextOf(mode), lockContext: lockCtx });
-        }
-        after.push({ cadetId: e.cadetId, marks: e.marks, isAbsent: e.isAbsent, isAtc: e.isAtc });
-      }
-      await writeMarksAudit(tx, req, trail);
-      await audit(req, { action: "marks.draft_saved", entityType: "Assessment", entityId: a.id, before, after, reason: mode === "ADMIN" ? "admin entry" : null }, tx);
-      return out;
-    });
+    const { saved } = await saveDraftEntries(req, req.params.id!, body.entries);
     res.json({ saved: saved.map(entryOut) });
+  }),
+);
+
+// ── Bulk marks import (CSV text → preview → explicit commit) ───────────────
+const IMPORT_MAX_ROWS = 500;
+const csvCell = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""');
+
+/** RFC-4180-style parser (quotes, embedded commas/newlines). Returns rows of raw strings. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", q = false;
+  const src = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]!;
+    if (q) {
+      if (c === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && src[i + 1] === "\n") i++; row.push(cell); cell = ""; if (row.some((x) => x.trim() !== "")) rows.push(row); row = []; }
+    else cell += c;
+  }
+  row.push(cell);
+  if (row.some((x) => x.trim() !== "")) rows.push(row);
+  return rows;
+}
+
+const importBody = z.object({ csv: z.string().min(1).max(500_000), stateToken: z.string().optional() });
+
+async function buildImport(req: Request, assessmentId: string, csv: string) {
+  const a = await loadAssessment(assessmentId);
+  await assertCanReadAssessmentMarks(req.auth!, a);
+  const roster = await rosterCadets(a.classGroupId);
+  const byNo = new Map(roster.map((c) => [c.academyNumber.toLowerCase(), c]));
+  const existing = await prisma.marksEntry.findMany({ where: { assessmentId, attempt: 1 } });
+  const exMap = new Map(existing.map((e) => [e.cadetId, e]));
+
+  const table = parseCsv(csv);
+  const head = (table.shift() ?? []).map((h) => h.trim().toLowerCase());
+  const iNo = head.indexOf("academynumber"), iMarks = head.indexOf("marks"), iStatus = head.indexOf("status");
+  if (iNo < 0 || iMarks < 0) throw unprocessable("CSV must have the columns: academyNumber, marks (optional: status = ABSENT | ATC)", undefined, "BAD_TEMPLATE");
+  if (table.length === 0) throw unprocessable("The file has no data rows", undefined, "EMPTY_IMPORT");
+  if (table.length > IMPORT_MAX_ROWS) throw unprocessable(`At most ${IMPORT_MAX_ROWS} rows can be imported at once`, undefined, "TOO_MANY_ROWS");
+
+  const rows: { line: number; academyNumber: string; cadetId: string | null; fullName: string | null; proposed: { marks: number | null; isAbsent: boolean; isAtc: boolean } | null; existing: { marks: number | null; isAbsent: boolean; isAtc: boolean; status: string; version: number } | null; errors: { code: string; message: string }[] }[] = [];
+  const seen = new Set<string>();
+  table.forEach((r, idx) => {
+    const line = idx + 2;
+    const no = (r[iNo] ?? "").trim();
+    const mk = (r[iMarks] ?? "").trim();
+    const st = (iStatus >= 0 ? (r[iStatus] ?? "") : "").trim().toUpperCase();
+    const errors: { code: string; message: string }[] = [];
+    // formula/command-injection guard: nothing that a spreadsheet would execute may enter academic data
+    if (/^[=+@\t\r]/.test(no) || /^[=+@\t\r]/.test(mk) || /^[=+@\t\r\-]/.test(st)) errors.push({ code: "UNSAFE_CELL", message: "Cell starts with a spreadsheet formula character" });
+    const cadet = byNo.get(no.toLowerCase());
+    if (!no) errors.push({ code: "MISSING_ACADEMY_NUMBER", message: "Academy number is empty" });
+    else if (!cadet) errors.push({ code: "NOT_IN_CLASS", message: "Academy number is not an active cadet of this assessment's class" });
+    if (cadet) { if (seen.has(cadet.id)) errors.push({ code: "DUPLICATE_ROW", message: "Cadet appears more than once in the file" }); seen.add(cadet.id); }
+    if (st && st !== "ABSENT" && st !== "ATC") errors.push({ code: "BAD_STATUS", message: "status must be blank, ABSENT or ATC" });
+    let marks: number | null = null;
+    if (mk !== "") {
+      if (!/^\d+(\.\d+)?$/.test(mk)) errors.push({ code: "BAD_MARKS", message: "marks must be a plain non-negative number" });
+      else marks = Number(mk);
+    }
+    if (st && marks !== null) errors.push({ code: "MARKS_WITH_ABSENCE", message: "marks must be blank when status is ABSENT/ATC" });
+    if (!st && mk === "") errors.push({ code: "NO_VALUE", message: "Enter marks, or a status of ABSENT/ATC" });
+    const ex = cadet ? exMap.get(cadet.id) : undefined;
+    rows.push({
+      line, academyNumber: no, cadetId: cadet?.id ?? null, fullName: cadet?.fullName ?? null,
+      proposed: errors.length === 0 || cadet ? { marks, isAbsent: st === "ABSENT", isAtc: st === "ATC" } : null,
+      existing: ex ? { marks: num(ex.marks), isAbsent: ex.isAbsent, isAtc: ex.isAtc, status: ex.status, version: ex.version } : null,
+      errors,
+    });
+  });
+  // the token pins the exact stored state this preview was built from: commit refuses if anything changed since
+  const stateToken = crypto.createHash("sha256").update(JSON.stringify([assessmentId, csv, existing.map((e) => [e.cadetId, e.version, e.status]).sort()])).digest("hex");
+  return { a, rows, stateToken };
+}
+
+marksRouter.get(
+  "/assessments/:id/import/template",
+  requireAnyPermission("marks.enter", "marks.enter_admin"),
+  asyncHandler(async (req, res) => {
+    const a = await loadAssessment(req.params.id!);
+    await assertCanReadAssessmentMarks(req.auth!, a);
+    const roster = await rosterCadets(a.classGroupId);
+    const lines = ["academyNumber,fullName,marks,status", ...roster.map((c) => `"${csvCell(c.academyNumber)}","${csvCell(c.fullName)}",,`)];
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="marks-template-${a.id.slice(0, 8)}.csv"`);
+    res.send("\uFEFF" + lines.join("\r\n") + "\r\n");
+  }),
+);
+
+marksRouter.post(
+  "/assessments/:id/import/preview",
+  requireAnyPermission("marks.enter", "marks.enter_admin"),
+  asyncHandler(async (req, res) => {
+    const { csv } = parse(importBody, req.body);
+    const { a, rows, stateToken } = await buildImport(req, req.params.id!, csv);
+    const valid = rows.filter((r) => r.errors.length === 0 && r.cadetId);
+    // run the real write-path checks (locks, window, scope, max marks, editable state) without writing
+    let writeProblems: { cadetId: string; code: string; message: string }[] = [];
+    if (valid.length) {
+      const exp = new Map((await prisma.marksEntry.findMany({ where: { assessmentId: a.id, attempt: 1 }, select: { cadetId: true, version: true } })).map((e) => [e.cadetId, e.version]));
+      const r = await saveDraftEntries(req, a.id, valid.map((v) => ({ cadetId: v.cadetId!, ...v.proposed!, expectedVersion: exp.get(v.cadetId!) })), { dryRun: true });
+      writeProblems = r.problems;
+    }
+    for (const p of writeProblems) rows.find((r) => r.cadetId === p.cadetId)?.errors.push({ code: p.code, message: p.message });
+    const errorCount = rows.filter((r) => r.errors.length > 0).length;
+    res.json({ assessmentId: a.id, maxMarks: Number(a.maxMarks), rows, total: rows.length, validCount: rows.length - errorCount, errorCount, canCommit: errorCount === 0, stateToken });
+  }),
+);
+
+marksRouter.post(
+  "/assessments/:id/import/commit",
+  requireAnyPermission("marks.enter", "marks.enter_admin"),
+  asyncHandler(async (req, res) => {
+    const { csv, stateToken } = parse(importBody, req.body);
+    if (!stateToken) throw badRequest("stateToken from the preview is required");
+    const { a, rows, stateToken: now } = await buildImport(req, req.params.id!, csv);
+    if (now !== stateToken) throw conflict("The marks changed since the preview was generated; preview again before committing", undefined, "STALE_IMPORT_PREVIEW");
+    const bad = rows.filter((r) => r.errors.length > 0);
+    if (bad.length) throw conflict("The file has invalid rows; nothing was written", bad.map((r) => ({ line: r.line, academyNumber: r.academyNumber, errors: r.errors })), "ROW_ERRORS");
+    const entries = rows.map((r) => ({ cadetId: r.cadetId!, ...r.proposed!, expectedVersion: r.existing?.version }));
+    const { saved } = await saveDraftEntries(req, a.id, entries);
+    await audit(req, { action: "marks.bulk_imported", entityType: "Assessment", entityId: a.id, after: { rows: saved.length } });
+    res.json({ imported: saved.length, saved: saved.map(entryOut) });
   }),
 );
 

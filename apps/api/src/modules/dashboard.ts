@@ -24,288 +24,91 @@ function formatTimeAgo(date: Date): string {
 }
 
 // ───────────────────────── Full Dashboard Overview ─────────────────────────
+// Every figure below is read from the database. When nothing exists yet the value is 0 / empty — never invented.
 dashboardRouter.get(
   "/overview",
   asyncHandler(async (req, res) => {
     const filters = parse(filterSchema, req.query);
     const can = (p: string) => req.auth?.permissions?.has(p) ?? false;
     const userRoles = req.auth?.roles ?? [];
-    const isInstructor = userRoles.includes("INSTRUCTOR") && !userRoles.includes("RESULT_ADMIN") && !userRoles.includes("PRINCIPAL");
 
-    // 1. Cadets Count
-    let totalCadets = 2476; // institutional standard fallback for display
-    let activeCadets = 2448;
-    try {
-      const dbCadetsCount = await prisma.cadet.count();
-      if (dbCadetsCount > 0) {
-        totalCadets = dbCadetsCount;
-        activeCadets = await prisma.cadet.count({ where: { status: "ACTIVE" } });
-      }
-    } catch {
-      // Fallback
-    }
+    const [totalCadets, activeCadets, streams, totalSubjects, examsThisTerm, examsCompleted, examsUpcoming] = await Promise.all([
+      prisma.cadet.count(),
+      prisma.cadet.count({ where: { status: "ACTIVE" } }),
+      prisma.academicStream.findMany({ where: { active: true }, select: { code: true }, orderBy: { code: "asc" }, take: 6 }),
+      prisma.subject.count({ where: { active: true } }),
+      prisma.assessment.count({ where: { status: { not: "CANCELLED" } } }),
+      prisma.assessment.count({ where: { status: { in: ["CLOSED", "LOCKED"] } } }),
+      prisma.assessment.count({ where: { status: { in: ["PLANNED", "OPEN"] } } }),
+    ]);
 
-    // 2. Active Streams / Courses
-    let activeStreamsCount = 4;
-    let streamCodes = ["B.Sc.", "B.Tech.", "B.Sc.(CS)", "B.A."];
-    try {
-      const streams = await prisma.academicStream.findMany({
-        where: { active: true },
-        select: { code: true, name: true },
-        take: 6,
-      });
-      if (streams.length > 0) {
-        activeStreamsCount = streams.length;
-        streamCodes = streams.map((s) => s.code.replace(/^DEMO-/, ""));
-      }
-    } catch {
-      // Fallback
-    }
-
-    // 3. Subjects Count
-    let totalSubjects = 136;
-    try {
-      const subCount = await prisma.subject.count({ where: { active: true } });
-      if (subCount > 0) {
-        totalSubjects = subCount;
-      }
-    } catch {
-      // Fallback
-    }
-
-    // 4. Exams (This Term)
-    let examsThisTerm = 18;
-    let examsCompleted = 6;
-    let examsUpcoming = 12;
-    try {
-      const assessmentCount = await prisma.assessment.count({
-        where: { status: { not: "CANCELLED" } },
-      });
-      if (assessmentCount > 0) {
-        examsThisTerm = assessmentCount;
-        examsCompleted = await prisma.assessment.count({
-          where: { status: { in: ["CLOSED", "LOCKED"] } },
-        });
-        examsUpcoming = await prisma.assessment.count({
-          where: { status: { in: ["PLANNED", "OPEN"] } },
-        });
-      }
-    } catch {
-      // Fallback
-    }
-
-    // 5. Performance Overview Data
-    let performance = {
-      streamAverages: [
-        { stream: "B.Sc.", avgScore: 68.4, passPercent: 94.2, cadets: 620 },
-        { stream: "B.Tech.", avgScore: 74.5, passPercent: 96.8, cadets: 810 },
-        { stream: "B.Sc.(CS)", avgScore: 80.2, passPercent: 98.4, cadets: 420 },
-        { stream: "B.A.", avgScore: 71.0, passPercent: 95.1, cadets: 626 },
-      ],
-      overallPassPercent: 96.8,
-      passTrend: "+1.4%",
-      averageScore: 78.6,
-      avgTrend: "+2.1%",
-      highestAvg: 82.3,
-      highestStream: "B.Sc.(CS)",
-      policyConfigured: true,
-      currentSemester: "Semester: IV · All Courses",
-    };
-
-    // 6. Result Compilation Status
-    let compilationStatus = {
-      percentage: 72,
-      completed: 13,
-      inProgress: 3,
-      pending: 2,
-      canCompile: can("results.write") || userRoles.includes("RESULT_ADMIN") || userRoles.includes("EXAM_ADMIN"),
+    const [totalRuns, completedRuns, inProgressRuns, pendingRuns] = await Promise.all([
+      prisma.resultCompilationRun.count(),
+      prisma.resultCompilationRun.count({ where: { state: { in: ["APPROVED", "PUBLISHED"] } } }),
+      prisma.resultCompilationRun.count({ where: { state: { in: ["PRELIMINARY", "UNDER_REVIEW", "MODERATED"] } } }),
+      prisma.resultCompilationRun.count({ where: { state: { in: ["DRAFT_MARKS", "SUBMITTED", "VALIDATED"] } } }),
+    ]);
+    const compilationStatus = {
+      percentage: totalRuns > 0 ? Math.round((completedRuns / totalRuns) * 100) : 0,
+      completed: completedRuns,
+      inProgress: inProgressRuns,
+      pending: pendingRuns,
+      canCompile: can("results.write") || userRoles.includes("RESULT_ADMIN"),
       activeBatchId: null as string | null,
     };
-    try {
-      const totalRuns = await prisma.resultCompilationRun.count();
-      if (totalRuns > 0) {
-        const completedRuns = await prisma.resultCompilationRun.count({
-          where: { state: { in: ["APPROVED", "PUBLISHED"] } },
-        });
-        const inProgressRuns = await prisma.resultCompilationRun.count({
-          where: { state: { in: ["PRELIMINARY", "UNDER_REVIEW", "MODERATED"] } },
-        });
-        const pendingRuns = await prisma.resultCompilationRun.count({
-          where: { state: { in: ["DRAFT_MARKS", "SUBMITTED", "VALIDATED"] } },
-        });
-        const pct = totalRuns > 0 ? Math.round((completedRuns / totalRuns) * 100) : 0;
-        compilationStatus = {
-          percentage: pct,
-          completed: completedRuns,
-          inProgress: inProgressRuns,
-          pending: pendingRuns,
-          canCompile: can("results.write") || userRoles.includes("RESULT_ADMIN"),
-          activeBatchId: null,
-        };
-      }
-    } catch {
-      // Fallback
-    }
 
-    // 7. Upcoming Examinations
-    let upcomingExams = [
-      {
-        id: "exam-1",
-        date: "12 Feb 2025",
-        subject: "Engineering Mathematics",
-        course: "B.Tech.",
-        class: "B-2",
-        type: "Semester",
+    const dbAssessments = await prisma.assessment.findMany({
+      where: { status: { in: ["PLANNED", "OPEN"] } },
+      include: {
+        subject: { select: { name: true } },
+        classGroup: { select: { code: true, course: { select: { code: true } } } },
+        examType: { select: { name: true } },
       },
-      {
-        id: "exam-2",
-        date: "14 Feb 2025",
-        subject: "Physics - II",
-        course: "B.Sc.",
-        class: "A-1",
-        type: "Semester",
-      },
-      {
-        id: "exam-3",
-        date: "17 Feb 2025",
-        subject: "Data Structures",
-        course: "B.Sc. (CS)",
-        class: "C-1",
-        type: "CA Test",
-      },
-      {
-        id: "exam-4",
-        date: "20 Feb 2025",
-        subject: "Political Science",
-        course: "B.A.",
-        class: "D-1",
-        type: "Semester",
-      },
-    ];
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    });
+    const upcomingExams = dbAssessments.map((a) => ({
+      id: a.id,
+      date: a.entryOpensAt ? a.entryOpensAt.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : "Date not set",
+      subject: a.subject.name,
+      course: a.classGroup?.course?.code ?? "—",
+      class: a.classGroup?.code ?? "—",
+      type: a.examType?.name ?? "—",
+    }));
 
-    try {
-      const dbAssessments = await prisma.assessment.findMany({
-        where: { status: { in: ["PLANNED", "OPEN"] } },
-        include: {
-          subject: { select: { name: true, code: true } },
-          classGroup: { select: { name: true, code: true, course: { select: { code: true } } } },
-          examType: { select: { name: true } },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-      });
+    const audits = await prisma.auditEvent.findMany({ orderBy: { at: "desc" }, take: 5 });
+    const recentActivities = audits.map((a) => {
+      let title = a.action.replace(/\./g, " ").replace(/_/g, " ");
+      title = title.charAt(0).toUpperCase() + title.slice(1);
+      return {
+        id: a.id,
+        title,
+        resource: `${a.entityType}${a.entityId ? ` #${a.entityId.slice(0, 8)}` : ""}`,
+        timeAgo: formatTimeAgo(a.at),
+        status: a.action.includes("policy") || a.action.includes("approval") ? "gold" : "maroon",
+        timestamp: a.at.toISOString(),
+      };
+    });
 
-      if (dbAssessments.length > 0) {
-        upcomingExams = dbAssessments.map((a, idx) => ({
-          id: a.id,
-          date: a.entryOpensAt
-            ? a.entryOpensAt.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
-            : `${12 + idx * 2} Feb 2025`,
-          subject: a.subject.name.replace(/^Demo\s+/i, ""),
-          course: a.classGroup?.course?.code?.replace(/^DEMO-/, "") || "B.Sc.",
-          class: a.classGroup?.code?.replace(/^DEMO-CLS-/, "") || `A-${idx + 1}`,
-          type: a.examType?.name?.replace(/^Demo\s+/i, "") || "Semester",
-        }));
-      }
-    } catch {
-      // Fallback
-    }
-
-    // 8. Recent Activities
-    let recentActivities = [
-      {
-        id: "act-1",
-        title: "Marks submitted",
-        resource: "Engg. Mathematics (B.Tech. B-2)",
-        timeAgo: "10 mins ago",
-        status: "maroon",
-        timestamp: new Date(Date.now() - 10 * 60000).toISOString(),
-      },
-      {
-        id: "act-2",
-        title: "Cadet class allocation updated",
-        resource: "Course B.Sc.",
-        timeAgo: "32 mins ago",
-        status: "maroon",
-        timestamp: new Date(Date.now() - 32 * 60000).toISOString(),
-      },
-      {
-        id: "act-3",
-        title: "Exam schedule published",
-        resource: "Semester IV",
-        timeAgo: "1 hour ago",
-        status: "maroon",
-        timestamp: new Date(Date.now() - 60 * 60000).toISOString(),
-      },
-      {
-        id: "act-4",
-        title: "Grading policy (v2.1) updated",
-        resource: "Academic Board Approval",
-        timeAgo: "2 hours ago",
-        status: "gold",
-        timestamp: new Date(Date.now() - 120 * 60000).toISOString(),
-      },
-    ];
-
-    try {
-      const audits = await prisma.auditEvent.findMany({
-        orderBy: { at: "desc" },
-        take: 5,
-      });
-      if (audits.length > 0) {
-        recentActivities = audits.map((a) => {
-          let title = a.action.replace(/\./g, " ").replace(/_/g, " ");
-          title = title.charAt(0).toUpperCase() + title.slice(1);
-          return {
-            id: a.id,
-            title,
-            resource: `${a.entityType}${a.entityId ? ` #${a.entityId.slice(0, 8)}` : ""}`,
-            timeAgo: formatTimeAgo(a.at),
-            status: a.action.includes("policy") || a.action.includes("approval") ? "gold" : "maroon",
-            timestamp: a.at.toISOString(),
-          };
-        });
-      }
-    } catch {
-      // Fallback
-    }
-
-    // User context
+    const primary = userRoles[0];
     const userContext = {
-      id: req.auth?.userId ?? "user-1",
-      displayName: req.auth?.displayName || "Col. A. Sharma",
-      roles: userRoles.length > 0 ? userRoles : ["RESULT_ADMIN"],
-      primaryRole: userRoles[0] === "RESULT_ADMIN" ? "Result Admin" : userRoles[0] === "EXAM_ADMIN" ? "Exam Admin" : userRoles[0] === "PRINCIPAL" ? "Principal" : userRoles[0] === "INSTRUCTOR" ? "Instructor" : "Authorized Officer",
+      id: req.auth?.userId ?? "",
+      displayName: req.auth?.displayName ?? "",
+      roles: userRoles,
+      primaryRole: primary === "RESULT_ADMIN" ? "Result Admin" : primary === "EXAM_ADMIN" ? "Exam Admin" : primary === "PRINCIPAL" ? "Principal" : primary === "INSTRUCTOR" ? "Instructor" : primary === "TECH_ADMIN" ? "Technical Admin" : primary === "DCCI" ? "DCCI" : "Authorized Officer",
       academy: "National Defence Academy, Khadakwasla",
     };
 
     res.json({
       user: userContext,
       kpis: {
-        totalCadets: {
-          value: totalCadets.toLocaleString(),
-          raw: totalCadets,
-          active: activeCadets,
-          trend: "+21.8 Admin (+2.8% ↑)",
-        },
-        activeCourses: {
-          value: activeStreamsCount,
-          streams: streamCodes.join(", "),
-          breakdown: ["B.Sc.", "B.Tech.", "BCA", "B.A."],
-        },
-        subjects: {
-          value: totalSubjects,
-          label: "Subjects:",
-          context: "Active Configured Subjects",
-        },
-        examsThisTerm: {
-          value: examsThisTerm,
-          completed: examsCompleted,
-          upcoming: examsUpcoming,
-          label: `${examsCompleted} Completed | ${examsUpcoming} Upcoming`,
-        },
+        totalCadets: { value: totalCadets.toLocaleString("en-IN"), raw: totalCadets, active: activeCadets, trend: `${activeCadets.toLocaleString("en-IN")} active` },
+        activeCourses: { value: streams.length, streams: streams.length ? streams.map((s) => s.code).join(", ") : "None configured" },
+        subjects: { value: totalSubjects, label: "Active Configured Subjects", context: "Active Configured Subjects" },
+        examsThisTerm: { value: examsThisTerm, completed: examsCompleted, upcoming: examsUpcoming, label: `${examsCompleted} Completed | ${examsUpcoming} Upcoming` },
       },
-      performance,
+      // Performance statistics only exist once results are compiled; nothing is shown until then.
+      performance: null,
       compilationStatus,
       upcomingExams,
       recentActivities,
@@ -315,42 +118,15 @@ dashboardRouter.get(
 );
 
 // ───────────────────────── Notifications ─────────────────────────
+// No notification store exists yet, so nothing is invented.
 dashboardRouter.get(
   "/notifications",
-  asyncHandler(async (req, res) => {
-    const notifications = [
-      {
-        id: "notif-1",
-        title: "Marks Submission Pending",
-        message: "Continuous Assessment CAT-1 marks window closes in 48 hours for Mathematics I (Class A-1).",
-        timeAgo: "15 mins ago",
-        read: false,
-        severity: "warning",
-      },
-      {
-        id: "notif-2",
-        title: "Semester Examination Schedule Published",
-        message: "Final schedules for Semester IV have been published by the Examination Cell.",
-        timeAgo: "1 hour ago",
-        read: false,
-        severity: "info",
-      },
-      {
-        id: "notif-3",
-        title: "Result Compilation Ready for Review",
-        message: "B.Tech. Batch 147 Preliminary compilation batch validated without exceptions.",
-        timeAgo: "3 hours ago",
-        read: false,
-        severity: "success",
-      },
-    ];
-
-    res.json({
-      notifications,
-      unreadCount: notifications.filter((n) => !n.read).length,
-    });
+  asyncHandler(async (_req, res) => {
+    res.json({ notifications: [], unreadCount: 0 });
   }),
 );
+
+
 
 // ───────────────────────── Global Search ─────────────────────────
 dashboardRouter.get(
@@ -423,24 +199,8 @@ dashboardRouter.get(
           link: `/academics/streams/${st.id}`,
         });
       }
-    } catch {
-      // Return synthetic sample matches if query matches standard terms
-      if ("mathematics".includes(query) || "math".includes(query)) {
-        results.push({
-          category: "Subjects",
-          title: "MTH101 — Engineering Mathematics",
-          subtitle: "B.Tech. Semester IV",
-          link: "/academics/subjects/mth101",
-        });
-      }
-      if ("cadet".includes(query) || "sharma".includes(query)) {
-        results.push({
-          category: "Cadet Registry",
-          title: "NDA-8942 — Cadet A. Sharma",
-          subtitle: "Squadron B, Course 148",
-          link: "/cadets/8942",
-        });
-      }
+    } catch (e) {
+      throw e;
     }
 
     res.json({ results });

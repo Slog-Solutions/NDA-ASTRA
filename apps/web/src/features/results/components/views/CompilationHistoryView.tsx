@@ -48,9 +48,9 @@ export const CompilationHistoryView: React.FC<CompilationHistoryViewProps> = ({ 
                   </td>
                   <td className="py-3 px-4 text-[#7A6451]">{b.compiledAt}</td>
                   <td className="py-3 px-4 text-[#5C4533]">{b.compiledBy}</td>
-                  <td className="py-3 px-4 text-center font-bold">{b.totalCadets}</td>
+                  <td className="py-3 px-4 text-center font-bold">{b.totalCadets ?? "—"}</td>
                   <td className="py-3 px-4 text-center font-bold text-[#7A1526]">
-                    {b.highestSgpa.toFixed(2)}
+                    {b.highestSgpa == null ? "—" : b.highestSgpa.toFixed(2)}
                   </td>
                   <td className="py-3 px-4 text-center font-semibold text-emerald-800">
                     Archived Snapshot

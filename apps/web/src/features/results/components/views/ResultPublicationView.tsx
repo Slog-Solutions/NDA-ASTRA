@@ -60,7 +60,7 @@ export const ResultPublicationView: React.FC<ResultPublicationViewProps> = ({
             </thead>
             <tbody className="divide-y divide-[#EFE5D4] text-[#2A1810]">
               {approvedBatches.map((b) => {
-                const passPercent = ((b.passedCount / b.totalCadets) * 100).toFixed(1);
+                const passPercent = b.totalCadets && b.passedCount != null ? ((b.passedCount / b.totalCadets) * 100).toFixed(1) : "—";
                 return (
                   <tr key={b.id} className="hover:bg-[#F6EFE5] transition-colors">
                     <td className="py-3 px-4 font-mono font-bold text-[#7A1526]">
@@ -70,7 +70,7 @@ export const ResultPublicationView: React.FC<ResultPublicationViewProps> = ({
                       <div className="font-semibold">{b.course} • Sem {b.semester}</div>
                       <div className="text-[11px] text-[#7A6451]">{b.stream}</div>
                     </td>
-                    <td className="py-3 px-4 text-center font-bold">{b.totalCadets}</td>
+                    <td className="py-3 px-4 text-center font-bold">{b.totalCadets ?? "—"}</td>
                     <td className="py-3 px-4 text-center font-semibold text-emerald-700">
                       {passPercent}%
                     </td>

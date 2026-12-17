@@ -275,7 +275,7 @@ export const EntryWorkspace: React.FC<Props> = ({ snap, loading, error, onRetry,
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <button type="button" className={ghostBtn} disabled={!consistent} onClick={downloadTemplate} title="CSV with the authorized roster and blank marks"><Download className="w-3.5 h-3.5 text-[#7A1526]" />Download Template</button>
-            <button type="button" className={ghostBtn} onClick={() => setImportOpen(true)}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Bulk Upload (CSV/XLSX)</button>
+            <button type="button" className={ghostBtn} onClick={() => setImportOpen(true)}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Bulk Upload (CSV)</button>
             <button type="button" className={ghostBtn} disabled={!consistent} onClick={exportCsv}><Download className="w-3.5 h-3.5 text-[#7A1526]" />Export Marks</button>
           </div>
         </div>
@@ -428,7 +428,7 @@ export const EntryWorkspace: React.FC<Props> = ({ snap, loading, error, onRetry,
         </Overlay>
       )}
       {corr && roster && <CorrectionForm row={corr} max={max} onClose={() => setCorr(null)} onDone={(m) => { setCorr(null); setNotice({ kind: "ok", text: m }); void loadContext(roster.assessment.id); onChanged(); }} />}
-      <BulkMarksImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} onSuccess={onChanged} maxMarks={max} />
+      <BulkMarksImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} assessmentId={roster?.assessment.id ?? null} maxMarks={max} onSuccess={() => { if (roster) void loadContext(roster.assessment.id); onChanged(); }} />
     </section>
   );
 };

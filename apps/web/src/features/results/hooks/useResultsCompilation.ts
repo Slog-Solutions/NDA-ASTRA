@@ -26,12 +26,9 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
-  const [stats, setStats] = useState<ResultsKpiStats>({
-    compiledBatches: 0,
-    pendingModeration: 0,
-    publishedBatches: 0,
-    reconciliationDiscrepancies: 0,
-  });
+  // null = not loaded / unavailable (distinct from a real zero)
+  const [stats, setStats] = useState<ResultsKpiStats | null>(null);
+  const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
   const [batches, setBatches] = useState<CompilationBatch[]>([]);
   const [policies, setPolicies] = useState<GradingPolicy[]>([]);
   const [discrepancies, setDiscrepancies] = useState<ReconciliationDiscrepancy[]>([]);
@@ -62,45 +59,43 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
 
   const loadData = useCallback(async () => {
     setLoadError(null);
-    try {
-      const [sData, bData, pData, dData, mData] = await Promise.all([
-        fetchResultsKpiStats().catch(() => ({
-          compiledBatches: 0,
-          pendingModeration: 0,
-          publishedBatches: 0,
-          reconciliationDiscrepancies: 0,
-        })),
-        fetchCompilationBatches().catch(() => []),
-        fetchGradingPolicies().catch(() => []),
-        fetchReconciliationDiscrepancies().catch(() => []),
-        fetchResultsMasterOptions().catch(() => ({
-          academicYears: [],
-          courses: [],
-          streams: [],
-          semesters: [],
-        })),
-      ]);
+    // Each section is loaded and reported independently: a failed section is shown as unavailable,
+    // never replaced by empty or zero data.
+    const [sR, bR, pR, dR, mR] = await Promise.allSettled([
+      fetchResultsKpiStats(),
+      fetchCompilationBatches(),
+      fetchGradingPolicies(),
+      fetchReconciliationDiscrepancies(),
+      fetchResultsMasterOptions(),
+    ]);
+    const errs: Record<string, string> = {};
+    const take = <T,>(key: string, r: PromiseSettledResult<T>): T | null => {
+      if (r.status === "fulfilled") return r.value;
+      errs[key] = errorMessage(r.reason);
+      return null;
+    };
+    const sData = take("stats", sR);
+    const bData = take("batches", bR);
+    const pData = take("policies", pR);
+    const dData = take("discrepancies", dR);
+    const mData = take("masters", mR);
+    setStats(sData);
+    if (bData) setBatches(bData);
+    if (pData) setPolicies(pData);
+    if (dData) setDiscrepancies(dData);
+    if (mData) setMasterOptions(mData);
+    setSectionErrors(errs);
+    if (Object.keys(errs).length > 0) setLoadError(`Some sections failed to load: ${Object.keys(errs).join(", ")}.`);
 
-      setStats(sData);
-      setBatches(bData);
-      setPolicies(pData);
-      setDiscrepancies(dData);
-      setMasterOptions(mData);
-
-      if (pData[0] && !selectedPolicyId) {
-        setSelectedPolicyId(pData[0].id);
-      }
-      if (mData.academicYears[0] && !scope.academicYear) {
-        setScope((prev) => ({
-          ...prev,
-          academicYear: mData.academicYears[0]?.id ?? "",
-          course: mData.courses[0]?.id ?? "",
-          stream: mData.streams[0]?.id ?? "",
-          semester: mData.semesters[0]?.id ?? "",
-        }));
-      }
-    } catch (err) {
-      setLoadError(errorMessage(err));
+    if (pData?.[0] && !selectedPolicyId) setSelectedPolicyId(pData[0].id);
+    if (mData?.academicYears[0] && !scope.academicYear) {
+      setScope((prev) => ({
+        ...prev,
+        academicYear: mData.academicYears[0]?.id ?? "",
+        course: mData.courses[0]?.id ?? "",
+        stream: mData.streams[0]?.id ?? "",
+        semester: mData.semesters[0]?.id ?? "",
+      }));
     }
   }, [selectedPolicyId, scope.academicYear]);
 
@@ -187,6 +182,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     setSelectedPolicyId,
     isCompiling,
     loadError,
+    sectionErrors,
     handleRunCompilation,
     handlePublishBatch,
     toastMessage,

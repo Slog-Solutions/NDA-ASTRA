@@ -101,17 +101,17 @@ export const CompilationOverviewView: React.FC<CompilationOverviewViewProps> = (
                   <td className="py-3 px-4 text-[#5C4533] font-mono text-[11px]">
                     {b.policyCode}
                   </td>
-                  <td className="py-3 px-4 text-center font-bold">{b.totalCadets}</td>
+                  <td className="py-3 px-4 text-center font-bold">{b.totalCadets ?? "—"}</td>
                   <td className="py-3 px-4 text-center">
-                    <span className="text-emerald-700 font-semibold">{b.passedCount} P</span>
+                    <span className="text-emerald-700 font-semibold">{b.passedCount ?? "—"} P</span>
                     {" / "}
-                    <span className="text-red-700 font-semibold">{b.failedCount} F</span>
-                    {b.withheldCount > 0 && (
+                    <span className="text-red-700 font-semibold">{b.failedCount ?? "—"} F</span>
+                    {(b.withheldCount ?? 0) > 0 && (
                       <span className="text-amber-700 font-semibold"> ({b.withheldCount} W)</span>
                     )}
                   </td>
                   <td className="py-3 px-4 text-center font-bold text-[#7A1526]">
-                    {b.averageSgpa.toFixed(2)}
+                    {b.averageSgpa == null ? "—" : b.averageSgpa.toFixed(2)}
                   </td>
                   <td className="py-3 px-4 text-center">
                     {getLifecycleBadge(b.lifecycleState)}

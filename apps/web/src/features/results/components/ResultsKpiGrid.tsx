@@ -3,7 +3,7 @@ import { CheckCircle2, Clock, Globe, AlertTriangle } from "lucide-react";
 import { ResultsKpiStats } from "../types/results.types";
 
 interface ResultsKpiGridProps {
-  stats: ResultsKpiStats;
+  stats: ResultsKpiStats | null;
   onSelectMetric?: (id: string) => void;
 }
 
@@ -12,7 +12,7 @@ export const ResultsKpiGrid: React.FC<ResultsKpiGridProps> = ({ stats, onSelectM
     {
       id: "compiled",
       title: "Compiled Batches",
-      value: stats.compiledBatches,
+      value: stats ? stats.compiledBatches : "—",
       subtitle: "Official batches processed",
       icon: CheckCircle2,
       iconBg: "bg-[#7A1526]/10 text-[#7A1526]",
@@ -21,7 +21,7 @@ export const ResultsKpiGrid: React.FC<ResultsKpiGridProps> = ({ stats, onSelectM
     {
       id: "pending",
       title: "Pending Moderation",
-      value: stats.pendingModeration,
+      value: stats ? stats.pendingModeration : "—",
       subtitle: "Awaiting HoF / Board sign-off",
       icon: Clock,
       iconBg: "bg-[#1E5F8A]/10 text-[#1E5F8A]",
@@ -30,7 +30,7 @@ export const ResultsKpiGrid: React.FC<ResultsKpiGridProps> = ({ stats, onSelectM
     {
       id: "published",
       title: "Published Batches",
-      value: stats.publishedBatches,
+      value: stats ? stats.publishedBatches : "—",
       subtitle: "Released to Cadet Portal",
       icon: Globe,
       iconBg: "bg-[#B8860B]/10 text-[#B8860B]",
@@ -39,7 +39,7 @@ export const ResultsKpiGrid: React.FC<ResultsKpiGridProps> = ({ stats, onSelectM
     {
       id: "discrepancies",
       title: "Reconciliation Alerts",
-      value: stats.reconciliationDiscrepancies,
+      value: stats ? stats.reconciliationDiscrepancies : "—",
       subtitle: "Action required before compile",
       icon: AlertTriangle,
       iconBg: "bg-[#C05621]/10 text-[#C05621]",

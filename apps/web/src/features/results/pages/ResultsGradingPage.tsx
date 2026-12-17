@@ -43,6 +43,8 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
     handleRunCompilation,
     handlePublishBatch,
     toastMessage,
+    loadError,
+    refresh,
   } = useResultsCompilation(initialTab);
 
   const handleToggleTheme = () => {
@@ -93,6 +95,13 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
         {/* Scrollable Content Canvas */}
         <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1780px] w-full mx-auto">
           <ResultsHeaderBanner />
+
+          {loadError && (
+            <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-sm text-red-800">
+              <span>{loadError} Values shown as "—" are unavailable, not zero.</span>
+              <button type="button" onClick={() => void refresh()} className="shrink-0 rounded border border-red-400 px-3 py-1 font-semibold hover:bg-red-100">Retry</button>
+            </div>
+          )}
 
           <ResultsKpiGrid
             stats={stats}

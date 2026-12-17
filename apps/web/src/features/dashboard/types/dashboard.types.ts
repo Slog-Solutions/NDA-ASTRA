@@ -73,7 +73,7 @@ export interface DashboardOverviewResponse {
     subjects: KpiCardData;
     examsThisTerm: KpiCardData;
   };
-  performance: PerformanceOverviewData;
+  performance: PerformanceOverviewData | null;
   compilationStatus: CompilationStatusData;
   upcomingExams: UpcomingExamItem[];
   recentActivities: ActivityTimelineItem[];

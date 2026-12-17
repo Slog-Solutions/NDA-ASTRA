@@ -8,42 +8,7 @@ interface RecentActivitiesProps {
 }
 
 export const RecentActivities: React.FC<RecentActivitiesProps> = ({ activities }) => {
-  const defaultActivities: ActivityTimelineItem[] = [
-    {
-      id: "act-1",
-      title: "Marks submitted",
-      resource: "Engg. Mathematics (B.Tech. B-2)",
-      timeAgo: "10 mins ago",
-      status: "maroon",
-      timestamp: new Date().toISOString(),
-    },
-    {
-      id: "act-2",
-      title: "Cadet class allocation updated",
-      resource: "Course B.Sc.",
-      timeAgo: "32 mins ago",
-      status: "maroon",
-      timestamp: new Date().toISOString(),
-    },
-    {
-      id: "act-3",
-      title: "Exam schedule published",
-      resource: "Semester IV",
-      timeAgo: "1 hour ago",
-      status: "maroon",
-      timestamp: new Date().toISOString(),
-    },
-    {
-      id: "act-4",
-      title: "Grading policy (v2.1) updated",
-      resource: "Academic Board Approval",
-      timeAgo: "2 hours ago",
-      status: "gold",
-      timestamp: new Date().toISOString(),
-    },
-  ];
-
-  const items = activities && activities.length > 0 ? activities : defaultActivities;
+  const items = activities ?? [];
 
   return (
     <div className="rounded-2xl bg-white dark:bg-[#231A18] border border-[#E8DFD5] dark:border-[#382C27] p-5 sm:p-6 shadow-[0_4px_16px_rgba(0,0,0,0.04)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.3)] select-none">
@@ -69,6 +34,7 @@ export const RecentActivities: React.FC<RecentActivitiesProps> = ({ activities }
 
       {/* Vertical Timeline */}
       <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#E8DFD5] dark:before:bg-[#382C27]">
+        {items.length === 0 && <p className="text-sm text-[#7A6E65] dark:text-[#A89C8F]">No activity recorded yet.</p>}
         {items.map((item) => (
           <div key={item.id} className="relative group">
             {/* Timeline Node Ring */}

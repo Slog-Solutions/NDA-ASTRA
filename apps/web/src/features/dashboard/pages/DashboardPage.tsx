@@ -116,7 +116,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
               {/* Middle Section: Performance Overview + Result Compilation Status */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
                 <div className="lg:col-span-7 xl:col-span-8">
-                  <PerformanceOverview data={data?.performance} />
+                  <PerformanceOverview data={data?.performance ?? undefined} />
                 </div>
                 <div className="lg:col-span-5 xl:col-span-4 flex flex-col">
                   <CompilationStatus data={data?.compilationStatus} />

@@ -7,28 +7,14 @@ interface PerformanceOverviewProps {
 }
 
 export const PerformanceOverview: React.FC<PerformanceOverviewProps> = ({ data }) => {
-  const [selectedSemester, setSelectedSemester] = useState("Semester IV");
+  const [selectedSemester, setSelectedSemester] = useState("All semesters");
   const [showDropdown, setShowDropdown] = useState(false);
 
-  const defaultData: PerformanceOverviewData = {
-    streamAverages: [
-      { stream: "B.Sc.", avgScore: 68.4, passPercent: 94.2 },
-      { stream: "B.Tech.", avgScore: 74.5, passPercent: 96.8 },
-      { stream: "B.Sc.(CS)", avgScore: 80.2, passPercent: 98.4 },
-      { stream: "B.A.", avgScore: 71.0, passPercent: 95.1 },
-    ],
-    overallPassPercent: 96.8,
-    passTrend: "+1.4%",
-    averageScore: 78.6,
-    avgTrend: "+2.1%",
-    highestAvg: 82.3,
-    highestStream: "B.Sc.(CS)",
-    policyConfigured: true,
-    currentSemester: "Semester: IV · All Courses",
-  };
-
-  const perf = data || defaultData;
-  const streams = perf.streamAverages || defaultData.streamAverages;
+  if (!data) {
+    return (<div className="rounded-2xl bg-white dark:bg-[#231A18] border border-[#E8DFD5] dark:border-[#382C27] p-5 sm:p-6"><h3 className="font-serif font-bold text-base sm:text-lg text-[#231A17] dark:text-[#FAF5EE] mb-2">Academic Performance Overview</h3><p className="text-sm text-[#7A6E65] dark:text-[#A89C8F]">No compiled results are available yet. Performance statistics appear here once results have been compiled.</p></div>);
+  }
+  const perf = data;
+  const streams = perf.streamAverages ?? [];
 
   // Compute SVG dimensions and bar positions
   const chartHeight = 160;
@@ -57,7 +43,7 @@ export const PerformanceOverview: React.FC<PerformanceOverviewProps> = ({ data }
             </h3>
           </div>
           <p className="text-xs text-[#8A7C72] dark:text-[#A89C8F] mt-0.5 ml-8">
-            {perf.currentSemester || "Semester: IV · All Courses"}
+            {perf.currentSemester}
           </p>
         </div>
 

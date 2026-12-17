@@ -8,16 +8,7 @@ interface CompilationStatusProps {
 }
 
 export const CompilationStatus: React.FC<CompilationStatusProps> = ({ data }) => {
-  const defaultData: CompilationStatusData = {
-    percentage: 72,
-    completed: 13,
-    inProgress: 3,
-    pending: 2,
-    canCompile: true,
-    activeBatchId: null,
-  };
-
-  const status = data || defaultData;
+  const status = data ?? { percentage: 0, completed: 0, inProgress: 0, pending: 0, canCompile: false, activeBatchId: null };
   const pct = status.percentage;
 
   // Donut SVG parameters
