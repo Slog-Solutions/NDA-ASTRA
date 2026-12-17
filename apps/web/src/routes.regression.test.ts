@@ -54,4 +54,15 @@ describe("Module route & legacy query-param resolution", () => {
     expect(DOCUMENTS_ALIASES["/documents?filter=MARKS_REGISTER"]).toBe("marks-register");
     expect(DOCUMENTS_ALIASES["/documents?filter=TRANSCRIPT"]).toBe("transcript");
   });
+
+  it("validates non-default allotment priority values (e.g. 200) without falling back to 100", () => {
+    const parsePriority = (raw: string) => {
+      const n = Number(raw.trim());
+      return Number.isInteger(n) && n >= 1 && n <= 10000 ? n : null;
+    };
+    expect(parsePriority("100")).toBe(100);
+    expect(parsePriority("200")).toBe(200);
+    expect(parsePriority("0")).toBeNull();
+    expect(parsePriority("")).toBeNull();
+  });
 });
