@@ -54,6 +54,7 @@ interface Props {
   onRetry: () => void;
   onChanged: () => void;
   canEnter: boolean;
+  canEnterAdmin?: boolean;
   canSubmit: boolean;
   canCorrect: boolean;
   onDirtyChange: (dirty: boolean) => void;
@@ -153,6 +154,7 @@ export const EntryWorkspace: React.FC<Props> = ({
   onRetry,
   onChanged,
   canEnter,
+  canEnterAdmin = false,
   canSubmit,
   canCorrect,
   onDirtyChange,
@@ -1311,17 +1313,25 @@ export const EntryWorkspace: React.FC<Props> = ({
               </dd>
               <dt className="text-[#6B5B51]">Assessment status</dt>
               <dd className="font-semibold">{a!.status.charAt(0) + a!.status.slice(1).toLowerCase()}</dd>
-              <dt className="text-[#6B5B51]">Lock</dt>
+              <dt className="text-[#6B5B51]">Marks lock</dt>
               <dd className="font-semibold">
                 {roster!.lock.locked ? <span className="text-[#8A5300]">Locked</span> : "Not locked"}
               </dd>
               <dt className="text-[#6B5B51]">Your access</dt>
               <dd className="font-semibold">
-                {entryOpen
-                  ? a!.status !== "OPEN"
-                    ? `Entry open (Admin override — ${a!.status.toLowerCase()})`
-                    : "Entry open"
-                  : "Read-only"}
+                {!entryOpen ? (
+                  "Read-only"
+                ) : canEnterAdmin && a!.status !== "OPEN" ? (
+                  <span
+                    className="inline-flex items-center gap-1 text-[#7A1526]"
+                    title="Administrators with marks.enter_admin permission can enter marks outside the normal assessment entry window, but cannot bypass active marks locks."
+                  >
+                    <span>Administrative override</span>
+                    <Info className="w-3.5 h-3.5 shrink-0" aria-label="Administrators with marks.enter_admin permission can enter marks outside the normal assessment entry window, but cannot bypass active marks locks." />
+                  </span>
+                ) : (
+                  "Entry open"
+                )}
               </dd>
             </dl>
             <div>

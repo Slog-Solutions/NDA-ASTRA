@@ -90,7 +90,7 @@ export const MarksManagementPage: React.FC<{ initialTab?: MarksTabType }> = ({ i
 
       {active === "entry" && (
         <EntryWorkspace snap={snap} loading={loading} error={error} onRetry={changed} onChanged={changed} onDirtyChange={setDirty}
-          canEnter={can("marks.enter") || can("marks.enter_admin")} canSubmit={can("marks.submit") || can("marks.enter_admin")} canCorrect={can("marks.correct")} />
+          canEnter={can("marks.enter") || can("marks.enter_admin")} canEnterAdmin={can("marks.enter_admin")} canSubmit={can("marks.submit") || can("marks.enter_admin")} canCorrect={can("marks.correct")} />
       )}
       {active === "status" && <EntryStatusView rows={statusRows} loading={loading || statusLoading} error={snap ? statusError : error} onRetry={changed} />}
       {active === "corrections" && <CorrectionsView canView={can("marks.correct") || can("marks.correct_approve")} canApprove={can("marks.correct_approve")} />}
