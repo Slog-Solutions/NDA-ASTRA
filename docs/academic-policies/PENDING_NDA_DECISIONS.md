@@ -68,3 +68,9 @@ Nothing below is an official NDA policy. Each item names what the software does 
 | 52 | **Annexure** categories, retention period, permitted file types and size | any category text; PDF/PNG/JPEG only, 10 MB maximum (engineering defaults — NDA to confirm); no deletion API exists |
 | 53 | Whether an **amendment to a published result** needs more than one approver, and who may apply it | requester ≠ decider (`results.approve`) and requester ≠ applier (`results.amend`); applied only by linking a newer published version |
 | 54 | Whether published HTML/DOCX/XLSX exports must embed fonts | PDF and HTML embed the bundled Devanagari font; DOCX/XLSX rely on the viewer's fonts |
+
+## Added in Phase IV closeout
+
+| # | Decision needed | Current behaviour / recommendation |
+|---|---|---|
+| 55 | May a **manual class reassignment exceed the capacity** that automatic allotment respects (`maxCapacity` of the allotment rule)? | **Existing behaviour (an implementation consequence, not an NDA-approved policy):** `POST /cadets/:id/allocate` checks cadet ACTIVE, class active, same course/year and a reason (≥3 chars) but does **not** check rule capacity, so a manual placement can push a class above `maxCapacity`; it is audited and the previous allocation is closed, not deleted. Automatic allotment counts such cadets as existing occupancy, so later runs will treat the class as full. **Recommended decision for the owner/NDA:** choose one of (a) keep unrestricted manual override with the reason as the audit trail, (b) warn but allow, or (c) refuse above capacity unless a privileged role supplies an override reason. Capacity is currently defined only on allotment rules, not on the class itself. Nothing is enforced until decided. |
