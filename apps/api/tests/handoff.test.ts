@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
@@ -28,7 +29,12 @@ afterAll(() => {
     "",
     ...captured.flatMap((c) => [`## ${c.title}`, "", `\`${c.req}\` → **${c.status}**`, "", "```json", JSON.stringify(trunc(c.body), null, 2).slice(0, 2600), "```", ""]),
   ].join("\n");
-  fs.writeFileSync(path.resolve(import.meta.dirname, "../../../docs/backend/HANDOFF_EXAMPLES.md"), md);
+  // Regeneration is opt-in: responses contain random ids/timestamps, so writing on every run
+  // dirtied the tracked file with noise. Run with HANDOFF_REGENERATE=1 to refresh the doc deliberately.
+  const target = process.env.HANDOFF_REGENERATE === "1"
+    ? path.resolve(import.meta.dirname, "../../../docs/backend/HANDOFF_EXAMPLES.md")
+    : path.resolve(os.tmpdir(), "nda-handoff-examples.md");
+  fs.writeFileSync(target, md);
 });
 
 async function world() {
