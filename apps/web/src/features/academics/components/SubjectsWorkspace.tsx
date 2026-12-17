@@ -122,7 +122,7 @@ const SubjectForm: React.FC<{
 
   return (
     <Overlay
-      side wide
+      wide
       title={editing ? `Edit Subject · ${subject!.code}` : "Add Subject"}
       subtitle="Subject master record, department and curriculum credits"
       onClose={onClose}
