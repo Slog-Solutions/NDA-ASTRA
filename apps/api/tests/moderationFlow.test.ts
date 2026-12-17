@@ -135,8 +135,8 @@ describe("application", () => {
   });
 });
 
+let cid: string;
 describe("amendment of a published result", () => {
-  let cid: string;
   it("is requested with original values, deduplicated, reviewed by someone else; apply needs a NEWER publication", async () => {
     const r = await admin.post("/api/v1/results/corrections", { publicationId: pubId, cadetId: fx.cadets[0]!.id, reason: "Marks transcription error suspected (itest)", proposedChange: { subject: "x", percent: 85 } });
     expect(r.status).toBe(201);
@@ -155,6 +155,55 @@ describe("amendment of a published result", () => {
     expect(ok.body.error.code).toBe("NOT_A_NEWER_VERSION"); // the published result is never overwritten in place
     const list = await admin.get(`/api/v1/results/corrections?status=APPROVED_PENDING_APPLICATION`);
     expect(list.body.items.some((x: any) => x.id === cid)).toBe(true);
+  });
+});
+
+describe("amendment application — positive path", () => {
+  it("applies against a genuinely newer published version; history preserved; no double application; concurrent safe", async () => {
+    const mk = async (cadetIdx: number, why: string) => {
+      const r = await admin.post("/api/v1/results/corrections", { publicationId: pubId, cadetId: fx.cadets[cadetIdx]!.id, reason: why });
+      expect(r.status).toBe(201);
+      const d = await principal.post(`/api/v1/results/corrections/${r.body.id}/decide`, { approve: true, note: "Approved for reprocessing (itest)" });
+      expect(d.status).toBe(200);
+      return r.body.id as string;
+    };
+    // cadet[0] already has an approved request (cid above); add one for cadet[1] and one more concurrent candidate
+    const c1 = await mk(1, "Amendment for cadet one (itest)");
+    const before = await prisma.resultPublicationVersion.findFirstOrThrow({ where: { publicationId: pubId, cadetId: fx.cadets[1]!.id } });
+
+    // v2: a fresh compilation of the same scope, approved and published by different people
+    const pv = (await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: runId } })).policyVersionId;
+    const r2 = await admin.post("/api/v1/results", { classGroupId: fx.cls.id, semesterId: fx.semester.id, policyVersionId: pv, idempotencyKey: `mod-${fx.t}-0002` });
+    expect(r2.status).toBeLessThan(300);
+    const run2 = r2.body.run.id as string;
+    expect((await admin.post(`/api/v1/results/${run2}/advance`, { to: "UNDER_REVIEW" })).status).toBe(200);
+    const req2 = await admin.post(`${M}/requests`, { runId: run2, rationale: "Moderation review of second compilation" });
+    if (req2.status === 201) await dcci.post(`${M}/requests/${req2.body.id}/decide`, { decision: "NO_CHANGE", detail: "No change required (itest)" });
+    expect((await principal.post(`/api/v1/results/${run2}/advance`, { to: "APPROVED" })).status).toBe(200);
+    expect((await admin.post(`/api/v1/results/${run2}/advance`, { to: "PUBLISHED" })).status).toBe(200);
+    const pub2 = await prisma.resultPublication.findFirstOrThrow({ where: { runId: run2 } });
+    expect(pub2.version).toBeGreaterThan(1);
+
+    // positive apply
+    const ok = await admin2.post(`/api/v1/results/corrections/${cid}/apply`, { newPublicationId: pub2.id });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ status: "APPLIED", appliedPublicationId: pub2.id });
+    expect(ok.body.appliedById).toBeTruthy();
+    // second application refused
+    expect((await admin2.post(`/api/v1/results/corrections/${cid}/apply`, { newPublicationId: pub2.id })).body.error.code).toBe("ALREADY_APPLIED");
+    // history preserved: v1 snapshot byte-identical, still present
+    const after = await prisma.resultPublicationVersion.findFirstOrThrow({ where: { publicationId: pubId, cadetId: fx.cadets[1]!.id } });
+    expect(JSON.stringify(after.payload)).toBe(JSON.stringify(before.payload));
+    expect(await prisma.resultPublication.count({ where: { id: { in: [pubId, pub2.id] } } })).toBe(2);
+    // audit trail
+    expect(await prisma.auditEvent.count({ where: { action: "results.amendment_applied", entityId: cid } })).toBe(1);
+    // concurrent application of one request: exactly one wins
+    const [x, y] = await Promise.all([1, 2].map(() => admin2.post(`/api/v1/results/corrections/${c1}/apply`, { newPublicationId: pub2.id })));
+    expect([x.status, y.status].sort()).toEqual([200, 409]);
+    expect(await prisma.auditEvent.count({ where: { action: "results.amendment_applied", entityId: c1 } })).toBe(1);
+    // a requester for a superseded publication is rejected as not current / amendments cannot target a stale copy
+    const stale = await admin.post("/api/v1/results/corrections", { publicationId: pubId, cadetId: fx.cadets[0]!.id, reason: "against superseded publication" });
+    expect([400, 409]).toContain(stale.status);
   });
 });
 

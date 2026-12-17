@@ -33,6 +33,32 @@ export function fontRuns(text: string): { text: string; deva: boolean }[] {
   return runs;
 }
 
+const ARROWS: Record<string, string> = { "→": "->", "←": "<-", "↔": "<->", "⇒": "=>", "•": "-", "✓": "Y", "✗": "X" };
+let latinFont: { hasGlyphForCodePoint(cp: number): boolean } | null = null;
+/** Glyph coverage of the bundled Inter face, read through PDFKit's own font loader (no extra dependency). */
+function interCoverage() {
+  if (!latinFont) {
+    const probe = new PDFDocument();
+    probe.registerFont("reg", FONT_REG);
+    latinFont = (probe.font("reg") as unknown as { _font: { font: { hasGlyphForCodePoint(cp: number): boolean } } })._font.font;
+  }
+  return latinFont;
+}
+/**
+ * Make non-Devanagari text safe for the bundled (latin-subset) Inter font: common symbols get an ASCII equivalent and any other
+ * character without a glyph becomes "?" instead of a silent missing-glyph box (found by visual inspection of the dossier).
+ */
+export function latinSafe(text: string): string {
+  const cov = interCoverage();
+  let out = "";
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (isDevaChar(cp) || cp < 0x20 || cov.hasGlyphForCodePoint(cp)) { out += ch; continue; }
+    out += ARROWS[ch] ?? "?";
+  }
+  return out;
+}
+
 export interface Column { key: string; label: string; width?: number }
 export interface TableDoc {
   title: string;
@@ -71,13 +97,19 @@ export async function toXlsx(d: TableDoc): Promise<Buffer> {
   wb.creator = "NDA-ERMS";
   const ws = wb.addWorksheet(d.title.slice(0, 30).replace(/[\\/*?:[\]]/g, " "));
   ws.addRow([d.title]).font = { bold: true, size: 14 };
+  if (d.subtitle) ws.addRow([safeText(d.subtitle)]).font = { size: 11 };
+  if (d.meta) for (const [k, v] of Object.entries(d.meta)) ws.addRow([`${k}: ${safeText(String(v ?? ""))}`]).font = { size: 10 };
   if (d.notice) ws.addRow([d.notice]).font = { italic: true, color: { argb: "FFB00020" } };
   ws.addRow([]);
   const head = ws.addRow(d.columns.map((c) => c.label));
+  const headerRow = head.number;
   head.font = { bold: true };
   head.eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE7D4A2" } }; });
   for (const r of d.rows) ws.addRow(d.columns.map((c) => { const v = r[c.key]; return typeof v === "number" ? v : safeText(cell(v)); }));
   d.columns.forEach((c, i) => { ws.getColumn(i + 1).width = c.width ?? Math.min(40, Math.max(c.label.length + 2, 12)); });
+  // long values wrap inside the cell instead of being clipped; printing fits every column on one landscape page width
+  ws.eachRow((row, n) => { if (n > headerRow) row.eachCell((c) => { c.alignment = { wrapText: true, vertical: "top", horizontal: typeof c.value === "number" ? "right" : "left" }; }); });
+  ws.pageSetup = { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -121,7 +153,7 @@ export function toPdf(d: TableDoc): Promise<Buffer> {
     const mixed = (text: string, x: number, y: number, o: { size: number; bold?: boolean; width?: number }) => {
       const fontFor = (deva: boolean) => (deva ? (o.bold ? "devabold" : "deva") : o.bold ? "bold" : "reg");
       const measure = (t: string) => fontRuns(t).reduce((w, r) => w + doc.font(fontFor(r.deva)).fontSize(o.size).widthOfString(r.text), 0);
-      let t = text;
+      let t = latinSafe(text);
       if (o.width && measure(t) > o.width) {
         const chars = [...t];
         while (chars.length && measure(chars.join("") + "…") > o.width) chars.pop();

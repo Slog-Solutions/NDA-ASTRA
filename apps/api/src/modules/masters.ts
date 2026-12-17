@@ -18,6 +18,8 @@ interface MasterOpts {
   orderBy?: Record<string, unknown> | Record<string, unknown>[];
   /** boolean column used to deactivate instead of delete (history must survive) */
   activeField?: string;
+  /** exact-match list filters accepted as query params (column name == param name) */
+  filters?: string[];
 }
 
 /**
@@ -33,8 +35,10 @@ export function masterRouter(o: MasterOpts) {
     "/",
     requirePermission(o.read),
     asyncHandler(async (req, res) => {
-      const q = parse(pageQuery.extend({ active: z.enum(["true", "false"]).optional() }), req.query);
+      const filterShape = Object.fromEntries((o.filters ?? []).map((f) => [f, z.string().min(1).max(64).optional()]));
+      const q: any = parse(pageQuery.extend({ active: z.enum(["true", "false"]).optional(), ...filterShape }), req.query);
       const where: any = {};
+      for (const f of o.filters ?? []) if (q[f]) where[f] = q[f];
       if (q.q) where.OR = o.searchFields.map((f) => ({ [f]: { contains: q.q, mode: "insensitive" } }));
       if (q.active && o.activeField) where[o.activeField] = q.active === "true";
       const [items, total] = await Promise.all([
@@ -104,7 +108,7 @@ mastersRouter.use(
   masterRouter({
     model: "academyCourse", entity: "AcademyCourse", read: "academic.read", manage: "academic.manage",
     create: z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(120), streamId: z.string().nullable().optional(), startYear: z.number().int().min(1900).max(2200).nullable().optional(), active: z.boolean().optional() }),
-    searchFields: ["code", "name"], include: { stream: { select: { code: true, name: true } } }, orderBy: { code: "asc" }, activeField: "active",
+    searchFields: ["code", "name"], include: { stream: { select: { code: true, name: true } } }, orderBy: { code: "asc" }, activeField: "active", filters: ["streamId"],
   }),
 );
 mastersRouter.use(
@@ -120,7 +124,7 @@ mastersRouter.use(
   masterRouter({
     model: "semester", entity: "Semester", read: "academic.read", manage: "academic.manage",
     create: z.object({ academicYearId: z.string(), number: z.number().int().min(1).max(12), label: z.string().trim().min(1).max(60), startDate: dt.nullable().optional(), endDate: dt.nullable().optional() }),
-    searchFields: ["label"], include: { academicYear: { select: { label: true } } }, orderBy: [{ academicYear: { startDate: "desc" } }, { number: "asc" }],
+    searchFields: ["label"], include: { academicYear: { select: { label: true } } }, orderBy: [{ academicYear: { startDate: "desc" } }, { number: "asc" }], filters: ["academicYearId"],
   }),
 );
 mastersRouter.use(
@@ -136,7 +140,7 @@ mastersRouter.use(
   masterRouter({
     model: "department", entity: "Department", read: "academic.read", manage: "academic.manage",
     create: z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(120), active: z.boolean().optional() }),
-    searchFields: ["code", "name"], orderBy: { code: "asc" }, activeField: "active",
+    searchFields: ["code", "name"], include: { _count: { select: { subjects: true, faculty: true } } }, orderBy: { code: "asc" }, activeField: "active",
   }),
 );
 mastersRouter.use(
@@ -145,7 +149,7 @@ mastersRouter.use(
     model: "classGroup", entity: "ClassGroup", read: "academic.read", manage: "academic.manage",
     create: z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(120), courseId: z.string(), semesterId: z.string().nullable().optional(), active: z.boolean().optional() }),
     searchFields: ["code", "name"], include: { course: { select: { code: true } }, semester: { select: { label: true } }, _count: { select: { allocations: { where: { toDate: null } } as never } } },
-    orderBy: { code: "asc" }, activeField: "active",
+    orderBy: { code: "asc" }, activeField: "active", filters: ["courseId", "semesterId"],
   }),
 );
 mastersRouter.use(
@@ -153,7 +157,7 @@ mastersRouter.use(
   masterRouter({
     model: "subject", entity: "Subject", read: "subject.read", manage: "subject.manage",
     create: z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(160), departmentId: z.string().nullable().optional(), active: z.boolean().optional() }),
-    searchFields: ["code", "name"], include: { department: { select: { code: true, name: true } } }, orderBy: { code: "asc" }, activeField: "active",
+    searchFields: ["code", "name"], include: { department: { select: { code: true, name: true } }, _count: { select: { curricula: true } } }, orderBy: { code: "asc" }, activeField: "active", filters: ["departmentId"],
   }),
 );
 export const examinationTypesRouter = masterRouter({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fontRuns, render, type TableDoc } from "./render.js";
+import { fontRuns, latinSafe, render, type TableDoc } from "./render.js";
 
 const doc: TableDoc = {
   title: "Test <report>", notice: "NOT OFFICIAL",
@@ -15,6 +15,21 @@ describe("document renderer", () => {
   });
   it("XLSX and DOCX are zip containers", async () => {
     for (const f of ["xlsx", "docx"] as const) expect((await render(doc, f)).subarray(0, 2).toString()).toBe("PK");
+  });
+  it("latinSafe replaces symbols the Inter subset lacks (no missing-glyph boxes) and keeps Devanagari/Latin intact", () => {
+    expect(latinSafe("2026-12-17 → present")).toBe("2026-12-17 -> present");
+    expect(latinSafe("आरव — Arav · 72.5 … ok")).toBe("आरव — Arav · 72.5 … ok");
+    expect(latinSafe("a\u2603b")).toBe("a?b");
+  });
+  it("XLSX carries subtitle and meta, wraps long text and fits the print width", async () => {
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await render({ ...doc, subtitle: "NDA-1 · आरव (Arav)", meta: { Run: "R-1" } }, "xlsx")) as never);
+    const ws = wb.worksheets[0]!;
+    const texts = ws.getSheetValues().flat().map(String);
+    expect(texts).toContain("NDA-1 · आरव (Arav)");
+    expect(texts).toContain("Run: R-1");
+    expect(ws.pageSetup).toMatchObject({ orientation: "landscape", fitToWidth: 1, fitToHeight: 0 });
   });
   it("CSV has a BOM (Excel+Hindi) and neutralises formula injection", async () => {
     const s = (await render(doc, "csv")).toString("utf8");
