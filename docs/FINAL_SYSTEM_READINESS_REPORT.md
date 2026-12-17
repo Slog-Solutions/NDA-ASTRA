@@ -1,94 +1,117 @@
-# NDA ASTRA — System readiness report (Phase II backend completion)
+# NDA ASTRA — System readiness report (Phase III)
 
-Date: 2026-12-17. Everything below was executed in this repository; items not done are listed under **NOT DONE**. This report does **not** claim production readiness: official NDA decisions and owner acceptance testing are still outstanding.
+Date: 2026-12-17. Everything below was executed in this repository on this machine; anything not done is listed under **NOT DONE**. This report does **not** claim production readiness: official NDA decisions, frontend integration of the new endpoints and owner acceptance testing are outstanding.
 
-## 1. Repository and branch state
-| Item | State |
-|---|---|
-| Local branches | `main` only |
-| Remote branches | `main`, **`master` (still present)** — `feat/master-frontend-completion` was deleted after verifying it was fully contained in `main` (tip `4695fbd`, ancestor of `origin/main`) |
-| GitHub default branch | **still `master` — NOT changed.** Blocker: this machine has no GitHub CLI and no API token, and I did not extract credentials from the Git credential store to call the API. |
-| Manual action required | GitHub → repository **Settings → Branches → Default branch → switch to `main`**. Afterwards `git push origin --delete master` (verified: `origin/master` tip `71ecd77` is an ancestor of `origin/main`, i.e. nothing unique) and `git remote prune origin`. |
-| History backup | `E:\SLOG PROJECTS\_git-backups\nda-astra-all-refs-20261217.bundle` (verified, preserved; contains the deleted `claude/nda-backend-foundation` branch) |
-| Force-push / history rewrite | none |
-| Superseded-branch authorization check | The absent lines identified earlier were investigated: `reports.ts` on `main` imports `{ assertCadetInScope, assertRunInScope, cadetScopeWhere }` (a superset of the single absent import); `cadets.ts` / `cadetExtras.ts` / `marks.ts` differences are older variants replaced by `policies/cadetScope.ts` and the refactored write path. Equivalent-or-stronger scoping is **proved by `tests/securityRegression.test.ts`**. |
-| Final SHA / remote SHA / working-tree status | recorded in the closing message of the session (they change with every commit) |
-
-### Preventing shared-index accidents
-Commit `0261c04` (another actor) had swept in my staged files. New mechanism: `node infra/scripts/git-commit-safe.mjs -m "msg" <explicit paths>` — takes an exclusive lock (`.git/agent-git.lock`), refuses `.`/empty path lists, commits **only the listed paths** (`git commit --only`), then prints exactly which files the commit contains. Used for every commit in this phase; each contained only the intended files. Policy: `CLAUDE.md`, `AGENTS.md`, `docs/development/AGENT_COORDINATION.md`. The mechanism relies on both agents following it; it cannot stop a different tool from running `git add`.
-
-## 2. Database safety statement
-- I inserted **no** dummy cadets, faculty, subjects, examinations, marks, results, policies or dashboard numbers into `nda_erms`. The demo seed was never run against it. Automated tests run only against `nda_erms_claude_dev` (enforced: the suite refuses any database not ending `_test`, `_ci` or `_claude_dev`).
-- **Owner-entered data is now present in `nda_erms`** (observed at final check; read-only inspection; created through the UI by the `admin` account between 09:11 and 09:26 UTC on 2026-12-17, not by me or by any test): streams `BSC-CS`, `BSC`, `BA`; courses `156`, `157`; academic year `2026-2027`; semesters 1 and 2; squadrons `A`–`D`; plus the six bootstrap role accounts. Nothing was changed or removed.
-- One **additive, forward-only migration** (`20261217120000_moderation_amendment_workflow`, nullable/defaulted columns only) was applied to `nda_erms` with `prisma migrate deploy`; row counts before and after were identical. A new bootstrap system setting `moderation.policy_authority` (value null) is created the next time the API starts. The owner's running API process (not started by me) predates this code and must be restarted to use the new endpoints.
-- Restore over the live database is now refused unless `--replace-live-database` is passed.
-
-## 3. Newly implemented backend functionality
-| Area | What exists now | Verified by |
+## 1. Repository state
+| Item | Initial (start of Phase III) | Final |
 |---|---|---|
-| Faculty / subject / examination-schedule **CSV bulk import** | spec, template, preview (row errors), HMAC preview token (30 min, user-bound), explicit commit, atomic transaction, audit; no accounts/masters created; never overwrites; formula-injection guard; CSV only | `bulkImports.test.ts` (9) |
-| **Marks import** hardening | token is HMAC-signed, expiring, user-bound; authorization before token checks; commit re-validates assignment, assessment state, locks; concurrent/repeated commit; rollback; audit consistency | `marksImport.test.ts` (16, +9 new) |
-| **Moderation adjustments** | propose (originals captured, annexure evidence), SoD review, withdraw, apply **through the engine** (band lookup, SGPA/CGPA recomputed with the same functions), duplicate/concurrent-apply prevention, history; request outcome `ADJUSTED`; policy gate `PUT/GET /moderation/policy` | `moderationFlow.test.ts` (11) |
-| **Amendment of published results** | request (originals captured) / decide (SoD) / apply by linking a newer PUBLISHED version; never overwrites | `moderationFlow.test.ts` (negative paths and SoD) |
-| **Annexure storage** | local disk, random server names, type + magic-byte validation, 10 MB cap, SHA-256, versions, scoped authorized download with integrity check, audit, orphan-file cleanup, no path exposure | `moderationFlow.test.ts` |
-| **Hindi/Devanagari PDF defects fixed** | per-script font runs (Devanagari / Latin), bold Devanagari, blank-footer page removed, HTML embeds the font | `render.test.ts` (8) + visual inspection (§5) |
-| API error mapping | body-parser errors (e.g. oversize upload) return 4xx with codes instead of 500 | moderationFlow |
-| Backup | `rehearse:backup` CLI; live-restore guard | rehearsal (§6) |
-| SGPA correction (retained) | snapshot of `sgpa/cgpa/incomplete`; legacy fallback; null stays null; CGPA never substituted; deterministic overall CGPA | `workflow.test.ts` |
+| Local branches | `main` | **`main` only** |
+| Remote branches | `main` (the owner had already switched the GitHub default and `origin/master` was gone) | **`origin/main` only** (`git ls-remote --heads origin` → one ref) |
+| GitHub default branch | `main` (`git remote show origin` → `HEAD branch: main`) | `main` |
+| `origin/HEAD` | dangling (pointed at deleted `origin/master`) | repaired with `git remote set-head origin -a` → `origin/HEAD -> origin/main` (symbolic ref, not a branch) |
+| Ancestry check | `origin/master` was already deleted, so `merge-base --is-ancestor` could not be re-run; in Phase II I had verified its tip `71ecd77` was contained in `main`. The verified bundle `E:\SLOG PROJECTS\_git-backups\nda-astra-all-refs-20261217.bundle` is preserved | – |
+| Antigravity work | `main` had moved (`1425ae0`, then `0c217a8`: Departments tab, allotment-rule and curriculum screens); preserved and contained in `main` | – |
+| Force-push / reset / new branch | none | none |
+| Latest code commit | | `4242ffd`, pushed to `origin/main` (a final report-only commit follows it and is named in the closing message) |
 
-### Audited and found already complete (no new code; evidence = existing tests)
-- **Grading policies** (`phase2.test.ts`): band validation (overlap/gaps/duplicates/zero band), sequential versions, confirm one-way, confirmed/retired immutable, per-subject assignments with effective dates and clash refusal, compilation records the exact policy version, DEMO never confirmable, no policy ⇒ structured refusal. **No NDA policy ships; none is auto-created.**
-- **Class allotment** (`integration.test.ts`): rules (draft cannot commit; confirmed commits atomically once), preview, stale-preview rejection, exception reporting, history, manual allocation with required reason and cross-course rejection, instructors refused. **No rule ships (#6/#37); with none confirmed the engine is policy-blocked.**
+Permanent policy (`CLAUDE.md`, `AGENTS.md`, `docs/development/AGENT_COORDINATION.md`) now states: main-only and direct push, no extra branches, ownership split, shared-file coordination, never overwrite or commit another agent's unreviewed changes, **serialised commits through `infra/scripts/git-commit-safe.mjs`** (exclusive lock, explicit paths, `commit --only`, prints committed files), no stash/rebase of others' work, pause and report on conflict. Limitation: the lock only helps agents that use it.
 
-### New / changed endpoints
-196 endpoints in `docs/backend/ROUTE_INDEX.md` (+16 vs before). New: `/annexures` (4), `/moderation/policy` (2), `/moderation/requests/:id/adjustments`, `/moderation/adjustments*` (5), `/results/corrections` list/apply (+2, decide/create changed). Factory-generated (not in the index; documented in the handoff): `/faculty/import/*`, `/masters/subjects/import/*`, `/examination-schedules/import/*` (4 each). Full request/response/error contracts: **`docs/backend/FRONTEND_INTEGRATION_HANDOFF.md`**.
+## 2. Database safety — the owner's records
+- **Preserved, untouched.** Read-only inspection of `nda_erms` near the end of this phase: 3 streams, 2 courses, 1 academic year, 2 semesters, 4 squadrons, **8 departments, 6 subjects, 1 curriculum (6 credit rows), 2 allotment rules**, 6 users. These were entered by the owner through the UI (the data grew during this phase). I inserted, changed or deleted **nothing** in `nda_erms`; rows flagged `isDemo` there: 0. `moderation.policy_authority` is still `null`; grading policy versions: 0 (nothing was auto-configured).
+- Migration state of `nda_erms`: 10 migrations, "Database schema is up to date" (Phase II's additive migration `20261217120000_moderation_amendment_workflow` was applied then; **no new migration in Phase III**).
+- **New protection (a real hazard was found):** the local `.env` has `ALLOW_DEMO_SEED=true` and `DATABASE_URL=nda_erms`, so `pnpm db:reset-demo` would have **truncated every table of the working database** (`reset-demo` had no database-name guard; `seedDemo` only checked the flag). Both now refuse any database whose name does not end `_demo`, `_test`, `_ci` or `_claude_dev` (`apps/api/src/seed/guard.ts`, checked before any statement; unit-tested in `seedGuard.test.ts`). I deliberately did not run the wipe script against `nda_erms` to prove it; the unit test does.
+- Test-database guard retained (`tests/setup-db-guard.ts`). All fixtures live in `nda_erms_claude_dev`; demo data in `nda_erms_demo`.
 
-## 4. Security regression results
-`tests/securityRegression.test.ts` (12 tests, all pass) plus the existing auth/RBAC/scope tests in `api`, `spec`, `workflow`: authentication, expiry, revocation, lockout, CSRF (including every new mutating endpoint), RBAC, instructor class-scope for cadets / marks / reports / documents / annexures, cadet-to-cadet isolation, cadet barred from every staff and import endpoint, unpublished runs invisible to the portal, withheld results protected, tech-admin excluded from academic functions, backup endpoints restricted, SoD (requester≠decider≠applier; compiler≠approver).
-Documented separately, not testable in software: MAC/terminal binding (#44), HSM/Certificate Key (#8/#45), backup hardware (#46), password-reset channel (#47), IP rules depend on the deployment network.
+## 3. Backend work completed in Phase III
+| Area | Result | Evidence |
+|---|---|---|
+| **Positive amendment-apply path** (was untested) | recompile → approve → publish v2 → apply; v1 snapshot byte-identical; double application refused; two concurrent applies → exactly one wins; audit event written | `moderationFlow.test.ts` (12) |
+| Moderation adjustments lifecycle | covered since Phase II (proposal, mandatory reason, originals preserved, bounds, SoD, policy gate, engine recalculation, duplicate/concurrent apply, publication-state restrictions, RBAC). The policy authority was exercised **only inside the test database** with a fictional value | `moderationFlow.test.ts` |
+| Master-data contracts | list filters (`subjects?departmentId=`, `courses?streamId=`, `classes?courseId=&semesterId=`, `semesters?academicYearId=`); department rows carry `_count{subjects,faculty}`; subject rows carry `_count{curricula}` (no fake zero credits); duplicate code → 409; deactivate-not-delete; audit; RBAC | `academicMasters.test.ts` (3) |
+| Annexure files in backups | database dumps did **not** contain annexure files (they live on disk). Each backup now writes an encrypted companion archive; `verify` reports it; restore is hash-checked and refuses the live directory; tampering is detected | `backupAnnexures.test.ts` (2), rehearsal (§6) |
+| **XLSX defects** found by opening files in Microsoft Excel | export dropped `subtitle`/`meta` (a transcript workbook had no cadet identity line); columns spilled across pages when printed; long values clipped → now written, wrapped, landscape fit-to-width | `render.test.ts` (10), re-inspected |
+| **PDF defect** found by viewing the dossier | "→" rendered as a missing-glyph box (Inter latin subset) → `latinSafe()` substitutes ASCII for unsupported symbols, never a box | `render.test.ts`, re-inspected |
+| Marks decimal precision | verified: more than 2 decimals is refused (preview, commit, manual entry) and never silently rounded by `Decimal(6,2)`; regression test added | `marksImport.test.ts` (17) |
+| Seed/reset guard | see §2 | `seedGuard.test.ts` (2) |
 
-## 5. Hindi / Devanagari PDF visual verification (executed)
-Method: rendered PDFs with the real renderer (PDFKit + fontkit, locally bundled Noto Sans Devanagari + Inter from `node_modules`, no network), rasterized with PyMuPDF and **viewed the pages**. Test strings: conjuncts (क्षत्रिय, ज्ञान, श्रीमान्, द्वारा), matras, numerals (१२३४५), mixed English+Hindi cells, punctuation/em dash, long text.
-- **Before the fix (defects found):** Hindi in title, subtitle, notice, meta and column headers rendered as "no glyph" boxes; every mixed English/Hindi cell lost its Latin letters, digits and punctuation; a spurious blank second page.
-- **After the fix:** all of the above render correctly; conjuncts and vowel signs are correctly shaped and ordered; fonts embedded (`Inter-Regular/Bold`, `NotoSansDevanagari-Regular/Bold`); single page. Real documents from the isolated demo DB (transcript with Hindi name in the subtitle, tabulation, merit) were also generated and the transcript page was viewed: the Hindi name renders and the "TEMPLATE PENDING NDA APPROVAL" notice is intact. The same documents were regenerated from the **restored** database (§6).
-- Limits: very long cell text is truncated with an ellipsis (no multi-line wrapping), cut points avoid splitting a conjunct. DOCX/XLSX/CSV carry the text correctly but their on-screen rendering depends on Word/Excel fonts and was **not** visually verified. The dossier is HTML/DOCX only and was not visually inspected. Tabulation has no Hindi columns.
+### Audited and found already implemented (no new code)
+- **Departments**: create/list/edit/deactivate, unique code, subject and faculty associations, department filtering (new), RBAC, audit. One `Department` model; no duplicate was created.
+- **Subjects / curriculum**: subject master carries no credits; curriculum versions per stream (DRAFT → CONFIRMED, frozen, duplicate/credit validation, empty curriculum refused); credits live only on the curriculum row; runs snapshot the credits they used. A subject may appear in several curricula.
+- **Theory/practical**: represented as **several assessments per subject/class/semester** (each with its own max marks, weightage and optional `category`; weightage sum ≤ 100) and one credit value per curriculum row. There are no separate pass thresholds per component; if NDA requires them that is a **new decision** and nothing was invented. Documented in handoff §I.
+- **Course ↔ stream**: `AcademyCourse.streamId` is **one optional stream**. Whether an intake may span several streams is NDA decision #1 (pending); if confirmed, a join table and an additive migration will be needed, preserving existing records. Not changed.
+- **Class allotment**: rules (draft → confirm with cited authority, author ≠ confirmer, immutable after), preview, per-rule capacity, squadron/ordering criteria, stale-plan rejection, atomic commit, history, manual override with reason and course/year validation (`integration.test.ts`). No rule ships (#6/#37).
+- **Grading policies**: band validation, versions, one-way confirm, assignments, no policy → structured refusal (`phase2.test.ts`). No NDA policy ships.
+- **Lifecycle chain** (§10 of the directive) is covered stage by stage by `workflow`, `phase2`, `spec`, `integration` and `securityRegression`: incomplete results are flagged, missing or invalid policy is refused, a run keeps its policy/credit snapshot, SGPA/CGPA are snapshotted and retrievable, compiler ≠ approver, withheld cadets excluded, unpublished/withheld results never reach the portal, a cadet sees only their own results, illegal transitions are refused (`ILLEGAL_TRANSITION`), published marks cannot be edited directly, a newer publication supersedes without altering the old one, report/document authorization, dashboard aggregation.
 
-## 6. Backup and restore rehearsal (executed)
-`DATABASE_URL=<source> pnpm --filter @nda/api rehearse:backup` on the isolated demo DB: encrypted backup (167 815 bytes) → integrity verification **OK (86 tables, 2 275 rows)** → scratch DB `nda_erms_demo_rehearsal_20261217093250` created → all 10 migrations applied from empty → restore (counts verified against the manifest) → **0 mismatching tables** → all foreign-key constraints present and validated → **application booted against the restored DB**, logged in with the original credentials and generated tabulation, transcript and merit PDFs (200). The normal DB was never a source or target. Verified: software recovery. **Not verified:** production hardware (controllers, NAS/tape, off-site) — pending #46. The `pg_dump` engine path remains untested.
+### Contracts for Antigravity
+`docs/backend/FRONTEND_INTEGRATION_HANDOFF.md` holds Phase II (§A–§G: CSV importers, marks import, moderation, adjustments, amendments, annexures) and **Phase III (§H–§N)**: masters incl. departments/subjects/classes, curriculum, theory/practical, grading policies, class allotment, result lifecycle and publication, backup management, and the contract review. For each: method, path, body, permissions, error codes, states/transitions, empty and policy-blocked states. **Contract review:** all 67 distinct API paths used by `apps/web` were matched against the backend (route index + factory-generated routes): **no mismatch**. **No frontend screen calls the Phase II endpoints yet.** `ROUTE_INDEX.md` regenerated: 196 endpoints (unchanged); the factory-generated import and allotment confirm/retire routes are documented in the handoff, not the index. **XLSX import is not offered** (CSV only).
 
-## 7. Runtime offline verification (executed)
-Chrome (1920×1080) was launched with `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1"` and direct proxy, so every non-local host fails to resolve **at the browser**; the owner's network was untouched. The isolated demo stack (web :5174 / API :4100) was driven through login and 18 routes across all modules, plus tabulation PDF, merit XLSX and tabulation DOCX generation from the live API.
-- **3 283 requests, one host: `localhost:5174`; 0 external attempts; 0 failed requests.** Console errors: only the expected pre-login 401 and permission 403.
-- Fonts loaded locally (Inter Variable, Playfair Display, Noto Sans Devanagari); PDF/XLSX/DOCX responses valid.
-- Server side: the API process's only connections were to local PostgreSQL (`::1:54329`); no non-local socket. Static `pnpm offline:check` passed.
-- Limits: marks entry and result compilation through the *browser UI* were not driven in this run (they are covered by API tests); this verified the application does not need the internet, not that every screen was exercised offline.
+## 4. Security audit
+Verified by automated tests (`securityRegression` 12 plus `api`, `spec`, `workflow`, `marksImport`, `bulkImports`, `moderationFlow`) and code inspection.
+| Severity | Finding | Status |
+|---|---|---|
+| **High** | `pnpm db:reset-demo` / seed could wipe or pollute the normal DB while `ALLOW_DEMO_SEED=true` (the current `.env`) | **Fixed** (name guard + test). Recommended: set `ALLOW_DEMO_SEED=false` in `.env`; I did not edit your `.env`. |
+| Medium | Backups omitted annexure files, so evidence would be lost on restore | **Fixed** (encrypted companion, verified, tested) |
+| Info | No interpolated raw SQL is reachable from request handlers (only fixed-identifier queries in backup/CLI tooling); `passwordHash` never appears in responses and log redaction is configured; CSRF is required on every mutating endpoint added in Phases II–III (tested); instructor/cadet record scope, report/document scope (the earlier `cadetScopeWhere` concern) and technical-admin separation are tested | verified |
 
-## 8. Test and build results
+Verified: authentication, lockout, session expiry/revocation, RBAC, object-level scope, cadet isolation, SoD (requester ≠ decider ≠ applier; compiler ≠ approver), upload validation (magic bytes, size, random names, no path exposure), export authorization, audit trail, backup access restriction. The tests call the API directly as the wrong role, so frontend restrictions are backed by the server. **Not claimed:** MAC/terminal binding (#44), HSM/Certificate Key (#8/#45), backup hardware (#46), network-level controls, password-reset channel (#47) — pending external specifications. No network penetration test or fuzzing of a deployed system was performed.
+
+## 5. Document rendering — visual verification
+Method: real documents were generated from the isolated demo database (transcript, dossier, tabulation, marks register, grades register) in **PDF, DOCX, XLSX, HTML, CSV** (25 files), plus one synthetic table with Devanagari names, mixed English+Hindi cells, Hindi headings, a very long name, numeric marks, SGPA/CGPA and `AB`. PDFs were rasterized (PyMuPDF) and **viewed**; DOCX and XLSX were opened in the **installed Microsoft Word and Excel**, exported to PDF and **viewed**; embedded fonts were listed from the files.
+- **PDF**: Hindi titles, headers, meta, conjuncts (क्षत्रिय, ज्ञान, श्रीमान्), mixed cells and numerals render; fonts embedded (Inter, Noto Sans Devanagari; bundled locally, no network). Long text is truncated with an ellipsis (no multi-line wrapping — known limitation).
+- **DOCX** (Word): Hindi renders in headings and cells (Word substitutes the machine's Devanagari font, Kokila); no boxes, Latin and numbers intact. Hindi cell text looks smaller than the Latin text — cosmetic, readable.
+- **XLSX** (Excel): Hindi renders (Mangal / Nirmala UI); two defects found and fixed (§3); re-inspected: one page, subtitle present, long text wrapped, values correct.
+- **HTML**: embeds the Devanagari font (base64); loaded in Chrome during the offline run. **CSV**: UTF-8 BOM for Excel (unit-tested; not opened in Excel).
+- Not verified: viewers other than Word/Excel/Chrome (LibreOffice, Google Docs, …) and machines without a Devanagari system font for DOCX/XLSX. All official-template content still carries "TEMPLATE PENDING NDA APPROVAL".
+
+## 6. Backup and restore
+- The Phase II rehearsal on the demo DB passed. **Extended in Phase III** and run on the test database, which holds moderation adjustments, amendments, annexures, publications and audit events: encrypted backup 2,454,367 bytes → verification `OK: 86 tables, 32,910 rows; annexure files: 12` → scratch database created, migrations applied from empty → restore of 32,910 rows / 86 tables → **0 mismatching tables**. Key tables were identical source→restored (ModerationAdjustment 12→12, ResultCorrectionRequest 5→5, AnnexureFile 15→15, ResultPublication 43→43, MarksEntry 724→724, CurriculumSubject 478→478, ExaminationSchedule 20→20, AuditEvent 2401→2401, User 2528→2528, Role 9→9) → all foreign keys validated.
+- The annexure-file step (restore to a temp dir and compare hashes) correctly **reported FAILED** on that database: 3 of 15 referenced files were already corrupt **before** the backup (my annexure test deliberately tampers with files on disk); the 12 restorable files matched their hashes. This is the intended behaviour — a backup never hides lost evidence. A clean pass of the file step rests on `backupAnnexures.test.ts`, not on that rehearsal run.
+- Never restored over `nda_erms`; restoring over the live database is refused without `--replace-live-database`. Software recovery only; production hardware and the `pg_dump` engine path are unverified (#46).
+- **Scratch databases** (not deleted — deletion needs your authorisation): `nda_erms_demo_rehearsal_20261217093250` (14 MB, **0 connections**, referenced by no code, `.env` or process) and the new `nda_erms_claude_dev_rehearsal_20261217103133` (28 MB, 0 connections). Both are **eligible for cleanup**.
+
+## 7. Runtime offline verification
+Chrome was launched with `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1"` and a direct proxy, so every non-local host fails at the browser; your network was untouched. Isolated stacks only (demo DB for admin/cadet, test DB for the instructor fixture).
+- Driven in the browser: login (instructor, admin, cadet); **instructor marks entry (manual) → Save Draft → Submit Marks → status "Submitted"**; **CSV marks import: template download → preview (3 valid) → commit**; 18 admin screens (dashboard, departments, subjects, classes, cadets, faculty, examinations, schedules, marks status/locking/audit, results, grading, approval, moderation, reports, documents, admin); document and report exports (tabulation PDF/XLSX/DOCX, transcript, dossier, marks register, merit XLSX — all HTTP 200 with correct file signatures); cadet portal.
+- **4,358 requests; hosts only `localhost:5174` and `localhost:5175`; 0 external attempts.** Fonts loaded locally (Inter, Playfair Display, Noto Sans Devanagari). Non-2xx responses were role-appropriate 403s (instructor on a compilation widget; admin on network-rules and integrations) and a cancelled navigation (`ERR_ABORTED`). The static `pnpm offline:check` also passed and is reported separately, not as an equivalent.
+- **Not driven in the browser:** result validation/compilation, marks verification and locking, moderation and publication clicks. They are covered by API tests but were not clicked through offline.
+
+## 8. Test and build results (final)
 | Check | Result |
 |---|---|
-| API tests (`nda_erms_claude_dev`) | **11 files, 175 passed, 0 failed, 0 skipped** (was 131) |
-| Web tests | **4 files, 16 passed, 0 failed, 0 skipped** |
-| `academic-domain` / `permissions` package tests | 31 passed / 4 passed |
-| API typecheck, web typecheck | clean, clean |
+| API tests (`nda_erms_claude_dev`) | **14 files, 186 passed, 0 failed, 0 skipped** (was 11 files / 175) |
+| Web tests | **4 files, 17 passed**, 0 failed, 0 skipped |
+| `academic-domain` / `permissions` | 31 passed / 4 passed |
+| API typecheck / web typecheck | clean / clean |
 | Production builds (API `build.mjs`, web `tsc && vite build`) | both succeeded |
-| Migration validation | `prisma validate` OK; `migrate status`: 10 migrations, up to date; `migrate diff` against the migrated test DB: **no drift**; all migrations also applied from an empty DB (rehearsal) |
+| Migrations | `prisma validate` OK; `migrate status`: 10 migrations, up to date; `migrate diff` against the test DB: **No difference detected** |
 | Static offline check | passed |
 | Runtime offline check | passed (§7) |
+| Backup rehearsals | demo DB passed; test-DB extended run described in §6 |
+| Browser verification at 1920×1080 / 1366×768 / small viewport | 1920×1080 used in the runs above. **1366×768 and a smaller viewport were NOT run**: no new UI was built in Phase III and screen verification belongs to Antigravity (`docs/FRONTEND_VERIFICATION_MATRIX.md`). Reported as **pending**. |
 
-## 9. NOT DONE (honest list)
-- **GitHub default branch not switched / `origin/master` not deleted** (§1 blocker).
-- **Amendment apply positive path** (linking a genuinely newer published version) has no automated test; only its guards (not approved, not newer, SoD) are tested.
-- **None of the new endpoints has a frontend yet** (imports, adjustments, amendments, annexures, moderation policy). Antigravity integration pending.
-- Moderation adjustment **application is blocked by design** until NDA decisions #7/#39 are supplied; relative-graded subjects cannot be moderated at all (#3/#32).
-- No automated test drives the full marks-entry or compile flow through the browser; browser checks at 1600×900 and 1366×768 for the new work were not run (no new UI).
-- Hindi in DOCX/XLSX and the dossier was not visually verified (§5). Multi-line wrapping in PDF cells is not implemented.
-- The `pg_dump` backup engine and production backup hardware are unverified.
-- Faculty import creates no login accounts (by design); linking faculty to users remains a separate step.
+## 9. Restart and API instance
+The API on :4000 was started by `pnpm dev` (`infra/scripts/dev-all.mjs`) from this repository under `tsx watch`; it was **already serving the new routes** (`moderation/policy`, `annexures`, `faculty/import/spec`, `results/corrections` all answer 401 unauthenticated, not 404). The Phase II note about PID 3100 is obsolete: the owner had restarted the stack and it hot-reloads. One API instance per port, none conflicting; the web dev server on :5173 is the owner's. I stopped only the processes I started (demo and fixture stacks, Word automation instances). Exact start/restart/migrate commands are in the runbook §F.
 
-## 10. Remaining genuine NDA policy dependencies
-Grading bands/authority (#2) · relative grading (#3/#32) · SGPA/CGPA official formula and repeat rules (#4/#33/#38) · absent/ATC treatment (#5/#24/#25) · class-allotment rules (#6/#37) · moderation procedure and limits (#7/#39) · Certificate Key (#8/#45) · ADBD/Torch/Best-5 (#9–#11) · withholding policy (#13) · official document templates (#16) · external portal (#17/#40) · session policy (#20) · annexure categories/retention (#52) · amendment approvers (#53).
-## 11. Remaining external integration / hardware dependencies
+## 10. NOT DONE (honest list)
+- Result validation/compilation, verification, locking, moderation and publication were not clicked through in the browser offline run (API-tested only).
+- No frontend yet for the three CSV importers, moderation adjustments, amendments, annexures or the moderation policy; the contracts are ready (Antigravity).
+- Hindi in viewers other than Word/Excel/Chrome, and on machines without Devanagari fonts (DOCX/XLSX), is not verified; PDF cells do not wrap.
+- 1366×768 and small-viewport browser checks are pending (§8).
+- Backup: production hardware and the `pg_dump` path are unverified; the extended rehearsal's file step is "FAILED" on that database only because of deliberately tampered test files (§6).
+- Moderation adjustment **application** stays policy-blocked until NDA decisions #7/#39 exist; relative grading, Certificate Key, Torch/ADBD/Migration documents and external publication remain blocked.
+- I did not edit your `.env` (`ALLOW_DEMO_SEED=true`) and did not delete any database.
+
+## 11. Remaining NDA policy decisions
+Grading bands/authority (#2) · relative grading (#3/#32) · SGPA/CGPA official formula and repeat rules (#4/#33/#38) · absent/ATC treatment (#5/#24/#25) · allotment rules (#6/#37) · moderation procedure and limits (#7/#39) · Certificate Key (#8/#45) · ADBD/Torch/Best-5 (#9–#11) · withholding (#13) · official templates (#16) · external portal (#17/#40) · session policy (#20) · **course↔stream cardinality (#1)** · **per-component pass rules for theory/practical (new; not yet in the decision list)** · annexure categories/retention (#52) · amendment approvers (#53).
+
+## 12. External / hardware dependencies
 E-Dossier, Reception and legacy DB interfaces (#18/#48) · HSM/PKI (#45) · terminal/MAC binding (#44) · backup hardware (#46) · JNU degree registry and biometric terminals (#48).
 
-## 12. Recommendations (future, not done)
-Switch the default branch and delete `origin/master`; have Antigravity integrate §A–§F of the handoff; automate the amendment apply positive path once a recompile-after-publication fixture exists; add multi-line wrapping to PDF tables; run the owner acceptance runbook (`docs/testing/MANUAL_WORKFLOW_TESTING.md`) before any production claim.
+## 13. Manual acceptance readiness
+The backend and contracts are ready for owner acceptance testing of everything that already has a screen: masters, departments, subjects, curriculum, allotment rules, cadets, faculty, examinations, marks entry and CSV import, results, reports, documents, cadet portal and backup. Follow `docs/testing/MANUAL_WORKFLOW_TESTING.md` (dependency-ordered, with prerequisites, negative tests and restart commands). The system must **not** be called production-ready until the policy decisions above, frontend integration of the Phase II endpoints and owner acceptance testing are complete.
+
+## 14. Confirmations
+- All manually entered records in `nda_erms` were preserved; no dummy or demo data was inserted into it; no grading policy or moderation authority was configured there.
+- No branch was created; `main` is the only local and remote branch; no force-push or history rewrite occurred.
+- No credentials were committed (`.demo-credentials.txt` is git-ignored and is not reproduced here).
