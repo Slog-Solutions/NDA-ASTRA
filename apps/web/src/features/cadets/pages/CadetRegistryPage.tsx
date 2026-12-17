@@ -241,6 +241,7 @@ export const CadetRegistryPage: React.FC = () => {
         isOpen={isImportModalOpen}
         onClose={() => { setIsImportModalOpen(false); setSearchParams({}); }}
         onSuccess={() => { void c.refetch(); }}
+        masterData={c.masterData}
       />
 
       <EditCadetDrawer
