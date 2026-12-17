@@ -440,8 +440,18 @@ model CurriculumVersion {
   label      String
   effectiveFrom DateTime?
   status     PolicyStatus @default(DRAFT)
+  createdAt  DateTime @default(now())
+  createdById String?
+  /// revision lineage: the CONFIRMED version this draft was cloned from, why, and by whom (createdById)
+  revisedFromId String?
+  revisionReason String?
+  confirmedAt DateTime?
+  confirmedById String?
+  confirmReason String?
 
   stream   AcademicStream @relation(fields: [streamId], references: [id])
+  revisedFrom CurriculumVersion?  @relation("CurriculumRevision", fields: [revisedFromId], references: [id])
+  revisions   CurriculumVersion[] @relation("CurriculumRevision")
   subjects CurriculumSubject[]
 
   @@unique([streamId, version])
@@ -1468,6 +1478,11 @@ model AllotmentRule {
   createdAt     DateTime @default(now())
   confirmedById String?
   confirmedAt   DateTime?
+  /// revision lineage: the CONFIRMED rule this draft replaces; confirming it retires the predecessor atomically
+  revisedFromId String?
+  revisionReason String?
+  retiredAt     DateTime?
+  retiredReason String?
 
   @@index([academicYearId, courseId])
 }

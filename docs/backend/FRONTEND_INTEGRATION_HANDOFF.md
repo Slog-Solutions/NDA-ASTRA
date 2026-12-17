@@ -148,6 +148,59 @@ Create bodies — department/stream/squadron/exam type: `{ "code": "DEPT-X", "na
 ### N. Contract review of the current frontend (done, no redesign)
 All 67 distinct `apiRequest` paths used by `apps/web` were compared with the backend route index (plus factory-generated import and allotment confirm/retire routes): **no contract mismatch found**. Phase II endpoints (§A–§F: three CSV importers, adjustments, amendments, annexures, moderation policy) are **not yet called by any frontend screen**.
 
+## Phase IV contracts — curriculum revision & allotment rule management (verified by `tests/curriculumLifecycle.test.ts`, `tests/allotmentLifecycle.test.ts`)
+Base `/api/v1`. Errors use `{error:{code,message,details?,requestId}}`. **Frontend status: none of these screens are built yet; backend API tests exist, no browser workflow is verified.**
+
+### O. Curriculum (read `subject.read`, write `subject.manage`)
+| Method + path | Body / query | Result |
+|---|---|---|
+| `GET /curricula?streamId=&status=` | | paginated list |
+| `GET /curricula/:id` | | version + mappings + `revisedFrom` + `revisions` |
+| `PATCH /curricula/:id` | `{label?, effectiveFrom?}` (DRAFT only) | version |
+| `POST /curricula/:id/revise` | `{reason ≥5, label?}` | **201** `{draft, source, summary:{copiedSubjects, electives, totalCredits, creditsBySemester, inactiveSubjects}}` |
+| `PATCH /curricula/:id/subjects/:rowId` | `{credits?, isElective?, subjectId?, semesterId?}` (strict, non-empty; DRAFT only) | mapping |
+| `DELETE /curricula/:id/subjects/:rowId` | DRAFT only | 200 |
+| `DELETE /curricula/:id` | `{reason ≥5}` (body or `?reason=`) | DRAFT only; removes mappings + version; audit keeps a snapshot |
+| `GET /curricula/:id/history` | | `{streamId,current,lineage,versions,effectiveVersionId,note}` |
+| `GET /curricula/:id/diff?against=<id>` | | `{from,to,added,removed,changed}` |
+| `POST /curricula/:id/confirm` | `{reason}` | stores `confirmedAt/By/Reason` |
+
+- **Revise** atomically (one transaction, per-stream advisory lock) clones a CONFIRMED version into the next-numbered DRAFT (subjects, semesters, credits, elective flag), with `revisedFromId`, `revisionReason`, `createdById`. The source is untouched. Errors: `NOT_CONFIRMED` 409 (source not confirmed), `DRAFT_EXISTS` 409 (`details.draftId`; only one open draft per stream — concurrent revisions yield exactly one 201), `VALIDATION` 400 (reason < 5).
+- **Credits** must be > 0, ≤ 30, ≤ 2 decimals (`VALIDATION` 400). No default or "official" credits are supplied. Duplicate subject in a semester → 409 `CONFLICT`; unknown subject/semester → 404; inactive subject → 422 `SUBJECT_INACTIVE`.
+- **Confirmed/retired versions are frozen**: every edit/removal/discard returns 409 `CURRICULUM_FROZEN`. There is deliberately **no unlock/reopen endpoint**; a change to a confirmed curriculum is a new revision.
+- **Effective version**: for a stream it is the highest-numbered CONFIRMED version; the result engine picks credits per (semester, subject) from the class's own stream, non-RETIRED versions, CONFIRMED before DRAFT, then highest version. Confirming a new version never recalculates published or historical results (credits are snapshotted in `SubjectResult`/compile input); unpublished runs become `STALE_RESULT_RUN` and must be recompiled.
+- Audit actions: `curriculum.revised`, `curriculum.confirmed`, `curriculum.discarded`, plus row add/update/remove.
+
+### P. Allotment rules (permission `class.allocate`; confirm/retire as in §K)
+| Method + path | Body | Notes |
+|---|---|---|
+| `GET /allotment/rules?academicYearId=&courseId=&semesterId=&status=` | | each rule includes `academicYear`, `course`, `semester`, `targetClass{id,code,name,active,courseCode,semesterLabel}`, `squadrons` — show these, not UUIDs |
+| `GET /allotment/rules/:id` | | + `revisedFrom`, `revisions` |
+| `GET /allotment/rules/:id/history` | | audit events for the rule (survive deletion) |
+| `POST /allotment/rules` | `{name, academicYearId, courseId, semesterId\|null, targetClassId, priority?, maxCapacity?, criteria?}` | **strict**: unknown keys → 400 |
+| `PATCH /allotment/rules/:id` | any of the above | DRAFT only, else 409 `RULE_IMMUTABLE` |
+| `DELETE /allotment/rules/:id` | `{reason ≥5}` | DRAFT only, else 409 `RULE_IMMUTABLE` |
+| `POST /allotment/rules/:id/revise` | `{reason ≥5}` | CONFIRMED only (`NOT_CONFIRMED` 409); a second open revision → `DRAFT_EXISTS` 409; returns **201** DRAFT with `revisedFromId`; reviser = author, so cannot confirm it |
+| `POST /allotment/rules/:id/confirm` | `{authority, reason}` | author ≠ confirmer (403); authority text is mandatory (400) and never invented. Confirming a revision **atomically retires its predecessor** (audit `allotment.rule_superseded`) |
+| `POST /allotment/rules/:id/retire` | `{reason}` | stores `retiredAt/retiredReason` |
+
+**Priority:** integer 1–10000, **lower runs first**; if omitted it defaults to **100** and the response shows it. Previously unknown/misnamed fields were silently stripped (so a rule could silently end up with the default 100); the body is now strict, so such a request fails with 400. Priorities 100/200 persist exactly (regression-tested). The frontend must send `priority` as a number.
+
+### Q. Preview / commit contract and exact allocation behaviour
+`POST /allotment/preview {academicYearId, courseId}` → **201** `{run, summary:{toAllocate, alreadyPlaced, unallocated}, canCommit, resolved:{assignments[], alreadyPlaced[], unallocated[], perRule[]}}`; `GET /allotment/runs/:id` returns the same `resolved` payload. Each assignment carries `academyNumber, fullName, currentClass, toClass{code,name}, rule{name,priority,status}`; each unallocated entry has `reason` (`NO_MATCHING_RULE` | `CAPACITY_FULL`) and a plain-language `explanation`; `perRule` has `assigned, capacity, remaining`. `POST /allotment/runs/:id/commit {reason}`.
+
+Behaviour (implemented in `services/allotment.ts`, pure and deterministic):
+1. Rules apply in ascending `priority`, ties broken by rule id. Rules with `semesterId` equal to the course's semester or null both apply; there is no extra semester-specific precedence beyond priority.
+2. For each rule the pool is the still-unassigned active cadets of the course matching `criteria.squadronIds` (if given), ordered by `criteria.order` (`ACADEMY_NUMBER` default, or `NAME`).
+3. `maxCapacity` counts cadets already in the target class who are **not part of this plan** plus those assigned by the plan; cadets who do not fit stay in the pool for later rules.
+4. Cadets left over are `unallocated` and **keep their current class** — nothing is balanced or invented. A cadet already in the rule's target class is `alreadyPlaced`.
+5. Every active cadet of the course is re-planned; a higher-priority rule can move a cadet who is in another class (history is kept).
+6. **Preview never mutates allocations** (it stores an `AllotmentRun` PREVIEW row with a plan hash). **Commit** locks the run row and a per-year/course advisory lock, re-plans from current data, and answers 409 `STALE_PLAN` if the plan changed; 422 `POLICY_CONFIGURATION_REQUIRED` unless every used rule is CONFIRMED; 409 `ALREADY_COMMITTED` on reuse. Concurrent commits: exactly one succeeds; capacity is never exceeded. Applied changes close the previous allocation (`toDate`) and add a new one (method `AUTO`); audit `allotment.committed`.
+7. **Manual reassignment** (`POST /cadets/:id/allocate {classGroupId, academicYearId, reason ≥3}`) does **not** check rule capacity (administrative override); it requires an ACTIVE cadet and an active class of the same course.
+
+### R. Backup rehearsal result (Phase IV)
+Clean positive rehearsal on an isolated source with clean annexure storage: 86 tables, 0 mismatching tables, FK integrity valid, 3/3 annexure files restored and hash-verified. Tamper detection is covered by `tests/backupAnnexures.test.ts` (a modified archive/file is rejected). Report positive and negative results separately.
+
 ## Not available yet
  (frontend must show an honest unavailable state)
 Certificate Key signing (501 by design); applying moderation adjustments until a policy authority is recorded (`POLICY_BLOCKED`); relative grading; Torch List / Best-5 reports; Migration Certificate and ADBD papers; external result publication. See `docs/FINAL_SYSTEM_READINESS_REPORT.md`.

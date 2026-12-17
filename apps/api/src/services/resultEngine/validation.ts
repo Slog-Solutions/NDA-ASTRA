@@ -83,7 +83,7 @@ export async function loadContext(db: Db, scope: { classGroupId: string; semeste
   const absences = new Map(absRows.map((r) => [r.marksEntryId, { id: r.id, kind: r.kind as string, resolutionStatus: r.resolutionStatus, treatmentCode: r.treatmentCode }]));
 
   const subjectIds = [...new Set(assessments.map((a) => a.subjectId))];
-  const cr = await db.curriculumSubject.findMany({ where: { semesterId: scope.semesterId, subjectId: { in: subjectIds }, curriculum: { status: { not: "RETIRED" } } }, include: { curriculum: { select: { status: true, version: true } } } });
+  const cr = await db.curriculumSubject.findMany({ where: { semesterId: scope.semesterId, subjectId: { in: subjectIds }, curriculum: { status: { not: "RETIRED" }, ...(cls.course.streamId ? { streamId: cls.course.streamId } : {}) } }, include: { curriculum: { select: { status: true, version: true } } } });
   const rank = (c: (typeof cr)[number]) => (c.curriculum.status === "CONFIRMED" ? 1_000_000 : 0) + c.curriculum.version;
   const credits = new Map(cr.sort((x, y) => rank(x) - rank(y)).map((c) => [c.subjectId, Number(c.credits)]));
 

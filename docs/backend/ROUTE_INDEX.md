@@ -1,6 +1,6 @@
 # Route index (generated)
 
-Generated from source by `infra/scripts/gen-route-index.mjs` — **196 endpoints**. Every route also requires an authenticated session without a pending forced password change (except `/auth/*`) and, for POST/PUT/PATCH/DELETE, the `X-CSRF-Token` header. Each URL is also served under the `/api` alias. "Scope enforced in handler" means record-level checks (assignment, lock, publication, cadet scope) apply on top of the permission. Request schemas are the Zod source verbatim.
+Generated from source by `infra/scripts/gen-route-index.mjs` — **205 endpoints**. Every route also requires an authenticated session without a pending forced password change (except `/auth/*`) and, for POST/PUT/PATCH/DELETE, the `X-CSRF-Token` header. Each URL is also served under the `/api` alias. "Scope enforced in handler" means record-level checks (assignment, lock, publication, cadet scope) apply on top of the permission. Request schemas are the Zod source verbatim.
 
 
 ## /admin
@@ -134,18 +134,35 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **196 endpoints
 ### `GET /api/v1/allotment/rules`
 - **Permission:** all of: `class.allocate`
 - **Source:** `modules/allotment.ts`
-- **Request** — `query: z.object({ academicYearId: z.string().optional(), courseId: z.string().optional(), status: z.string().optional() })`
+- **Request** — `query: z.object({ academicYearId: z.string().optional(), courseId: z.string().optional(), semesterId: z.string().optional(), status: z.string().optional() })`
 
 ### `POST /api/v1/allotment/rules`
 - **Permission:** all of: `class.allocate`
 - **Source:** `modules/allotment.ts`
-- **Request** — `body: z.object({ name: z.string().trim().min(2).max(120), academicYearId: z.string(), courseId: z.string(), semesterId: z.string().nullable().optional(), targetClassId: z.string(), priority: z.number().int().min(1).max(10000).default(100), maxCapacity: z.number().int().min(1).max(5000).nullable().optional(), criteria: criteria.default({}), })`
+- **Request** — `body: z.object({ name: z.string().trim().min(2).max(120), academicYearId: z.string(), courseId: z.string(), semesterId: z.string().nullable().optional(), targetClassId: z.string(), priority: z.number().int().min(1).max(10000).default(100), maxCapacity: z.number().int().min(1).max(5000).nullable().optional(), criteria: criteria.default({}), }).strict(); // unknown keys are an error: a misnamed field (e.g. "priorityLevel") must never be silently dropped and replaced by a default type RuleBody = z.infer<typeof ruleBody>`
+
+### `DELETE /api/v1/allotment/rules/:id`
+- **Permission:** all of: `class.allocate`
+- **Source:** `modules/allotment.ts`
+
+### `GET /api/v1/allotment/rules/:id`
+- **Permission:** all of: `class.allocate`
+- **Source:** `modules/allotment.ts`
 
 ### `PATCH /api/v1/allotment/rules/:id`
 - **Permission:** all of: `class.allocate`; all of: `class.allocate`
 - **Source:** `modules/allotment.ts`
 - **Request** — `body: ruleBody.partial()`
-- **Request** — `body: { ...cur, criteria: cur.criteria, ...b }); await validateRule(tx, merged); const u = await tx.allotmentRule.update({ where: { id: cur.id }, data: { ...b, criteria: (b.criteria ?? cur.criteria) as never } }); await audit(req, { action: "allotment.rule_updated", entityType: "AllotmentRule", entityId: cur.id, before: cur, after: u }, tx); return u; }); res.json(r); }), ); for (const [path, to] of [["confirm", "CONFIRMED"], ["retire", "RETIRED"]] as const) { allotmentRouter.post( `/rules/:id/${path}`, requirePermission("class.allocate"), asyncHandler(async (req, res) => { const b = parse(z.object({ authority: z.string().trim().min(5).max(300).optional(), reason: z.string().trim().min(5).ma …`
+- **Request** — `body: { ...bodyOf(cur), ...b }); await validateRule(tx, merged); const u = await tx.allotmentRule.update({ where: { id: cur.id }, data: { ...b, criteria: (b.criteria ?? cur.criteria) as never } }); await audit(req, { action: "allotment.rule_updated", entityType: "AllotmentRule", entityId: cur.id, before: cur, after: u }, tx); return u; }); res.json(r); }), ); for (const [path, to] of [["confirm", "CONFIRMED"], ["retire", "RETIRED"]] as const) { allotmentRouter.post( `/rules/:id/${path}`, requirePermission("class.allocate"), asyncHandler(async (req, res) => { const b = parse(z.object({ authority: z.string().trim().min(5).max(300).optional(), reason: z.string().trim().min(5).max(300) })`
+
+### `GET /api/v1/allotment/rules/:id/history`
+- **Permission:** all of: `class.allocate`
+- **Source:** `modules/allotment.ts`
+
+### `POST /api/v1/allotment/rules/:id/revise`
+- **Permission:** all of: `class.allocate`
+- **Source:** `modules/allotment.ts`
+- **Request** — `body: z.object({ reason: z.string().trim().min(5).max(300) }).strict()`
 
 ### `GET /api/v1/allotment/runs`
 - **Permission:** all of: `class.allocate`
@@ -660,25 +677,49 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **196 endpoints
 ### `GET /api/v1/masters/curricula`
 - **Permission:** all of: `subject.read`
 - **Source:** `modules/academicExtras.ts`
+- **Request** — `query: z.object({ streamId: z.string().optional(), status: z.enum(["DRAFT", "CONFIRMED", "RETIRED", "DEMO"]).optional() })`
 
 ### `POST /api/v1/masters/curricula`
 - **Permission:** all of: `subject.manage`
 - **Source:** `modules/academicExtras.ts`
 - **Request** — `body: z.object({ streamId: z.string(), label: z.string().trim().min(1).max(120), effectiveFrom: z.coerce.date().optional() })`
 
+### `DELETE /api/v1/masters/curricula/:id`
+- **Permission:** all of: `subject.manage`
+- **Source:** `modules/academicExtras.ts`
+
 ### `GET /api/v1/masters/curricula/:id`
 - **Permission:** all of: `subject.read`
 - **Source:** `modules/academicExtras.ts`
+
+### `PATCH /api/v1/masters/curricula/:id`
+- **Permission:** all of: `subject.manage`
+- **Source:** `modules/academicExtras.ts`
+- **Request** — `body: z.object({ label: z.string().trim().min(1).max(120).optional(), effectiveFrom: z.coerce.date().nullable().optional() }).strict().refine((v) => Object.keys(v).length > 0, { message: "Nothing to change" })`
 
 ### `POST /api/v1/masters/curricula/:id/confirm`
 - **Permission:** all of: `subject.manage`
 - **Source:** `modules/academicExtras.ts`
 - **Request** — `body: z.object({ reason: z.string().trim().min(5).max(300) })`
 
+### `GET /api/v1/masters/curricula/:id/diff`
+- **Permission:** all of: `subject.read`
+- **Source:** `modules/academicExtras.ts`
+- **Request** — `query: z.object({ against: z.string().min(1) })`
+
+### `GET /api/v1/masters/curricula/:id/history`
+- **Permission:** all of: `subject.read`
+- **Source:** `modules/academicExtras.ts`
+
+### `POST /api/v1/masters/curricula/:id/revise`
+- **Permission:** all of: `subject.manage`
+- **Source:** `modules/academicExtras.ts`
+- **Request** — `body: z.object({ reason: z.string().trim().min(5).max(300), label: z.string().trim().min(1).max(120).optional() }).strict()`
+
 ### `POST /api/v1/masters/curricula/:id/subjects`
 - **Permission:** all of: `subject.manage`
 - **Source:** `modules/academicExtras.ts`
-- **Request** — `body: z.object({ semesterId: z.string(), subjectId: z.string(), credits: z.number().positive().max(30), isElective: z.boolean().default(false) })`
+- **Request** — `body: z.object({ semesterId: z.string(), subjectId: z.string(), credits: creditsSchema, isElective: z.boolean().default(false) }).strict()`
 
 ### `DELETE /api/v1/masters/curricula/:id/subjects/:rowId`
 - **Permission:** all of: `subject.manage`
@@ -687,7 +728,7 @@ Generated from source by `infra/scripts/gen-route-index.mjs` — **196 endpoints
 ### `PATCH /api/v1/masters/curricula/:id/subjects/:rowId`
 - **Permission:** all of: `subject.manage`
 - **Source:** `modules/academicExtras.ts`
-- **Request** — `body: z.object({ credits: z.number().positive().max(30).optional(), isElective: z.boolean().optional() })`
+- **Request** — `body: z.object({ credits: creditsSchema.optional(), isElective: z.boolean().optional(), subjectId: z.string().optional(), semesterId: z.string().optional() }).strict().refine((v) => Object.keys(v).length > 0, { message: "Nothing to change" })`
 
 ### `GET /api/v1/masters/departments`
 - **Permission:** all of: `academic.read`

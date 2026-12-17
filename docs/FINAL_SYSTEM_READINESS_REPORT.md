@@ -115,3 +115,10 @@ The backend and contracts are ready for owner acceptance testing of everything t
 - All manually entered records in `nda_erms` were preserved; no dummy or demo data was inserted into it; no grading policy or moderation authority was configured there.
 - No branch was created; `main` is the only local and remote branch; no force-push or history rewrite occurred.
 - No credentials were committed (`.demo-credentials.txt` is git-ignored and is not reproduced here).
+
+## Phase IV addendum — academic lifecycle backend (not a production-readiness declaration)
+- **Added (backend, API-tested only; no browser workflow verified):** curriculum revision (atomic clone to next DRAFT with lineage/reason/actor), draft mapping edit/remove, draft discard, history/diff, frozen confirmed versions; allotment rule detail/edit/delete-draft/history/revise/supersede-on-confirm, strict rule bodies (priority regression), resolved preview payload. Contracts: `docs/backend/FRONTEND_INTEGRATION_HANDOFF.md` §O–§R.
+- **Fix:** result-engine credit lookup is now restricted to the class's stream.
+- **Migration:** `20261218090000_curriculum_and_allotment_revision` (additive columns + one FK), applied to `nda_erms` and the test DB.
+- **Still pending owner/NDA decisions (nothing configured in any database):** course↔stream cardinality, official allotment policy, theory/practical pass rules, official grading policies, moderation authority, official curriculum credits.
+- **Housekeeping:** local `.env` `ALLOW_DEMO_SEED=false`; the two authorised rehearsal scratch databases were dropped; a new isolated rehearsal source/target pair (`nda_erms_claude_dev_cleanrehearsal*`) exists from the clean backup rehearsal and awaits owner authorisation to drop.

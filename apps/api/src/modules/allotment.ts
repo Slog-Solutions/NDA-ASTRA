@@ -23,7 +23,31 @@ const ruleBody = z.object({
   name: z.string().trim().min(2).max(120), academicYearId: z.string(), courseId: z.string(), semesterId: z.string().nullable().optional(),
   targetClassId: z.string(), priority: z.number().int().min(1).max(10000).default(100), maxCapacity: z.number().int().min(1).max(5000).nullable().optional(),
   criteria: criteria.default({}),
-});
+}).strict(); // unknown keys are an error: a misnamed field (e.g. "priorityLevel") must never be silently dropped and replaced by a default
+type RuleBody = z.infer<typeof ruleBody>;
+const bodyOf = (r: { name: string; academicYearId: string; courseId: string; semesterId: string | null; targetClassId: string; priority: number; maxCapacity: number | null; criteria: unknown }): RuleBody =>
+  ruleBody.parse({ name: r.name, academicYearId: r.academicYearId, courseId: r.courseId, semesterId: r.semesterId, targetClassId: r.targetClassId, priority: r.priority, maxCapacity: r.maxCapacity, criteria: r.criteria });
+
+/** Human-readable context for rules, so the UI never has to show raw ids. */
+async function describeRules<T extends { academicYearId: string; courseId: string; semesterId: string | null; targetClassId: string; criteria: unknown }>(rules: T[]) {
+  const uniq = <K>(xs: K[]) => [...new Set(xs)];
+  const sq = uniq(rules.flatMap((r) => ((r.criteria as { squadronIds?: string[] })?.squadronIds ?? [])));
+  const [years, courses, sems, classes, squadrons] = await Promise.all([
+    prisma.academicYear.findMany({ where: { id: { in: uniq(rules.map((r) => r.academicYearId)) } }, select: { id: true, label: true } }),
+    prisma.academyCourse.findMany({ where: { id: { in: uniq(rules.map((r) => r.courseId)) } }, select: { id: true, code: true, name: true } }),
+    prisma.semester.findMany({ where: { id: { in: uniq(rules.map((r) => r.semesterId).filter((x): x is string => !!x)) } }, select: { id: true, label: true, number: true } }),
+    prisma.classGroup.findMany({ where: { id: { in: uniq(rules.map((r) => r.targetClassId)) } }, select: { id: true, code: true, name: true, active: true, course: { select: { code: true } }, semester: { select: { label: true } } } }),
+    prisma.squadron.findMany({ where: { id: { in: sq } }, select: { id: true, code: true, name: true } }),
+  ]);
+  const m = <X extends { id: string }>(xs: X[]) => new Map(xs.map((x) => [x.id, x]));
+  const [Y, C, S, K, Q] = [m(years), m(courses), m(sems), m(classes), m(squadrons)];
+  return rules.map((r) => ({
+    ...r,
+    academicYear: Y.get(r.academicYearId) ?? null, course: C.get(r.courseId) ?? null, semester: r.semesterId ? S.get(r.semesterId) ?? null : null,
+    targetClass: K.get(r.targetClassId) ? { id: r.targetClassId, code: K.get(r.targetClassId)!.code, name: K.get(r.targetClassId)!.name, active: K.get(r.targetClassId)!.active, courseCode: K.get(r.targetClassId)!.course.code, semesterLabel: K.get(r.targetClassId)!.semester?.label ?? null } : null,
+    squadrons: ((r.criteria as { squadronIds?: string[] })?.squadronIds ?? []).map((id) => Q.get(id)).filter(Boolean),
+  }));
+}
 
 /** Structural validation only (no policy): the class must exist, be active and belong to the rule's course/semester/year. */
 async function validateRule(db: Db, b: z.infer<typeof ruleBody>) {
@@ -40,9 +64,35 @@ allotmentRouter.get(
   "/rules",
   requirePermission("class.allocate"),
   asyncHandler(async (req, res) => {
-    const q = parse(z.object({ academicYearId: z.string().optional(), courseId: z.string().optional(), status: z.string().optional() }), req.query);
+    const q = parse(z.object({ academicYearId: z.string().optional(), courseId: z.string().optional(), semesterId: z.string().optional(), status: z.string().optional() }), req.query);
     const items = await prisma.allotmentRule.findMany({ where: { ...q }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }], take: 500 });
-    res.json({ items, notice: "No allotment rule is built in. Rules are supplied and confirmed by authorised officers." });
+    res.json({ items: await describeRules(items), notice: "No allotment rule is built in. Rules are supplied and confirmed by authorised officers." });
+  }),
+);
+
+allotmentRouter.get(
+  "/rules/:id",
+  requirePermission("class.allocate"),
+  asyncHandler(async (req, res) => {
+    const r = await prisma.allotmentRule.findUnique({ where: { id: req.params.id! } });
+    if (!r) throw notFound("Rule not found");
+    const [d] = await describeRules([r]);
+    const [revisedFrom, revisions] = await Promise.all([
+      r.revisedFromId ? prisma.allotmentRule.findUnique({ where: { id: r.revisedFromId }, select: { id: true, name: true, status: true, priority: true } }) : null,
+      prisma.allotmentRule.findMany({ where: { revisedFromId: r.id }, select: { id: true, name: true, status: true, priority: true } }),
+    ]);
+    res.json({ ...d, revisedFrom, revisions });
+  }),
+);
+
+/** Audit history of one rule (created / updated / confirmed / retired / revised), oldest first. */
+allotmentRouter.get(
+  "/rules/:id/history",
+  requirePermission("class.allocate"),
+  asyncHandler(async (req, res) => {
+    if (!(await prisma.allotmentRule.findUnique({ where: { id: req.params.id! }, select: { id: true } })) && (await prisma.auditEvent.count({ where: { entityType: "AllotmentRule", entityId: req.params.id! } })) === 0) throw notFound("Rule not found");
+    const items = await prisma.auditEvent.findMany({ where: { entityType: "AllotmentRule", entityId: req.params.id! }, orderBy: { at: "asc" }, select: { id: true, at: true, action: true, actorId: true, reason: true, before: true, after: true } });
+    res.json({ items });
   }),
 );
 
@@ -70,7 +120,7 @@ allotmentRouter.patch(
       const cur = await tx.allotmentRule.findUnique({ where: { id: req.params.id! } });
       if (!cur) throw notFound("Rule not found");
       if (cur.status !== "DRAFT") throw conflict(`A ${cur.status} rule cannot be edited; create a new rule`, undefined, "RULE_IMMUTABLE");
-      const merged = ruleBody.parse({ ...cur, criteria: cur.criteria, ...b });
+      const merged = ruleBody.parse({ ...bodyOf(cur), ...b });
       await validateRule(tx, merged);
       const u = await tx.allotmentRule.update({ where: { id: cur.id }, data: { ...b, criteria: (b.criteria ?? cur.criteria) as never } });
       await audit(req, { action: "allotment.rule_updated", entityType: "AllotmentRule", entityId: cur.id, before: cur, after: u }, tx);
@@ -93,14 +143,67 @@ for (const [path, to] of [["confirm", "CONFIRMED"], ["retire", "RETIRED"]] as co
         if (to === "CONFIRMED" && cur.status !== "DRAFT") throw conflict("Only a DRAFT rule can be confirmed");
         if (to === "RETIRED" && cur.status === "RETIRED") throw conflict("Already retired");
         if (to === "CONFIRMED" && cur.createdById === req.auth!.userId) throw new (await import("../http.js")).HttpError(403, "FORBIDDEN", "A rule must be confirmed by someone other than its author");
-        const u = await tx.allotmentRule.update({ where: { id: cur.id }, data: to === "CONFIRMED" ? { status: to, authority: b.authority, confirmedById: req.auth!.userId, confirmedAt: new Date() } : { status: to } });
-        await audit(req, { action: `allotment.rule_${path}ed`, entityType: "AllotmentRule", entityId: cur.id, before: { status: cur.status }, after: { status: to, authority: b.authority }, reason: b.reason }, tx);
+        const now = new Date();
+        if (to === "CONFIRMED") {
+          await validateRule(tx, bodyOf(cur)); // the target class / course may have changed since the draft was written
+          const u = await tx.allotmentRule.update({ where: { id: cur.id }, data: { status: to, authority: b.authority, confirmedById: req.auth!.userId, confirmedAt: now } });
+          // a confirmed REVISION replaces its predecessor in the same transaction: there is never a gap or two competing versions
+          if (cur.revisedFromId) {
+            const prev = await tx.allotmentRule.findUnique({ where: { id: cur.revisedFromId } });
+            if (prev && prev.status === "CONFIRMED") {
+              await tx.allotmentRule.update({ where: { id: prev.id }, data: { status: "RETIRED", retiredAt: now, retiredReason: `Superseded by revised rule ${cur.id}` } });
+              await audit(req, { action: "allotment.rule_superseded", entityType: "AllotmentRule", entityId: prev.id, before: { status: "CONFIRMED" }, after: { status: "RETIRED", supersededBy: cur.id }, reason: b.reason }, tx);
+            }
+          }
+          await audit(req, { action: "allotment.rule_confirmed", entityType: "AllotmentRule", entityId: cur.id, before: { status: cur.status }, after: { status: to, authority: b.authority }, reason: b.reason }, tx);
+          return u;
+        }
+        const u = await tx.allotmentRule.update({ where: { id: cur.id }, data: { status: to, retiredAt: now, retiredReason: b.reason } });
+        await audit(req, { action: "allotment.rule_retired", entityType: "AllotmentRule", entityId: cur.id, before: { status: cur.status }, after: { status: to }, reason: b.reason }, tx);
         return u;
       });
       res.json(r);
     }),
   );
 }
+
+/** Delete an UNUSED DRAFT. Confirmed/retired rules are history and can only be retired or revised. */
+allotmentRouter.delete(
+  "/rules/:id",
+  requirePermission("class.allocate"),
+  asyncHandler(async (req, res) => {
+    const { reason } = parse(z.object({ reason: z.string().trim().min(5).max(300) }), { ...(req.query as object), ...(req.body && typeof req.body === "object" ? req.body : {}) });
+    await prisma.$transaction(async (tx) => {
+      const cur = await tx.allotmentRule.findUnique({ where: { id: req.params.id! } });
+      if (!cur) throw notFound("Rule not found");
+      if (cur.status !== "DRAFT") throw conflict(`A ${cur.status} rule is history and cannot be deleted; retire it or create a revision`, undefined, "RULE_IMMUTABLE");
+      await tx.allotmentRule.delete({ where: { id: cur.id } });
+      await audit(req, { action: "allotment.rule_deleted", entityType: "AllotmentRule", entityId: cur.id, before: cur, reason }, tx);
+    });
+    res.json({ ok: true });
+  }),
+);
+
+/** Controlled revision of a CONFIRMED rule: a new DRAFT copy (author = reviser) that replaces the original when it is confirmed. */
+allotmentRouter.post(
+  "/rules/:id/revise",
+  requirePermission("class.allocate"),
+  asyncHandler(async (req, res) => {
+    const { reason } = parse(z.object({ reason: z.string().trim().min(5).max(300) }).strict(), req.body);
+    const out = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`allotrule:${req.params.id!}`}))`;
+      const src = await tx.allotmentRule.findUnique({ where: { id: req.params.id! } });
+      if (!src) throw notFound("Rule not found");
+      if (src.status !== "CONFIRMED") throw conflict(`Only a CONFIRMED rule can be revised; this one is ${src.status}. Edit a DRAFT directly.`, undefined, "NOT_CONFIRMED");
+      const open = await tx.allotmentRule.findFirst({ where: { revisedFromId: src.id, status: "DRAFT" }, select: { id: true } });
+      if (open) throw conflict("A draft revision of this rule already exists", { draftId: open.id }, "DRAFT_EXISTS");
+      const draft = await tx.allotmentRule.create({ data: { ...bodyOf(src), criteria: src.criteria as never, name: src.name, createdById: req.auth!.userId, revisedFromId: src.id, revisionReason: reason } });
+      await audit(req, { action: "allotment.rule_revised", entityType: "AllotmentRule", entityId: draft.id, before: { sourceId: src.id }, after: draft, reason }, tx);
+      return draft;
+    });
+    res.status(201).json((await describeRules([out]))[0]);
+  }),
+);
 
 // ── planning ─────────────────────────────────────────────────────────────
 const scope = z.object({ academicYearId: z.string(), courseId: z.string(), semesterId: z.string().nullable().optional() });
@@ -120,6 +223,29 @@ async function computePlan(db: Db, s: z.infer<typeof scope>) {
   return { plan, rules, allConfirmed: rules.filter((r) => usedRuleIds.has(r.id)).every((r) => r.status === "CONFIRMED"), eligible: cadets.length, hash: sha256(JSON.stringify({ a: plan.assignments, u: plan.unallocated, p: plan.alreadyPlaced })) };
 }
 
+const REASON_TEXT: Record<string, string> = {
+  NO_MATCHING_RULE: "No rule's criteria match this cadet (e.g. squadron not listed); the cadet keeps their current class.",
+  CAPACITY_FULL: "Every matching rule's target class is at its maximum capacity; the cadet keeps their current class.",
+};
+/** Names for everything in a plan, so the UI can show class codes, cadet names and rule names instead of ids. Read-only. */
+async function resolvePlan(plan: Plan, ruleIds: string[]) {
+  const cadetIds = [...new Set([...plan.assignments.map((a) => a.cadetId), ...plan.unallocated.map((u) => u.cadetId), ...plan.alreadyPlaced.map((a) => a.cadetId)])];
+  const classIds = [...new Set([...plan.assignments.map((a) => a.classGroupId), ...plan.alreadyPlaced.map((a) => a.classGroupId)])];
+  const [cadets, classes, rules] = await Promise.all([
+    prisma.cadet.findMany({ where: { id: { in: cadetIds } }, select: { id: true, academyNumber: true, fullName: true, allocations: { where: { toDate: null }, select: { classGroup: { select: { code: true, name: true } } } } } }),
+    prisma.classGroup.findMany({ where: { id: { in: classIds } }, select: { id: true, code: true, name: true } }),
+    prisma.allotmentRule.findMany({ where: { id: { in: ruleIds } }, select: { id: true, name: true, priority: true, status: true, maxCapacity: true } }),
+  ]);
+  const C = new Map(cadets.map((c) => [c.id, c])), K = new Map(classes.map((c) => [c.id, c])), R = new Map(rules.map((r) => [r.id, r]));
+  const who = (id: string) => ({ cadetId: id, academyNumber: C.get(id)?.academyNumber ?? null, fullName: C.get(id)?.fullName ?? null, currentClass: C.get(id)?.allocations[0]?.classGroup ?? null });
+  return {
+    assignments: plan.assignments.map((a) => ({ ...who(a.cadetId), toClass: K.get(a.classGroupId) ?? null, rule: R.get(a.ruleId) ?? null })),
+    alreadyPlaced: plan.alreadyPlaced.map((a) => ({ ...who(a.cadetId), class: K.get(a.classGroupId) ?? null })),
+    unallocated: plan.unallocated.map((u) => ({ ...who(u.cadetId), reason: u.reason, explanation: REASON_TEXT[u.reason] ?? u.reason })),
+    perRule: plan.perRule.map((p) => ({ ...p, rule: R.get(p.ruleId) ?? null })),
+  };
+}
+
 allotmentRouter.post(
   "/preview",
   requirePermission("class.allocate"),
@@ -132,7 +258,7 @@ allotmentRouter.post(
       return r;
     });
     res.status(201).json({
-      run, eligible: out.eligible, summary: { toAllocate: out.plan.assignments.length, alreadyPlaced: out.plan.alreadyPlaced.length, unallocated: out.plan.unallocated.length },
+      run, resolved: await resolvePlan(out.plan, out.rules.map((r) => r.id)), eligible: out.eligible, summary: { toAllocate: out.plan.assignments.length, alreadyPlaced: out.plan.alreadyPlaced.length, unallocated: out.plan.unallocated.length },
       canCommit: out.allConfirmed, notice: out.allConfirmed ? undefined : "PREVIEW ONLY: at least one rule used is not CONFIRMED, so this plan cannot be committed.",
     });
   }),
@@ -142,7 +268,8 @@ allotmentRouter.get("/runs", requirePermission("class.allocate"), asyncHandler(a
 allotmentRouter.get("/runs/:id", requirePermission("class.allocate"), asyncHandler(async (req, res) => {
   const r = await prisma.allotmentRun.findUnique({ where: { id: req.params.id! } });
   if (!r) throw notFound("Run not found");
-  res.json(r);
+  const plan = r.plan as unknown as Plan;
+  res.json({ ...r, resolved: await resolvePlan(plan, (plan.perRule ?? []).map((p) => p.ruleId)) });
 }));
 
 allotmentRouter.post(

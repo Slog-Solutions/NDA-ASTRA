@@ -39,3 +39,6 @@ If an editor reports "file is newer on disk", **do not overwrite either side bli
 - Demo data lives only in the isolated `nda_erms_demo` (`pnpm dev:demo`, `pnpm demo:seed`), never default or required.
 - Tests run only against isolated DBs ending `_test` / `_ci` / `_claude_dev` (enforced by `apps/api/tests/setup-db-guard.ts`). `demo:seed` and `reset-demo` refuse any database not ending `_demo`/`_test`/`_ci`/`_claude_dev` (`apps/api/src/seed/guard.ts`), regardless of `ALLOW_DEMO_SEED`.
 - Dropping or resetting any database requires explicit owner authorisation. Scratch databases created by rehearsals are reported, not silently deleted.
+
+## Phase IV hand-off notice (backend → Antigravity)
+Backend contracts for **curriculum revision** (revise / edit draft mappings / discard draft / history / diff) and **allotment rule management** (detail, edit, delete draft, revise confirmed, supersede on confirm, history, resolved preview payload) are ready and API-tested. Exact methods, payloads, error codes and allocation behaviour: `docs/backend/FRONTEND_INTEGRATION_HANDOFF.md` §O–§R. Notes: allotment rule bodies are now strict (send `priority` as a number; misnamed fields → 400); no browser workflow is verified yet. Existing screens were not touched by this notice.
