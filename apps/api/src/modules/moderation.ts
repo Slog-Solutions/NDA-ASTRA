@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { asyncHandler, conflict, HttpError, notFound, parse } from "../http.js";
+import { asyncHandler, badRequest, conflict, HttpError, notFound, pageQuery, paged, parse } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { transitionRun } from "../services/resultEngine/lifecycle.js";
@@ -55,12 +55,21 @@ moderationRouter.post(
   "/requests/:id/decide",
   requirePermission("results.moderate"),
   asyncHandler(async (req, res) => {
-    const b = parse(z.object({ decision: z.enum(["NO_CHANGE", "REFER_BACK", "REJECT_REQUEST"]), detail: z.string().trim().min(5).max(1000) }), req.body);
+    const b = parse(z.object({ decision: z.enum(["NO_CHANGE", "ADJUSTED", "REFER_BACK", "REJECT_REQUEST"]), detail: z.string().trim().min(5).max(1000) }), req.body);
     const out = await prisma.$transaction(async (tx) => {
       const m = await tx.moderationRequest.findUnique({ where: { id: req.params.id! } });
       if (!m) throw notFound();
       if (m.status === "DECIDED" || m.status === "REJECTED") throw conflict("Request already decided");
       if (m.requestedById === req.auth!.userId) throw new HttpError(403, "FORBIDDEN", "You cannot decide a moderation request you raised");
+      const adj = await tx.moderationAdjustment.findMany({ where: { requestId: m.id }, select: { status: true } });
+      const count = (st: string) => adj.filter((x) => x.status === st).length;
+      if (b.decision === "NO_CHANGE" && count("APPLIED")) throw conflict("Adjustments were applied; record the outcome as ADJUSTED", undefined, "ADJUSTMENTS_APPLIED");
+      if (b.decision === "ADJUSTED") {
+        if (!count("APPLIED")) throw conflict("ADJUSTED needs at least one applied adjustment", undefined, "NO_APPLIED_ADJUSTMENT");
+        if (count("PROPOSED") || count("APPROVED")) throw conflict("Review/apply or withdraw every open adjustment before deciding", undefined, "OPEN_ADJUSTMENTS");
+      }
+      if ((b.decision === "REFER_BACK" || b.decision === "REJECT_REQUEST") && count("APPLIED")) throw conflict("Applied adjustments cannot be discarded by this decision; record ADJUSTED, or recompile via a new run", undefined, "ADJUSTMENTS_APPLIED");
+      if (b.decision === "REFER_BACK" || b.decision === "REJECT_REQUEST") await tx.moderationAdjustment.updateMany({ where: { requestId: m.id, status: { in: ["PROPOSED", "APPROVED"] } }, data: { status: "WITHDRAWN", decisionNote: `Request ${b.decision}` } });
       await tx.moderationDecision.create({ data: { requestId: m.id, deciderId: req.auth!.userId, decision: b.decision, detail: { text: b.detail } } });
       const u = await tx.moderationRequest.update({ where: { id: m.id }, data: { status: b.decision === "REJECT_REQUEST" ? "REJECTED" : "DECIDED" } });
       // decisions are recorded, never calculated: NO_CHANGE / rejected request → back to review; REFER_BACK → recompile
@@ -132,16 +141,37 @@ resultsExtraRouter.post(
   }),
 );
 
-resultsExtraRouter.get("/corrections", requirePermission("results.review"), asyncHandler(async (_req, res) => res.json({ items: await prisma.resultCorrectionRequest.findMany({ orderBy: { createdAt: "desc" }, take: 200 }) })));
-resultsExtraRouter.post(
+resultsExtraRouter.get(
   "/corrections",
   requirePermission("results.review"),
   asyncHandler(async (req, res) => {
-    const b = parse(z.object({ publicationId: z.string(), cadetId: z.string(), reason: z.string().trim().min(10).max(1000) }), req.body);
+    const q = parse(pageQuery.extend({ status: z.enum(["PENDING", "APPROVED_PENDING_APPLICATION", "REJECTED", "APPLIED"]).optional(), cadetId: z.string().optional(), publicationId: z.string().optional() }), req.query);
+    const where = { ...(q.status ? { status: q.status } : {}), ...(q.cadetId ? { cadetId: q.cadetId } : {}), ...(q.publicationId ? { publicationId: q.publicationId } : {}) };
+    const [items, total] = await Promise.all([prisma.resultCorrectionRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }), prisma.resultCorrectionRequest.count({ where })]);
+    res.json({ ...paged(items, total, q.page, q.pageSize) });
+  }),
+);
+
+/**
+ * Amendment of a PUBLISHED result. A published result is never edited in place: the amendment is requested (with the
+ * original values captured), reviewed by someone else, and APPLIED by linking it to a newer PUBLISHED version of the
+ * same scope that was produced through the normal pipeline (marks correction → recompile with replaceRunId → approval → publication).
+ */
+resultsExtraRouter.post(
+  "/corrections",
+  requirePermission("results.amend"),
+  asyncHandler(async (req, res) => {
+    const b = parse(z.object({ publicationId: z.string(), cadetId: z.string(), reason: z.string().trim().min(10).max(1000), proposedChange: z.record(z.unknown()).optional(), annexureIds: z.array(z.string()).max(10).default([]) }), req.body);
     const r = await prisma.$transaction(async (tx) => {
-      if (!(await tx.resultPublication.findUnique({ where: { id: b.publicationId } }))) throw notFound("Publication not found");
-      const c = await tx.resultCorrectionRequest.create({ data: { ...b, requestedById: req.auth!.userId } });
-      await audit(req, { action: "results.amendment_requested", entityType: "ResultCorrectionRequest", entityId: c.id, reason: b.reason }, tx);
+      const pub = await tx.resultPublication.findUnique({ where: { id: b.publicationId }, include: { run: { select: { state: true } } } });
+      if (!pub) throw notFound("Publication not found");
+      if (pub.run.state !== "PUBLISHED") throw conflict(`This publication is ${pub.run.state}; only the current published version can be amended`, undefined, "NOT_CURRENT");
+      const version = await tx.resultPublicationVersion.findFirst({ where: { publicationId: pub.id, cadetId: b.cadetId } });
+      if (!version) throw notFound("That cadet has no published result in this publication");
+      if (await tx.resultCorrectionRequest.findFirst({ where: { publicationId: pub.id, cadetId: b.cadetId, status: { in: ["PENDING", "APPROVED_PENDING_APPLICATION"] } } })) throw conflict("An open amendment already exists for this cadet and publication", undefined, "DUPLICATE");
+      if (b.annexureIds.length && (await tx.annexureFile.count({ where: { id: { in: b.annexureIds } } })) !== new Set(b.annexureIds).size) throw badRequest("An annexure does not exist");
+      const c = await tx.resultCorrectionRequest.create({ data: { publicationId: pub.id, cadetId: b.cadetId, reason: b.reason, requestedById: req.auth!.userId, originalValues: version.payload as never, proposedChange: (b.proposedChange ?? null) as never, annexureIds: b.annexureIds } });
+      await audit(req, { action: "results.amendment_requested", entityType: "ResultCorrectionRequest", entityId: c.id, after: { publicationId: pub.id, cadetId: b.cadetId }, reason: b.reason }, tx);
       return c;
     });
     res.status(201).json(r);
@@ -155,11 +185,39 @@ resultsExtraRouter.post(
     const r = await prisma.$transaction(async (tx) => {
       const cur = await tx.resultCorrectionRequest.findUnique({ where: { id: req.params.cid! } });
       if (!cur) throw notFound();
-      if (cur.status !== "PENDING") throw conflict("Already decided");
       if (cur.requestedById === req.auth!.userId) throw new HttpError(403, "FORBIDDEN", "You cannot decide your own request");
-      const u = await tx.resultCorrectionRequest.update({ where: { id: cur.id }, data: { status: b.approve ? "APPROVED_PENDING_APPLICATION" : "REJECTED" } });
+      const c = await tx.resultCorrectionRequest.updateMany({ where: { id: cur.id, status: "PENDING" }, data: { status: b.approve ? "APPROVED_PENDING_APPLICATION" : "REJECTED", decidedById: req.auth!.userId, decidedAt: new Date(), decisionNote: b.note } });
+      if (c.count !== 1) throw conflict("Already decided", undefined, "ALREADY_DECIDED");
       await audit(req, { action: b.approve ? "results.amendment_approved" : "results.amendment_rejected", entityType: "ResultCorrectionRequest", entityId: cur.id, reason: b.note }, tx);
-      return u;
+      return tx.resultCorrectionRequest.findUniqueOrThrow({ where: { id: cur.id } });
+    });
+    res.json(r);
+  }),
+);
+
+/** Apply an approved amendment by linking the NEWER published version that carries the corrected result. Nothing is overwritten. */
+resultsExtraRouter.post(
+  "/corrections/:cid/apply",
+  requirePermission("results.amend"),
+  asyncHandler(async (req, res) => {
+    const b = parse(z.object({ newPublicationId: z.string() }), req.body);
+    const r = await prisma.$transaction(async (tx) => {
+      const cur = await tx.resultCorrectionRequest.findUnique({ where: { id: req.params.cid! } });
+      if (!cur) throw notFound();
+      if (cur.status === "APPLIED") throw conflict("Already applied", undefined, "ALREADY_APPLIED");
+      if (cur.status !== "APPROVED_PENDING_APPLICATION") throw conflict(`The amendment is ${cur.status}; it must be approved before it is applied`, undefined, "NOT_APPROVED");
+      if (cur.requestedById === req.auth!.userId) throw new HttpError(403, "FORBIDDEN", "The requester cannot apply their own amendment (separation of duties)");
+      const oldPub = await tx.resultPublication.findUniqueOrThrow({ where: { id: cur.publicationId }, include: { run: true } });
+      const newPub = await tx.resultPublication.findUnique({ where: { id: b.newPublicationId }, include: { run: true } });
+      if (!newPub) throw notFound("The newer publication was not found");
+      if (newPub.run.scopeKey !== oldPub.run.scopeKey || newPub.version <= oldPub.version) throw conflict("The newer publication must be a later version of the same result scope", undefined, "NOT_A_NEWER_VERSION");
+      if (newPub.run.state !== "PUBLISHED") throw conflict("The newer publication must be the current PUBLISHED version", undefined, "NOT_CURRENT");
+      const nv = await tx.resultPublicationVersion.findFirst({ where: { publicationId: newPub.id, cadetId: cur.cadetId } });
+      if (!nv) throw conflict("The newer publication does not contain a result for this cadet", undefined, "CADET_NOT_PUBLISHED");
+      const claim = await tx.resultCorrectionRequest.updateMany({ where: { id: cur.id, status: "APPROVED_PENDING_APPLICATION" }, data: { status: "APPLIED", appliedPublicationId: newPub.id, appliedById: req.auth!.userId, appliedAt: new Date() } });
+      if (claim.count !== 1) throw conflict("Already applied", undefined, "ALREADY_APPLIED");
+      await audit(req, { action: "results.amendment_applied", entityType: "ResultCorrectionRequest", entityId: cur.id, before: cur.originalValues, after: { appliedPublicationId: newPub.id, newVersion: newPub.version, result: nv.payload } }, tx);
+      return tx.resultCorrectionRequest.findUniqueOrThrow({ where: { id: cur.id } });
     });
     res.json(r);
   }),

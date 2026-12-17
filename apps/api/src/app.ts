@@ -7,6 +7,8 @@ import { errorHandler } from "./http.js";
 import { authRouter } from "./modules/auth.js";
 import { adminRouter } from "./modules/admin.js";
 import { cadetsRouter } from "./modules/cadets.js";
+import { annexuresRouter } from "./modules/annexures.js";
+import { adjustmentsRouter, moderationPolicyRouter } from "./modules/moderationAdjustments.js";
 import { facultyImportRouter, scheduleImportRouter, subjectImportRouter } from "./modules/bulkImports.js";
 import { cadetImportRouter, cadetMediaRouter, portalAdminRouter, portalRouter } from "./modules/cadetExtras.js";
 import { facultyRouter } from "./modules/faculty.js";
@@ -80,7 +82,8 @@ export function createApp() {
   mount("/result-compilations", resultsExtraRouter, resultsRouter);
   mount("/results", resultsExtraRouter, resultsRouter); // extras first so /publications etc. beat /:id
   mount("/policies", policiesRouter);
-  mount("/moderation", moderationRouter);
+  mount("/moderation", moderationPolicyRouter, adjustmentsRouter, moderationRouter);
+  mount("/annexures", annexuresRouter);
   mount("/reports", reportsRouter);
   mount("/documents", documentsRouter);
   mount("/portal", portalRouter);

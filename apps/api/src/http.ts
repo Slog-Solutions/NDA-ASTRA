@@ -65,6 +65,13 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     if (err.code === "P2003")
       return res.status(409).json({ error: { code: "REFERENCE", message: "Referenced record does not exist or is in use", requestId } });
   }
+  // body-parser / http-errors client errors (payload too large, malformed JSON, unsupported charset …)
+  const he = err as { status?: number; statusCode?: number; type?: string };
+  const hs = he?.status ?? he?.statusCode;
+  if (typeof hs === "number" && hs >= 400 && hs < 500) {
+    const code = he.type === "entity.too.large" ? "FILE_TOO_LARGE" : he.type === "entity.parse.failed" ? "BAD_REQUEST" : "BAD_REQUEST";
+    return res.status(hs).json({ error: { code, message: he.type === "entity.too.large" ? "The request body is too large" : "The request could not be read", requestId } });
+  }
   // Never leak internals: log with correlation id, return generic message.
   logger.error({ err, requestId }, "unhandled error");
   res.status(500).json({ error: { code: "INTERNAL", message: "Unexpected server error. Quote the request id to the administrator.", requestId } });

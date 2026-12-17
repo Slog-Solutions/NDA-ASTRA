@@ -258,7 +258,7 @@ resultsRouter.post(
       if (b.to === "APPROVED") {
         if (run.startedById === req.auth!.userId) throw forbidden("The person who compiled the result cannot also approve it (separation of duties)");
         const modRequired = (await tx.systemSetting.findUnique({ where: { key: "results.moderation_required" } }))?.value === true;
-        if (modRequired && !(await tx.moderationRequest.findFirst({ where: { runId: run.id, status: "DECIDED", decisions: { some: { decision: "NO_CHANGE" } } } }))) throw conflict("This deployment requires a completed moderation before approval", undefined, "MODERATION_REQUIRED");
+        if (modRequired && !(await tx.moderationRequest.findFirst({ where: { runId: run.id, status: "DECIDED", decisions: { some: { decision: { in: ["NO_CHANGE", "ADJUSTED"] } } } } }))) throw conflict("This deployment requires a completed moderation before approval", undefined, "MODERATION_REQUIRED");
         const ap = await tx.resultApproval.create({ data: { runId: run.id, approverId: req.auth!.userId, decision: "APPROVED", note: b.note } });
         approvalRef = approvalRef ?? ap.id;
       }

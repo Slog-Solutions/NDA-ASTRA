@@ -1158,9 +1158,20 @@ model ResultCorrectionRequest {
   publicationId String
   cadetId   String
   reason    String
-  status    String   @default("PENDING")
+  status    String   @default("PENDING") // PENDING | APPROVED_PENDING_APPLICATION | REJECTED | APPLIED
   requestedById String
   createdAt DateTime @default(now())
+  /// original values at request time, the proposed corrected values and supporting annexures
+  originalValues Json?
+  proposedChange Json?
+  annexureIds   Json     @default("[]")
+  decidedById   String?
+  decidedAt     DateTime?
+  decisionNote  String?
+  /// the newer PUBLISHED publication that applied the amendment (history is never overwritten)
+  appliedPublicationId String?
+  appliedById   String?
+  appliedAt     DateTime?
 }
 
 // ───────────────────────── Moderation ─────────────────────────
@@ -1308,6 +1319,10 @@ model ModerationAdjustment {
   decidedById   String?
   decidedAt     DateTime?
   appliedAt     DateTime?
+  appliedById   String?
+  decisionNote  String?
+  /// supporting AnnexureFile ids
+  annexureIds   Json     @default("[]")
 
   @@unique([requestId, cadetId, subjectId])
   @@index([runId])

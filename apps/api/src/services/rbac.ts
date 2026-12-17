@@ -41,6 +41,7 @@ export async function syncRbac() {
     "compilation.require_locked_marks": { value: false, description: "If true, compiling unlocked marks is a BLOCKING issue instead of a warning. Pending NDA confirmation." },
     "compilation.severity_overrides": { value: {}, description: "Reclassify validation issue codes, e.g. {\"MARKS_NOT_LOCKED\":\"BLOCKING\"}." },
     "results.moderation_required": { value: false, description: "If true, a completed moderation is required before approval. Pending NDA confirmation." },
+    "moderation.policy_authority": { value: null, description: "Authority (order/reference) approving the moderation policy. Null = moderation adjustments cannot be applied (pending NDA decision #7). Set via PUT /moderation/policy." },
     "marks.unlock.requires_approval_ref": { value: false, description: "If true, unlocking marks needs an approval reference." },
     "institution.timezone": { value: "Asia/Kolkata", description: "Institutional time zone used for deadline interpretation and display (pending official confirmation)." },
     "bootstrap.completed": { value: false, description: "Set true once the first Result Admin has been provisioned; disables the bootstrap command." },
