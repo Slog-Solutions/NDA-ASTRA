@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { Sidebar } from "../../dashboard/components/Sidebar";
 import { TopNav } from "../../dashboard/components/TopNav";
 import { CadetHeaderBanner } from "../components/CadetHeaderBanner";
 import { CadetKpiGrid } from "../components/CadetKpiGrid";
 import { CadetFilterBar } from "../components/CadetFilterBar";
 import { CadetTable, type SortKey } from "../components/CadetTable";
+import { CadetClassesSquadronsView } from "../components/CadetClassesSquadronsView";
 import { CadetProfileDrawer } from "../components/CadetProfileDrawer";
 import { AddNewCadetModal } from "../components/AddNewCadetModal";
 import { BulkImportModal } from "../components/BulkImportModal";
@@ -45,6 +46,10 @@ export const CadetRegistryPage: React.FC = () => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const isClassesTab =
+    searchParams.get("tab") === "classes" ||
+    location.pathname.includes("class-allotment");
   const { permissions } = useAuth();
   const can = (p: string) => permissions.includes(p);
 
@@ -161,7 +166,9 @@ export const CadetRegistryPage: React.FC = () => {
             <Crumb className="w-3 h-3" aria-hidden="true" />
             <span>Cadet Registry</span>
             <Crumb className="w-3 h-3" aria-hidden="true" />
-            <span className="font-semibold text-[#231A17]" aria-current="page">All Cadets</span>
+            <span className="font-semibold text-[#231A17]" aria-current="page">
+              {isClassesTab ? "Cadet Classes & Squadrons" : "All Cadets"}
+            </span>
           </nav>
 
           <CadetHeaderBanner />
@@ -174,42 +181,55 @@ export const CadetRegistryPage: React.FC = () => {
             onRetry={c.refetch}
           />
 
-          <section className="rounded-xl border border-[#E8DDCE] bg-white shadow-[0_2px_10px_rgba(61,13,25,0.06)] overflow-hidden">
-            <CadetFilterBar
-              filters={filters}
-              onFilterChange={c.updateFilter}
-              onReset={c.resetFilters}
-              masterData={c.masterData}
-              mastersError={c.mastersError}
-              onAddNewCadet={can("cadet.create") ? () => setIsAddModalOpen(true) : undefined}
-              onImport={can("cadet.import") ? () => setIsImportModalOpen(true) : undefined}
-              onExport={exportFiltered}
-              isExporting={isExporting}
-            />
-            {exportError && <p role="alert" className="px-5 py-2 text-xs text-[#B3261E] bg-[#FCE8E6]">Export failed: {exportError}</p>}
-
-            <CadetTable
+          {isClassesTab ? (
+            <CadetClassesSquadronsView
               cadets={c.cadets}
-              total={c.total}
-              page={c.page}
-              pageSize={c.pageSize}
-              totalPages={c.totalPages}
-              onPageChange={c.setPage}
-              onPageSizeChange={c.setPageSize}
-              selectedCadetId={drawerOpen ? c.selectedCadetId : null}
-              onViewCadet={openProfile}
-              onEditCadet={can("cadet.update") ? openEdit : undefined}
-              onManageClass={can("class.allocate") ? openAllotment : undefined}
-              onExportSelected={downloadCsv}
-              sortBy={filters.sortBy}
-              sortDir={filters.sortDir}
-              onSort={handleSort}
               isLoading={c.isLoading}
               error={c.listError}
+              masterData={c.masterData}
+              mastersLoaded={c.mastersLoaded}
+              onViewCadet={openProfile}
+              onManageClass={can("class.allocate") ? openAllotment : undefined}
               onRetry={c.refetch}
-              hasActiveFilters={hasActiveFilters}
             />
-          </section>
+          ) : (
+            <section className="rounded-xl border border-[#E8DDCE] bg-white shadow-[0_2px_10px_rgba(61,13,25,0.06)] overflow-hidden">
+              <CadetFilterBar
+                filters={filters}
+                onFilterChange={c.updateFilter}
+                onReset={c.resetFilters}
+                masterData={c.masterData}
+                mastersError={c.mastersError}
+                onAddNewCadet={can("cadet.create") ? () => setIsAddModalOpen(true) : undefined}
+                onImport={can("cadet.import") ? () => setIsImportModalOpen(true) : undefined}
+                onExport={exportFiltered}
+                isExporting={isExporting}
+              />
+              {exportError && <p role="alert" className="px-5 py-2 text-xs text-[#B3261E] bg-[#FCE8E6]">Export failed: {exportError}</p>}
+
+              <CadetTable
+                cadets={c.cadets}
+                total={c.total}
+                page={c.page}
+                pageSize={c.pageSize}
+                totalPages={c.totalPages}
+                onPageChange={c.setPage}
+                onPageSizeChange={c.setPageSize}
+                selectedCadetId={drawerOpen ? c.selectedCadetId : null}
+                onViewCadet={openProfile}
+                onEditCadet={can("cadet.update") ? openEdit : undefined}
+                onManageClass={can("class.allocate") ? openAllotment : undefined}
+                onExportSelected={downloadCsv}
+                sortBy={filters.sortBy}
+                sortDir={filters.sortDir}
+                onSort={handleSort}
+                isLoading={c.isLoading}
+                error={c.listError}
+                onRetry={c.refetch}
+                hasActiveFilters={hasActiveFilters}
+              />
+            </section>
+          )}
         </main>
 
         <footer className="shrink-0 px-4 sm:px-7 py-3 bg-[#FAF6EE] border-t border-[#E8DDCE] flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-[#6B5B51]">

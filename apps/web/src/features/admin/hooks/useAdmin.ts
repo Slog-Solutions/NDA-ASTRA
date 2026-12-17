@@ -47,15 +47,18 @@ export function useAdmin(initialTab: AdminTabType = "users") {
   };
 
   const loadData = useCallback(async () => {
+    const failed: string[] = [];
+    const soft = <T,>(name: string, p: Promise<T>, empty: T) => p.catch(() => { failed.push(name); return empty; });
     const [uData, sData, nData, aData, bData, iData, sysData] = await Promise.all([
-      fetchAdminUsers().catch(() => []),
-      fetchActiveSessions().catch(() => []),
-      fetchNetworkRules().catch(() => []),
-      fetchAuditLogs().catch(() => []),
-      fetchBackups().catch(() => ({ items: [], engine: "unavailable", settings: {} })),
-      fetchIntegrations().catch(() => []),
-      fetchSystemSettings().catch(() => ({ settings: {}, status: null })),
+      soft("users", fetchAdminUsers(), [] as Awaited<ReturnType<typeof fetchAdminUsers>>),
+      soft("sessions", fetchActiveSessions(), [] as Awaited<ReturnType<typeof fetchActiveSessions>>),
+      soft("network rules", fetchNetworkRules(), [] as Awaited<ReturnType<typeof fetchNetworkRules>>),
+      soft("audit log", fetchAuditLogs(), [] as Awaited<ReturnType<typeof fetchAuditLogs>>),
+      soft("backups", fetchBackups(), { items: [], engine: "unavailable", settings: {} } as Awaited<ReturnType<typeof fetchBackups>>),
+      soft("integrations", fetchIntegrations(), [] as Awaited<ReturnType<typeof fetchIntegrations>>),
+      soft("system settings", fetchSystemSettings(), { settings: {}, status: null } as Awaited<ReturnType<typeof fetchSystemSettings>>),
     ]);
+    if (failed.length) showToast(`Could not load: ${failed.join(", ")}. Empty lists for these are unavailable data, not zero records.`);
 
     setUsers(uData);
     setSessions(sData);

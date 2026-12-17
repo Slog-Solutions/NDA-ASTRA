@@ -213,11 +213,10 @@ export const ScheduleView: React.FC<ViewProps> = ({ snap, loading, error, onRetr
               {["Examination", "Subject code", "Subject name", "Exam type", "Class", "Date", "Time", "Max marks", "Status", "Actions"].map((h) => (
                 <th
                   key={h}
-                  className={`py-3 px-2 whitespace-nowrap ${
-                    h === "Actions"
+                  className={`py-3 px-2 whitespace-nowrap ${h === "Actions"
                       ? "text-center pr-3 sticky right-0 bg-[#50131E] shadow-[-6px_0_10px_-6px_rgba(0,0,0,0.35)]"
                       : ""
-                  }`}
+                    }`}
                 >
                   {h}
                 </th>
@@ -227,46 +226,45 @@ export const ScheduleView: React.FC<ViewProps> = ({ snap, loading, error, onRetr
           <tbody aria-busy={loading}>
             {loading && !snap ? Array.from({ length: 5 }).map((_, i) => <tr key={i}><td colSpan={cols} className="px-4 py-3"><div className="h-7 rounded bg-[#F1E9DD] animate-pulse" /></td></tr>)
               : error ? <tr><td colSpan={cols} className="py-14 text-center"><AlertCircle className="w-8 h-8 mx-auto mb-2 text-[#B3261E]" /><p className="font-semibold">Could not load examination schedules</p><p className="text-xs text-[#6B5B51] mt-1">{error}</p><button type="button" className={`${primaryBtn} mt-3 !h-8`} onClick={onRetry}>Try again</button></td></tr>
-              : pageRows.length === 0 ? (
-                <tr><td colSpan={cols} className="py-10 text-center">
-                  <CalendarArt />
-                  <p className="font-serif font-bold text-lg text-[#7A1526] mt-3">No Examination Schedules Found</p>
-                  <p className="text-[13px] text-[#6B5B51] mt-1 max-w-md mx-auto">{filtered ? "No examination schedules match the current filters." : "No examination schedules have been configured for the selected academic context."}</p>
-                  <div className="mt-4 flex justify-center gap-2">
-                    {filtered && <button type="button" className={ghostBtn} onClick={reset}><RotateCcw className="w-3.5 h-3.5" />Clear filters</button>}
-                    {canSchedule && <button type="button" className={primaryBtn} onClick={() => setForm({ row: null })}><Plus className="w-4 h-4" strokeWidth={2.4} />Schedule Examination</button>}
-                  </div>
-                </td></tr>
-              ) : pageRows.map((s, i) => (
-                <tr key={s.id} onClick={() => setView(s.id)} className={`group h-[54px] border-b border-[#F0E6D8] cursor-pointer hover:bg-[#F8F0E2] ${i % 2 ? "bg-[#FCF9F5]" : "bg-white"}`}>
-                  <td className="pl-3 pr-1.5" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${s.title}`} className="accent-[#7A1526]" checked={selected.has(s.id)} onChange={() => setSelected((p) => { const n = new Set(p); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} /></td>
-                  <td className="px-2 font-semibold max-w-[150px] truncate" title={s.title}>{s.title}</td>
-                  <td className="px-2 font-mono font-semibold text-[#7A1526] whitespace-nowrap">{s.subjectCode ?? <NotConfigured>—</NotConfigured>}</td>
-                  <td className="px-2 max-w-[140px] truncate" title={s.subjectName ?? undefined}>{s.subjectName ?? <NotConfigured>—</NotConfigured>}</td>
-                  <td className="px-2 whitespace-nowrap">{s.examTypeName}</td>
-                  <td className="px-2 whitespace-nowrap">{s.classCode ? <span className="inline-block px-2 py-0.5 rounded-md bg-[#FBF3DF] border border-[#E6D3A6] text-[#6B4E12] text-[11px] font-semibold">{s.classCode}</span> : <NotConfigured>—</NotConfigured>}</td>
-                  <td className="px-2 whitespace-nowrap tabular-nums">
-                    <div>{istDate(s.startsAt)}</div>
-                    <div className="text-[11px] text-[#6B5B51]">{istDay(s.startsAt)}</div>
-                  </td>
-                  <td className="px-2 whitespace-nowrap tabular-nums">
-                    <div>{istTime(s.startsAt)}–{istTime(s.endsAt)}</div>
-                    <div className="text-[11px] text-[#6B5B51]">{duration(s.startsAt, s.endsAt)}</div>
-                  </td>
-                  <td className="px-2 tabular-nums whitespace-nowrap">{s.maxMarks ?? <NotConfigured>No assessment</NotConfigured>}</td>
-                  <td className="px-2 whitespace-nowrap"><PublishPill published={s.published} /></td>
-                  <td
-                    className={`px-2 pr-3 text-center whitespace-nowrap sticky right-0 shadow-[-6px_0_10px_-6px_rgba(61,13,25,0.12)] group-hover:bg-[#F8F0E2] ${
-                      i % 2 ? "bg-[#FCF9F5]" : "bg-white"
-                    }`}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button type="button" className={iconBtn} title="View" aria-label={`View ${s.title}`} onClick={() => setView(s.id)}><Eye className="w-4 h-4" /></button>
-                    {canSchedule && <button type="button" className={iconBtn} title="Edit" aria-label={`Edit ${s.title}`} onClick={() => setForm({ row: s })}><Edit2 className="w-4 h-4" /></button>}
-                    {canSchedule && !s.published && <button type="button" className={iconBtn} title="Delete draft" aria-label={`Delete ${s.title}`} onClick={() => { setReason(""); setCErr(null); setConfirm({ kind: "delete", row: s }); }}><Trash2 className="w-4 h-4" /></button>}
-                  </td>
-                </tr>
-              ))}
+                : pageRows.length === 0 ? (
+                  <tr><td colSpan={cols} className="py-10 text-center">
+                    <CalendarArt />
+                    <p className="font-serif font-bold text-lg text-[#7A1526] mt-3">No Examination Schedules Found</p>
+                    <p className="text-[13px] text-[#6B5B51] mt-1 max-w-md mx-auto">{filtered ? "No examination schedules match the current filters." : "No examination schedules have been configured for the selected academic context."}</p>
+                    <div className="mt-4 flex justify-center gap-2">
+                      {filtered && <button type="button" className={ghostBtn} onClick={reset}><RotateCcw className="w-3.5 h-3.5" />Clear filters</button>}
+                      {canSchedule && <button type="button" className={primaryBtn} onClick={() => setForm({ row: null })}><Plus className="w-4 h-4" strokeWidth={2.4} />Schedule Examination</button>}
+                    </div>
+                  </td></tr>
+                ) : pageRows.map((s, i) => (
+                  <tr key={s.id} onClick={() => setView(s.id)} className={`group h-[54px] border-b border-[#F0E6D8] cursor-pointer hover:bg-[#F8F0E2] ${i % 2 ? "bg-[#FCF9F5]" : "bg-white"}`}>
+                    <td className="pl-3 pr-1.5" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${s.title}`} className="accent-[#7A1526]" checked={selected.has(s.id)} onChange={() => setSelected((p) => { const n = new Set(p); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} /></td>
+                    <td className="px-2 font-semibold max-w-[150px] truncate" title={s.title}>{s.title}</td>
+                    <td className="px-2 font-mono font-semibold text-[#7A1526] whitespace-nowrap">{s.subjectCode ?? <NotConfigured>—</NotConfigured>}</td>
+                    <td className="px-2 max-w-[140px] truncate" title={s.subjectName ?? undefined}>{s.subjectName ?? <NotConfigured>—</NotConfigured>}</td>
+                    <td className="px-2 whitespace-nowrap">{s.examTypeName}</td>
+                    <td className="px-2 whitespace-nowrap">{s.classCode ? <span className="inline-block px-2 py-0.5 rounded-md bg-[#FBF3DF] border border-[#E6D3A6] text-[#6B4E12] text-[11px] font-semibold">{s.classCode}</span> : <NotConfigured>—</NotConfigured>}</td>
+                    <td className="px-2 whitespace-nowrap tabular-nums">
+                      <div>{istDate(s.startsAt)}</div>
+                      <div className="text-[11px] text-[#6B5B51]">{istDay(s.startsAt)}</div>
+                    </td>
+                    <td className="px-2 whitespace-nowrap tabular-nums">
+                      <div>{istTime(s.startsAt)}–{istTime(s.endsAt)}</div>
+                      <div className="text-[11px] text-[#6B5B51]">{duration(s.startsAt, s.endsAt)}</div>
+                    </td>
+                    <td className="px-2 tabular-nums whitespace-nowrap">{s.maxMarks ?? <NotConfigured>No assessment</NotConfigured>}</td>
+                    <td className="px-2 whitespace-nowrap"><PublishPill published={s.published} /></td>
+                    <td
+                      className={`px-2 pr-3 text-center whitespace-nowrap sticky right-0 shadow-[-6px_0_10px_-6px_rgba(61,13,25,0.12)] group-hover:bg-[#F8F0E2] ${i % 2 ? "bg-[#FCF9F5]" : "bg-white"
+                        }`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button type="button" className={iconBtn} title="View" aria-label={`View ${s.title}`} onClick={() => setView(s.id)}><Eye className="w-4 h-4" /></button>
+                      {canSchedule && <button type="button" className={iconBtn} title="Edit" aria-label={`Edit ${s.title}`} onClick={() => setForm({ row: s })}><Edit2 className="w-4 h-4" /></button>}
+                      {canSchedule && !s.published && <button type="button" className={iconBtn} title="Delete draft" aria-label={`Delete ${s.title}`} onClick={() => { setReason(""); setCErr(null); setConfirm({ kind: "delete", row: s }); }}><Trash2 className="w-4 h-4" /></button>}
+                    </td>
+                  </tr>
+                ))}
           </tbody>
         </table>
       </div>

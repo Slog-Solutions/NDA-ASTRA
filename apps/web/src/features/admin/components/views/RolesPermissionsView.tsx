@@ -1,9 +1,23 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Shield, Check, X, AlertTriangle, Info, Lock } from "lucide-react";
-import { ROLE_CODES, ROLE_LABELS, DEFAULT_ROLE_PERMISSIONS, PERMISSIONS, Permission } from "@nda/permissions";
+import { PERMISSIONS } from "@nda/permissions";
+import { apiRequest, errorMessage } from "../../../../lib/api";
+
+interface LiveRole { id: string; code: string; name: string; users: number; permissions: string[] }
 
 export const RolesPermissionsView: React.FC = () => {
-  const [selectedRole, setSelectedRole] = useState<(typeof ROLE_CODES)[number]>("RESULT_ADMIN");
+  // Live from GET /admin/roles (the database), not from the compiled-in defaults.
+  const [roles, setRoles] = useState<LiveRole[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedRole, setSelectedRole] = useState<string>("");
+  const load = useCallback(() => {
+    setLoadError(null);
+    apiRequest<{ roles: LiveRole[] }>("/api/v1/admin/roles")
+      .then((r) => { setRoles(r.roles); setSelectedRole((cur) => cur || r.roles[0]?.code || ""); })
+      .catch((e) => setLoadError(errorMessage(e)));
+  }, []);
+  useEffect(load, [load]);
+  const current = roles?.find((r) => r.code === selectedRole);
 
   // Group permissions by category
   const categories = [
@@ -17,9 +31,17 @@ export const RolesPermissionsView: React.FC = () => {
     { name: "Administration & Security", prefix: ["users.", "roles.", "sessions.", "audit.", "backups.", "settings.", "integrations.", "network.", "system."] },
   ];
 
-  const rolePermissions = new Set(DEFAULT_ROLE_PERMISSIONS[selectedRole] || []);
+  const rolePermissions = new Set(current?.permissions ?? []);
 
-  const hasPermission = (perm: string) => rolePermissions.has(perm as Permission);
+  const hasPermission = (perm: string) => rolePermissions.has(perm);
+
+  if (loadError) return (
+    <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800 flex items-center justify-between gap-3">
+      <span>Could not load the live permission matrix: {loadError}</span>
+      <button type="button" onClick={load} className="rounded border border-red-400 px-3 py-1 font-semibold hover:bg-red-100">Retry</button>
+    </div>
+  );
+  if (!roles) return <div className="p-6 text-sm text-[#7A6451]">Loading permission matrix…</div>;
 
   return (
     <div className="space-y-6">
@@ -46,9 +68,9 @@ export const RolesPermissionsView: React.FC = () => {
             onChange={(e) => setSelectedRole(e.target.value as any)}
             className="bg-white border border-[#D5C6AF] rounded-lg px-3 py-1.5 text-xs text-[#2A1810] font-semibold focus:ring-1 focus:ring-[#7A1526]"
           >
-            {ROLE_CODES.map((code) => (
-              <option key={code} value={code}>
-                {ROLE_LABELS[code]} ({code})
+            {roles.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.name} ({r.code}) · {r.users} user{r.users === 1 ? "" : "s"}
               </option>
             ))}
           </select>
@@ -74,7 +96,7 @@ export const RolesPermissionsView: React.FC = () => {
           <div>
             <span className="text-[10px] font-bold text-[#8C735D] uppercase tracking-wider">Active Role Profile</span>
             <h3 className="text-sm font-serif font-bold text-[#7A1526]">
-              {ROLE_LABELS[selectedRole]} ({selectedRole})
+              {current?.name ?? selectedRole} ({selectedRole})
             </h3>
           </div>
           <div className="text-right">

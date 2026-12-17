@@ -28,8 +28,8 @@ export async function fetchReportsRegistry(): Promise<ReportDefinition[]> {
     description: item.needsRun
       ? "Requires a compiled/published result run."
       : item.needs?.length
-      ? `Requires filter parameter: ${item.needs.join(", ")}`
-      : "Generated directly from live NDA ASTRA records.",
+        ? `Requires filter parameter: ${item.needs.join(", ")}`
+        : "Generated directly from live NDA ASTRA records.",
     supportedFormats: ["PDF", "EXCEL", "WORD", "CSV", "HTML"],
     isPolicyBlocked: Boolean(item.blocked),
     blockedReason: item.blocked,

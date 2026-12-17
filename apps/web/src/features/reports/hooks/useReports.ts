@@ -42,6 +42,14 @@ export function useReports() {
     squadron: "",
   });
 
+  const [masterOptions, setMasterOptions] = useState<{
+    years: { id: string; label: string }[];
+    courses: { id: string; code: string; name: string; streamId?: string }[];
+    streams: { id: string; code: string; name: string }[];
+    semesters: { id: string; label: string; academicYearId?: string }[];
+    squadrons: { id: string; code: string; name: string }[];
+  }>({ years: [], courses: [], streams: [], semesters: [], squadrons: [] });
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -52,10 +60,22 @@ export function useReports() {
   const loadData = useCallback(async () => {
     setLoadError(null);
     try {
-      const [rData, runsRes] = await Promise.all([
+      const failed: string[] = [];
+      const getM = <T,>(path: string) =>
+        apiRequest<{ items?: T[] }>(`/api/v1/masters/${path}?pageSize=200`)
+          .then((r) => r.items ?? [])
+          .catch(() => { failed.push(path); return [] as T[]; });
+      const [rData, runsRes, years, courses, streams, semesters, squadrons] = await Promise.all([
         fetchReportsRegistry(),
-        apiRequest<{ items?: any[] }>("/api/v1/results?page=1&pageSize=50").catch(() => ({ items: [] })),
+        apiRequest<{ items?: any[] }>("/api/v1/results?page=1&pageSize=50").catch(() => { failed.push("result runs"); return { items: [] as any[] }; }),
+        getM<{ id: string; label: string }>("years"),
+        getM<{ id: string; code: string; name: string; streamId?: string }>("courses"),
+        getM<{ id: string; code: string; name: string }>("streams"),
+        getM<{ id: string; label: string; academicYearId?: string }>("semesters"),
+        getM<{ id: string; code: string; name: string }>("squadrons"),
       ]);
+      if (failed.length) setLoadError(`Could not load filter data: ${failed.join(", ")}. Empty selectors mean unavailable, not none.`);
+      setMasterOptions({ years, courses, streams, semesters, squadrons });
       const sData = await fetchReportsKpiStats(rData);
       setReports(rData);
       setStats(sData);
@@ -146,6 +166,7 @@ export function useReports() {
     previewError,
     loadError,
     filters,
+    masterOptions,
     handleFilterChange,
     handleExport,
     activeReport,

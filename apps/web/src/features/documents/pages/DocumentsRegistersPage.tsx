@@ -38,12 +38,15 @@ export const DocumentsRegistersPage: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoadError(null);
     try {
+      const failed: string[] = [];
+      const soft = (name: string, p: Promise<{ items?: any[] }>) => p.catch(() => { failed.push(name); return { items: [] as any[] }; });
       const [cat, runsRes, assRes, cadRes] = await Promise.all([
         fetchDocumentCatalog(),
-        apiRequest<{ items?: any[] }>("/api/v1/results?page=1&pageSize=50").catch(() => ({ items: [] })),
-        apiRequest<{ items?: any[] }>("/api/v1/marks/assessments").catch(() => ({ items: [] })),
-        apiRequest<{ items?: any[] }>("/api/v1/cadets?pageSize=50").catch(() => ({ items: [] })),
+        soft("result runs", apiRequest<{ items?: any[] }>("/api/v1/results?page=1&pageSize=50")),
+        soft("assessments", apiRequest<{ items?: any[] }>("/api/v1/marks/assessments")),
+        soft("cadets", apiRequest<{ items?: any[] }>("/api/v1/cadets?pageSize=50")),
       ]);
+      if (failed.length) setLoadError(`Could not load: ${failed.join(", ")}. Selectors for these are empty because the data is unavailable, not because none exists.`);
       setDocuments(cat.items);
       setNotice(cat.notice);
 

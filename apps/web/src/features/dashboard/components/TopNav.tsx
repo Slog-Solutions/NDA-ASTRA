@@ -57,6 +57,8 @@ export const TopNav: React.FC<TopNavProps> = ({
   // Notification State
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifError, setNotifError] = useState<string | null>(null);
+  const [notifLoading, setNotifLoading] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
 
@@ -88,17 +90,16 @@ export const TopNav: React.FC<TopNavProps> = ({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Load Notifications
-  useEffect(() => {
-    fetchNotifications().then((res) => {
-      setNotifications(res.notifications);
-      setUnreadCount(res.unreadCount);
-    }).catch(() => {
-      // No placeholder notifications are invented when the service is unavailable.
-      setNotifications([]);
-      setUnreadCount(0);
-    });
+  // Load Notifications (computed server-side from real records; nothing is invented on failure)
+  const loadNotifications = React.useCallback(() => {
+    setNotifLoading(true);
+    setNotifError(null);
+    fetchNotifications()
+      .then((res) => { setNotifications(res.notifications); setUnreadCount(res.unreadCount); })
+      .catch((e) => setNotifError(e instanceof Error ? e.message : "Notifications are unavailable"))
+      .finally(() => setNotifLoading(false));
   }, []);
+  useEffect(() => { loadNotifications(); }, [loadNotifications]);
 
   // Click outside listener
   useEffect(() => {
@@ -255,11 +256,16 @@ export const TopNav: React.FC<TopNavProps> = ({
                 <span className="font-serif font-bold text-sm text-[#2C211E] dark:text-[#F5EDE1]">
                   Institutional Alerts
                 </span>
-                <span className="text-[11px] text-[#89001D] dark:text-[#D4AF37] font-medium cursor-pointer" onClick={() => setUnreadCount(0)}>
-                  Mark all read
+                <span className="text-[11px] text-[#89001D] dark:text-[#D4AF37] font-medium cursor-pointer" onClick={loadNotifications}>
+                  Refresh
                 </span>
               </div>
               <div className="max-h-80 overflow-y-auto divide-y divide-[#F0E9DF] dark:divide-[#332622]">
+                {notifLoading && <p className="p-3 text-xs text-[#6E635B]">Loading…</p>}
+                {!notifLoading && notifError && (
+                  <div className="p-3 text-xs text-red-700">Notifications could not be loaded: {notifError} <button type="button" className="underline font-semibold" onClick={loadNotifications}>Retry</button></div>
+                )}
+                {!notifLoading && !notifError && notifications.length === 0 && <p className="p-3 text-xs text-[#6E635B]">No pending work items.</p>}
                 {notifications.map((n) => (
                   <div
                     key={n.id}
