@@ -47,7 +47,7 @@ Nothing below is an official NDA policy. Each item names what the software does 
 | 36 | Can a **single** person compile and approve? | currently forbidden (separation of duties); NDA to confirm |
 | 37 | **Automatic class allotment rules** (eligibility, ordering, capacity, tie-breaks, squadron/stream constraints, re-allotment on promotion) | engine, preview, exception list and committed history exist; **no rule is built in** — authorised officers enter rules, which need a cited authority and a second person to confirm. Allotment order options are limited to Academy No. or name |
 | 38 | Whether **SGPA/CGPA** is an official NDA measure at all, and its formula | a credit-weighted average is implemented and tested, but is treated as unconfirmed: it is preview-only unless the policy version is CONFIRMED (earlier documents understated that this calculation exists) |
-| 39 | **Moderation policy**: permitted adjustment, limits, who may propose / approve / apply, whether the DCCI Advisory Board must precede | adjustment tables exist; no endpoint applies an adjustment yet; recorded decisions only |
+| 39 | **Moderation policy**: permitted adjustment, limits, who may propose / approve / apply, whether the DCCI Advisory Board must precede | **Infrastructure now exists** (propose with captured originals, separation-of-duties review, apply through the engine, history, amendment linking) but **application is blocked** (`409 POLICY_BLOCKED`) until a moderation policy authority is recorded via `PUT /moderation/policy`. No formula, cap, scope rule or approval rule is assumed: NDA must still supply them. Relatively-graded subjects cannot be moderated at all until #3/#32 are decided |
 | 40 | **External (off-LAN) publication** of results and the identity check for cadets (beyond Academy No. + DOB) | not implemented; requires written authorisation; the administrative system stays LAN-only |
 | 41 | Faculty **designation** vocabulary and the HoF / Course-OIC appointment procedure | designation is free text; HoF/OIC are class assignments |
 | 42 | **Schedule removal** policy (whether a draft timetable may be deleted vs cancelled with history) | currently: unpublished schedules may be removed with an audited reason; published ones must be unpublished first |
@@ -58,3 +58,13 @@ Nothing below is an official NDA policy. Each item names what the software does 
 | 47 | **Self-service password reset** channel and identity verification | not built (offline LAN, no e-mail). Admin-issued temporary credentials + forced change are implemented |
 | 48 | **External integrations** (JNU degree registry, biometric terminals, HSM) | no interface specifications; only mock `e-dossier` / `reception` adapters exist |
 | 49 | **Which roles may read published result reports of any class** | proposed: administrative roles (`marks.read_all` etc.) see all; instructors only classes they are assigned to |
+
+## Added in Phase II backend completion
+
+| # | Decision needed | Current behaviour |
+|---|---|---|
+| 50 | Who may **import** faculty / subjects / schedules, and whether imports may overwrite existing records | permission = the matching `*.manage` / `examination.schedule`; imports **never overwrite or rename** existing records and never create login accounts or master records |
+| 51 | Whether subjects may be mapped into a **non-DRAFT curriculum** by import | refused (history of confirmed/retired curricula is preserved); mapping must be done on a DRAFT curriculum |
+| 52 | **Annexure** categories, retention period, permitted file types and size | any category text; PDF/PNG/JPEG only, 10 MB maximum (engineering defaults — NDA to confirm); no deletion API exists |
+| 53 | Whether an **amendment to a published result** needs more than one approver, and who may apply it | requester ≠ decider (`results.approve`) and requester ≠ applier (`results.amend`); applied only by linking a newer published version |
+| 54 | Whether published HTML/DOCX/XLSX exports must embed fonts | PDF and HTML embed the bundled Devanagari font; DOCX/XLSX rely on the viewer's fonts |
