@@ -255,6 +255,9 @@ export const CadetRegistryPage: React.FC = () => {
         onClose={() => { setIsAddModalOpen(false); setSearchParams({}); }}
         onSuccess={() => { void c.refetch(); }}
         masterData={c.masterData}
+        mastersLoaded={c.mastersLoaded}
+        mastersError={c.mastersError}
+        onRetryMasters={() => { void c.refetch(); }}
       />
 
       <BulkImportModal
@@ -269,6 +272,7 @@ export const CadetRegistryPage: React.FC = () => {
         isOpen={isEditDrawerOpen}
         onClose={() => { setIsEditDrawerOpen(false); setActiveCadetForDrawer(null); }}
         cadet={activeCadetForDrawer}
+        masterData={c.masterData}
         onSuccess={() => { void c.refetch(); }}
       />
 

@@ -50,7 +50,7 @@ export function useCadets() {
   const [mastersError, setMastersError] = useState<string | null>(null);
   const [mastersLoaded, setMastersLoaded] = useState(false);
   const [masterData, setMasterData] = useState<MasterData>({
-    streams: [], courses: [], squadrons: [], classes: [], semesters: [],
+    streams: [], courses: [], squadrons: [], classes: [], semesters: [], academicYears: [],
   });
   const [filters, setFilters] = useState<CadetFilterParams>(DEFAULT_FILTERS);
 

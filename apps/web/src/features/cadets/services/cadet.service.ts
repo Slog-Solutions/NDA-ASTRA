@@ -79,7 +79,10 @@ export async function createCadet(data: {
 
 export async function updateCadet(
   id: string,
-  data: Partial<CadetDetail>,
+  data: Partial<CadetDetail> & {
+    courseId?: string | null;
+    squadronId?: string | null;
+  },
 ): Promise<CadetListItem> {
   return apiRequest<CadetListItem>(`/api/v1/cadets/${id}`, {
     method: "PATCH",
@@ -133,12 +136,36 @@ export async function commitBulkImport(csv: string): Promise<{ imported: number 
 // Master dropdown lookups: real master rows only. A failing lookup throws; an empty master is an empty list.
 export async function fetchMasterDropdowns() {
   const get = <T,>(path: string) => apiRequest<{ items: T[] }>(`/api/v1/masters/${path}?pageSize=200`).then((r) => r.items);
-  const [streams, courses, squadrons, classes, semesters] = await Promise.all([
-    get<{ id: string; code: string; name: string }>("academic-streams"),
-    get<{ id: string; code: string; name: string }>("courses"),
-    get<{ id: string; code: string; name: string }>("squadrons"),
-    get<{ id: string; code: string; name: string }>("classes"),
-    get<{ id: string; number: number; label: string }>("semesters"),
+  const [streams, courses, squadrons, classes, semesters, academicYears] = await Promise.all([
+    get<{ id: string; code: string; name: string; active?: boolean }>("academic-streams"),
+    get<{
+      id: string;
+      code: string;
+      name: string;
+      streamId?: string | null;
+      startYear?: number | null;
+      active?: boolean;
+      stream?: { code: string; name: string } | null;
+    }>("courses"),
+    get<{ id: string; code: string; name: string; active?: boolean }>("squadrons"),
+    get<{
+      id: string;
+      code: string;
+      name: string;
+      courseId?: string;
+      semesterId?: string | null;
+      active?: boolean;
+      course?: { code: string } | null;
+      semester?: { label: string } | null;
+    }>("classes"),
+    get<{
+      id: string;
+      academicYearId?: string;
+      number: number;
+      label: string;
+      academicYear?: { label: string } | null;
+    }>("semesters"),
+    get<{ id: string; label: string; isCurrent?: boolean }>("academic-years"),
   ]);
-  return { streams, courses, squadrons, classes, semesters };
+  return { streams, courses, squadrons, classes, semesters, academicYears };
 }
