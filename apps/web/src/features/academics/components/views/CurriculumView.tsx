@@ -36,7 +36,7 @@ const all = async (path: string) => {
   return out;
 };
 
-type Dialog = null | "new" | "add" | "edit" | "remove" | "confirm" | "revise" | "compare";
+type Dialog = null | "new" | "rename" | "discard" | "add" | "edit" | "remove" | "confirm" | "revise" | "compare";
 
 export const CurriculumView: React.FC<{ canManage: boolean; onChanged: () => void }> = ({ canManage, onChanged }) => {
   const [items, setItems] = useState<CurriculumMappingItem[]>([]);
@@ -156,14 +156,20 @@ export const CurriculumView: React.FC<{ canManage: boolean; onChanged: () => voi
     setBusy(true);
     setDlgErr(null);
     try {
-      const created = await apiRequest<{ id: string; version: number }>(
-        `${BASE}/curricula/${encodeURIComponent(cur.id)}/revise`,
-        { method: "POST", body: JSON.stringify({ reason: f.reason.trim() }) }
-      );
-      setNotice(`Revised draft v${created.version} created with all ${cur.subjects.length} subject mappings.`);
+      const res = await apiRequest<{
+        id?: string;
+        version?: number;
+        draft?: { id: string; version: number };
+      }>(`${BASE}/curricula/${encodeURIComponent(cur.id)}/revise`, {
+        method: "POST",
+        body: JSON.stringify({ reason: f.reason.trim() }),
+      });
+      const nextId = res.draft?.id ?? res.id ?? "";
+      const nextVersion = res.draft?.version ?? res.version ?? maxVersionForStream + 1;
+      setNotice(`Revised draft v${nextVersion} created with all ${cur.subjects.length} subject mappings.`);
       setDialog(null);
       await load();
-      setSelectedId(created.id);
+      if (nextId) setSelectedId(nextId);
       onChanged();
     } catch (e) {
       const msg = errorMessage(e, "Revision failed");
@@ -220,7 +226,9 @@ export const CurriculumView: React.FC<{ canManage: boolean; onChanged: () => voi
             {visibleCurricula.map((c) => <option key={c.id} value={c.id}>{streamName(c.streamId)} · {c.label} v{c.version} ({c.status})</option>)}
           </select>
           {canManage && <button type="button" className={ghostBtn} onClick={() => { setDlgErr(null); setF({ streamId: streams[0]?.id ?? "", label: "", subjectId: "", semesterId: "", credits: "", elective: false, reason: "" }); setDialog("new"); }}><Plus className="w-3.5 h-3.5" />New draft</button>}
+          {canManage && isDraft && cur && <button type="button" className={ghostBtn} onClick={() => { setDlgErr(null); setF((p) => ({ ...p, label: cur.label })); setDialog("rename"); }}><Edit2 className="w-3.5 h-3.5" />Edit Label</button>}
           {canManage && isDraft && <button type="button" className={ghostBtn} onClick={() => { setDlgErr(null); setF((p) => ({ ...p, subjectId: "", semesterId: "", credits: "", elective: false })); setDialog("add"); }}><Plus className="w-3.5 h-3.5" />Add subject</button>}
+          {canManage && isDraft && cur && <button type="button" className={`${ghostBtn} text-[#B3261E] border-[#FAD2CF] hover:bg-[#FCE8E6]`} onClick={() => { setDlgErr(null); setF((p) => ({ ...p, reason: "" })); setDialog("discard"); }}><Trash2 className="w-3.5 h-3.5" />Discard Draft</button>}
           {canManage && isDraft && <button type="button" className={primaryBtn} onClick={() => { setDlgErr(null); setF((p) => ({ ...p, reason: "" })); setDialog("confirm"); }}><CheckCircle2 className="w-4 h-4" />Confirm</button>}
           {canManage && cur && !isDraft && (
             <button type="button" className={primaryBtn} onClick={() => { setDlgErr(null); setF((p) => ({ ...p, reason: "" })); setDialog("revise"); }}>
@@ -328,6 +336,33 @@ export const CurriculumView: React.FC<{ canManage: boolean; onChanged: () => voi
             {dlgErr && <div role="alert" className="p-3 rounded-lg bg-[#FCE8E6] text-xs text-[#B3261E]">{dlgErr}</div>}
             <FieldLabel label="Stream *"><select className={inputCls} value={f.streamId} onChange={(e) => setF({ ...f, streamId: e.target.value })}><option value="">Select…</option>{streams.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></FieldLabel>
             <FieldLabel label="Label *"><input className={inputCls} value={f.label} maxLength={120} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="e.g. B.Sc. CS Curriculum 2026-27" /></FieldLabel>
+          </div>
+        </Overlay>
+      )}
+
+      {/* Edit Draft Label Modal */}
+      {dialog === "rename" && cur && (
+        <Overlay title="Edit Draft Curriculum Label" subtitle={`${streamName(cur.streamId)} · v${cur.version}`} onClose={() => setDialog(null)}
+          footer={<><button type="button" className={ghostBtn} onClick={() => setDialog(null)}>Cancel</button><button type="button" disabled={busy || !f.label.trim()} className={primaryBtn} onClick={() => run(() => apiRequest(`${BASE}/curricula/${encodeURIComponent(cur.id)}`, { method: "PATCH", body: JSON.stringify({ label: f.label.trim() }) }), "Draft curriculum label updated.")}>{busy ? "Saving…" : "Save Label"}</button></>}>
+          <div className="space-y-3">
+            {dlgErr && <div role="alert" className="p-3 rounded-lg bg-[#FCE8E6] text-xs text-[#B3261E]">{dlgErr}</div>}
+            <FieldLabel label="Label *"><input className={inputCls} value={f.label} maxLength={120} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="e.g. B.Sc. CS Curriculum 2026-27 (Rev 2)" /></FieldLabel>
+          </div>
+        </Overlay>
+      )}
+
+      {/* Discard Draft Curriculum Modal */}
+      {dialog === "discard" && cur && (
+        <Overlay title="Discard Draft Curriculum" subtitle={`${streamName(cur.streamId)} · ${cur.label} v${cur.version}`} onClose={() => setDialog(null)}
+          footer={<><button type="button" className={ghostBtn} onClick={() => setDialog(null)}>Cancel</button><button type="button" disabled={busy || f.reason.trim().length < 5} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#B3261E] text-white text-xs font-semibold hover:bg-[#931E18] disabled:opacity-50" onClick={() => run(() => apiRequest(`${BASE}/curricula/${encodeURIComponent(cur.id)}`, { method: "DELETE", body: JSON.stringify({ reason: f.reason.trim() }) }), `Draft v${cur.version} discarded.`)}>{busy ? "Discarding…" : "Discard Draft"}</button></>}>
+          <div className="space-y-3 text-xs">
+            {dlgErr && <div role="alert" className="p-3 rounded-lg bg-[#FCE8E6] text-xs text-[#B3261E]">{dlgErr}</div>}
+            <div className="p-3 rounded-lg bg-[#FCE8E6] border border-[#FAD2CF] text-[#B3261E]">
+              Discarding this <strong>DRAFT</strong> permanently removes <strong>{cur.label} v{cur.version}</strong> and its {cur.subjects.length} draft subject mapping(s). Confirmed versions remain untouched.
+            </div>
+            <FieldLabel label="Discard Reason *" hint="At least 5 characters (recorded in audit log)">
+              <textarea className={`${inputCls} !h-20 py-2`} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="e.g. Superseded draft before Academic Board review" />
+            </FieldLabel>
           </div>
         </Overlay>
       )}

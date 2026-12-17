@@ -256,6 +256,7 @@ export const AllotmentRulesView: React.FC = () => {
         });
         setNotice(`Draft rule "${payload.name}" created (Priority ${pNum}).`);
       }
+      setPreviewResult(null);
       setFormOpen(false);
       await loadData();
     } catch (err) {
@@ -279,6 +280,7 @@ export const AllotmentRulesView: React.FC = () => {
         body: JSON.stringify({ authority: authority.trim(), reason: confirmReason.trim() }),
       });
       setNotice(`Rule "${confirmRule.name}" confirmed.`);
+      setPreviewResult(null);
       setConfirmRule(null);
       setAuthority("");
       setConfirmReason("");
@@ -293,22 +295,31 @@ export const AllotmentRulesView: React.FC = () => {
   const handleRetireRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!retireRule || retireReason.trim().length < 5) {
-      setRetireErr("Reason (min 5 characters) is required to retire/discard a rule.");
+      setRetireErr("Reason (min 5 characters) is required.");
       return;
     }
     setRetireBusy(true);
     setRetireErr(null);
     try {
-      await apiRequest(`/api/v1/allotment/rules/${encodeURIComponent(retireRule.id)}/retire`, {
-        method: "POST",
-        body: JSON.stringify({ reason: retireReason.trim() }),
-      });
-      setNotice(`Rule "${retireRule.name}" retired.`);
+      if (retireRule.status === "DRAFT") {
+        await apiRequest(`/api/v1/allotment/rules/${encodeURIComponent(retireRule.id)}`, {
+          method: "DELETE",
+          body: JSON.stringify({ reason: retireReason.trim() }),
+        });
+        setNotice(`Draft rule "${retireRule.name}" deleted.`);
+      } else {
+        await apiRequest(`/api/v1/allotment/rules/${encodeURIComponent(retireRule.id)}/retire`, {
+          method: "POST",
+          body: JSON.stringify({ reason: retireReason.trim() }),
+        });
+        setNotice(`Rule "${retireRule.name}" retired.`);
+      }
+      setPreviewResult(null);
       setRetireRule(null);
       setRetireReason("");
       await loadData();
     } catch (err) {
-      setRetireErr(errorMessage(err, "Could not retire rule"));
+      setRetireErr(errorMessage(err, "Could not update rule"));
     } finally {
       setRetireBusy(false);
     }
@@ -434,19 +445,19 @@ export const AllotmentRulesView: React.FC = () => {
         <div className="p-3.5 rounded-xl bg-[#FAF7F2] border border-[#E8DDCE] flex flex-wrap items-end justify-between gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1 min-w-[260px]">
             <FieldLabel label="Preview Academic Year">
-              <select className={inputCls} value={selectedAy} onChange={(e) => { setSelectedAy(e.target.value); setSelectedSemester(""); }}>
+              <select className={inputCls} value={selectedAy} onChange={(e) => { setSelectedAy(e.target.value); setSelectedSemester(""); setPreviewResult(null); }}>
                 <option value="">{academicYears.length === 0 ? "No years configured" : "Select Academic Year..."}</option>
                 {academicYears.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
               </select>
             </FieldLabel>
             <FieldLabel label="Preview Course">
-              <select className={inputCls} value={selectedCourse} onChange={(e) => setSelectedCourse(e.target.value)}>
+              <select className={inputCls} value={selectedCourse} onChange={(e) => { setSelectedCourse(e.target.value); setPreviewResult(null); }}>
                 <option value="">{courses.length === 0 ? "No courses configured" : "Select Course..."}</option>
                 {courses.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
               </select>
             </FieldLabel>
             <FieldLabel label="Preview Semester (optional)">
-              <select className={inputCls} value={selectedSemester} onChange={(e) => setSelectedSemester(e.target.value)}>
+              <select className={inputCls} value={selectedSemester} onChange={(e) => { setSelectedSemester(e.target.value); setPreviewResult(null); }}>
                 <option value="">All semesters</option>
                 {semesters.filter((s) => !selectedAy || s.academicYearId === selectedAy).map((s) => (
                   <option key={s.id} value={s.id}>{s.label}</option>
@@ -532,17 +543,53 @@ export const AllotmentRulesView: React.FC = () => {
       )}
 
       {/* Preview Result Panel */}
-      {previewResult && (
-        <div className="m-4 sm:m-5 p-4 rounded-xl bg-[#F6FAFF] border border-[#C2DBFF] space-y-3 text-xs">
+      {previewResult && (() => {
+        const eligible = previewResult.eligible ?? 0;
+        const toAllocate = previewResult.summary?.toAllocate ?? 0;
+        const unallocatedCount = previewResult.summary?.unallocated ?? 0;
+        const canCommit =
+          Boolean(previewResult.canCommit) &&
+          eligible > 0 &&
+          toAllocate > 0;
+
+        let statusTitle = "Allocation Preview — Ready to Commit";
+        let statusDesc = previewResult.notice as string | undefined;
+        let bannerCls = "bg-[#F6FAFF] border-[#C2DBFF]";
+        let titleCls = "text-[#1D4ED8]";
+
+        if (!previewResult.canCommit) {
+          statusTitle = "Preview Generated — Confirmation Required";
+          statusDesc =
+            previewResult.notice ||
+            "At least one applicable rule is DRAFT. Confirmation by a second authorized officer is required before committing.";
+          bannerCls = "bg-[#FEF7E0] border-[#FEEFC3]";
+          titleCls = "text-[#8A5300]";
+        } else if (eligible === 0) {
+          statusTitle = "Preview Generated — No Eligible Cadets";
+          statusDesc = "Register active cadets in this course before running class allotment.";
+          bannerCls = "bg-[#FEF7E0] border-[#FEEFC3]";
+          titleCls = "text-[#8A5300]";
+        } else if (toAllocate === 0 && unallocatedCount > 0) {
+          statusTitle = "Preview Generated — Capacity Exhausted";
+          statusDesc = `${unallocatedCount} cadet(s) could not be assigned because matching classes are at maximum capacity.`;
+          bannerCls = "bg-[#FCE8E6] border-[#FAD2CF]";
+          titleCls = "text-[#B3261E]";
+        } else if (toAllocate === 0) {
+          statusTitle = "Preview Generated — No New Assignments";
+          statusDesc = "All eligible cadets are already placed in their target classes; no changes are required.";
+          bannerCls = "bg-[#FAF7F2] border-[#E8DDCE]";
+          titleCls = "text-[#5C4533]";
+        }
+
+        return (
+        <div className={`m-4 sm:m-5 p-4 rounded-xl border space-y-3 text-xs ${bannerCls}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="font-bold text-sm text-[#1D4ED8] flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>
-                  Allocation Preview — {previewResult.canCommit ? "Ready to Commit" : "Preview Only (Unconfirmed Rules)"}
-                </span>
+              <p className={`font-bold text-sm flex items-center gap-1.5 ${titleCls}`}>
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{statusTitle}</span>
               </p>
-              {previewResult.notice && <p className="text-[#8A5300] mt-0.5">{previewResult.notice}</p>}
+              {statusDesc && <p className="text-[#5C4533] mt-0.5">{statusDesc}</p>}
             </div>
             <div className="flex items-center gap-2">
               <button type="button" onClick={handleDiscardPreview} className={`${ghostBtn} !h-8 !text-xs`}>
@@ -550,9 +597,17 @@ export const AllotmentRulesView: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={!previewResult.canCommit}
+                disabled={!canCommit}
                 onClick={() => { setCommitReason(""); setCommitErr(null); setCommitOpen(true); }}
-                title={!previewResult.canCommit ? "Confirm all used rules before committing" : "Commit allocations to database"}
+                title={
+                  !previewResult.canCommit
+                    ? "Confirmation by a second authorized person is required"
+                    : eligible === 0
+                    ? "No eligible cadets registered"
+                    : toAllocate === 0
+                    ? "No new assignments proposed"
+                    : "Commit allocations to database"
+                }
                 className={`${primaryBtn} !h-8 !text-xs`}
               >
                 <CheckSquare className="w-3.5 h-3.5" />
@@ -562,10 +617,10 @@ export const AllotmentRulesView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white rounded-lg p-3 border border-[#E2ECFA]">
-            <div>Eligible Active Cadets: <strong>{previewResult.eligible ?? 0}</strong></div>
-            <div>Proposed New Assignments: <strong>{previewResult.summary?.toAllocate ?? 0}</strong></div>
+            <div>Eligible Active Cadets: <strong>{eligible}</strong></div>
+            <div>Proposed New Assignments: <strong>{toAllocate}</strong></div>
             <div>Already Placed: <strong>{previewResult.summary?.alreadyPlaced ?? 0}</strong></div>
-            <div>Unallocated: <strong>{previewResult.summary?.unallocated ?? 0}</strong></div>
+            <div>Unallocated: <strong>{unallocatedCount}</strong></div>
           </div>
 
           {(previewResult.run?.plan?.perRule ?? []).length > 0 && (
@@ -599,7 +654,8 @@ export const AllotmentRulesView: React.FC = () => {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Rules Table */}
       <div className="overflow-x-auto">
@@ -761,10 +817,19 @@ export const AllotmentRulesView: React.FC = () => {
               </FieldLabel>
               <FieldLabel label="Target Class *">
                 <select className={inputCls} value={ruleClass} onChange={(e) => setRuleClass(e.target.value)}>
-                  <option value="">Select...</option>
-                  {classes.filter((cl) => (!ruleCourse || cl.courseId === ruleCourse) && cl.active !== false).map((cl) => (
-                    <option key={cl.id} value={cl.id}>{cl.code} — {cl.name}</option>
-                  ))}
+                  <option value="">Select target class...</option>
+                  {classes
+                    .filter((cl) => (!ruleCourse || cl.courseId === ruleCourse) && (!ruleSemester || !cl.semesterId || cl.semesterId === ruleSemester) && cl.active !== false)
+                    .map((cl) => {
+                      const cCode = courseMap.get(cl.courseId ?? "")?.code;
+                      const sLabel = cl.semesterId ? semesterMap.get(cl.semesterId)?.label : null;
+                      const meta = [cCode, sLabel].filter(Boolean).join(" · ");
+                      return (
+                        <option key={cl.id} value={cl.id}>
+                          {cl.code} — {cl.name}{meta ? ` (${meta})` : ""}
+                        </option>
+                      );
+                    })}
                 </select>
               </FieldLabel>
               <FieldLabel label="Priority (1–10000) *" hint="Lower number runs first (e.g. 100 runs before 200).">
@@ -832,17 +897,23 @@ export const AllotmentRulesView: React.FC = () => {
         </Overlay>
       )}
 
-      {/* Retire / Discard Rule Modal */}
+      {/* Retire / Delete Rule Modal */}
       {retireRule && (
         <Overlay
-          title={retireRule.status === "DRAFT" ? "Retire / Discard Draft Rule" : "Retire Confirmed Rule"}
-          subtitle="Retired rules are excluded from future allotment previews while preserving audit history"
+          title={retireRule.status === "DRAFT" ? "Delete Draft Rule" : "Retire Confirmed Rule"}
+          subtitle={
+            retireRule.status === "DRAFT"
+              ? "Permanently deletes this unused DRAFT rule with an audit log record"
+              : "Retired rules are excluded from future allotment previews while preserving audit history"
+          }
           onClose={() => setRetireRule(null)}
           footer={
             <>
               <button type="button" className={ghostBtn} onClick={() => setRetireRule(null)}>Cancel</button>
               <button type="submit" form="retire-rule-form" disabled={retireBusy} className={primaryBtn}>
-                {retireBusy ? "Retiring..." : "Retire Rule"}
+                {retireBusy
+                  ? retireRule.status === "DRAFT" ? "Deleting..." : "Retiring..."
+                  : retireRule.status === "DRAFT" ? "Delete Draft" : "Retire Rule"}
               </button>
             </>
           }
@@ -852,9 +923,14 @@ export const AllotmentRulesView: React.FC = () => {
             <div className="p-3 rounded-lg bg-[#FEF7E0] border border-[#FEEFC3] text-xs text-[#8A5300] space-y-1">
               <p><strong>Rule:</strong> {retireRule.name}</p>
               <p><strong>Target Class:</strong> {formatClassLabel(retireRule.targetClassId) ?? retireRule.targetClassId}</p>
-              <p>Retiring marks this rule as <code>RETIRED</code> so it will not apply in future allocations. Existing cadet class allocations remain untouched.</p>
+              <p><strong>Scope:</strong> {yearMap.get(retireRule.academicYearId)} &bull; {courseMap.get(retireRule.courseId)?.code} &bull; {retireRule.semesterId ? semesterMap.get(retireRule.semesterId)?.label : "Any semester"}</p>
+              <p>
+                {retireRule.status === "DRAFT"
+                  ? "This unused draft rule will be removed. Existing cadet allocations are unaffected."
+                  : "Retiring marks this rule as RETIRED so it will not apply in future allocations. Existing cadet class allocations remain untouched."}
+              </p>
             </div>
-            <FieldLabel label="Reason for Retiring *">
+            <FieldLabel label={retireRule.status === "DRAFT" ? "Reason for Deleting *" : "Reason for Retiring *"}>
               <textarea rows={3} className="w-full rounded-lg border border-[#D5C6B5] p-2.5 text-[13px]" value={retireReason} onChange={(e) => setRetireReason(e.target.value)} maxLength={300} />
             </FieldLabel>
           </form>

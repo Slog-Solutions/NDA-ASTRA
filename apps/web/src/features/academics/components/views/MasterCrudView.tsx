@@ -168,8 +168,8 @@ export const MASTER_SPECS: Record<"years" | "streams" | "courses" | "semesters" 
       { header: "Cadets allotted", align: "center", cell: (r) => <span className="tabular-nums font-semibold">{r._count?.allocations ?? 0}</span> },
     ],
     fields: [
-      { key: "code", label: "Code", type: "text", required: true, upper: true },
-      { key: "name", label: "Class name", type: "text", required: true },
+      { key: "code", label: "Class code", type: "text", required: true, upper: true, hint: "Unique short code (e.g. 156-CS-S1-B). Editing preserves existing allocations." },
+      { key: "name", label: "Class name", type: "text", required: true, hint: "Readable class title (e.g. B.Sc. CS - Class B)" },
       { key: "courseId", label: "Course", type: "select", required: true, options: (l) => l.courses },
       { key: "semesterId", label: "Semester", type: "select", emptyLabel: "Not set", options: (l) => l.semesters },
     ],
