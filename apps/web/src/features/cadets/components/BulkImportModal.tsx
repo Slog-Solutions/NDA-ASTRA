@@ -49,13 +49,6 @@ const TEMPLATE_HEADERS = [
   "schoolName",
 ] as const;
 
-function csvEscape(val: string): string {
-  if (val.includes(",") || val.includes('"') || val.includes("\n")) {
-    return `"${val.replace(/"/g, '""')}"`;
-  }
-  return val;
-}
-
 export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   isOpen,
   onClose,
@@ -168,28 +161,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   };
 
   const handleDownloadTemplate = () => {
-    const sampleCourse = courses[0]?.code ?? "";
-    const sampleSquadron = squadrons[0]?.code ?? "";
-    const exampleRow = [
-      "NDA/15001",
-      "Cdt. Aarav Verma",
-      "आरव वर्मा",
-      "Col. Rajesh Verma",
-      "2006-05-14",
-      "2025-07-01",
-      sampleSquadron,
-      sampleCourse,
-      "Maharashtra",
-      "India",
-      "yes",
-      "Sainik School Satara",
-    ];
-    const csvContent =
-      "\uFEFF" +
-      TEMPLATE_HEADERS.join(",") +
-      "\n" +
-      exampleRow.map(csvEscape).join(",") +
-      "\n";
+    const csvContent = "\uFEFF" + TEMPLATE_HEADERS.join(",") + "\n";
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -200,50 +172,6 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  };
-
-  const handleLoadSample = async () => {
-    const suffix = String(Date.now()).slice(-4);
-    const c1 = courses[0]?.code ?? "";
-    const c2 = courses[1]?.code ?? c1;
-    const s1 = squadrons[0]?.code ?? "";
-    const s2 = squadrons[1]?.code ?? s1;
-
-    const rows = [
-      [
-        `NDA/S${suffix}1`,
-        "Cdt. Aarav Verma",
-        "आरव वर्मा",
-        "Col. Rajesh Verma",
-        "2006-05-14",
-        "2025-07-01",
-        s1,
-        c1,
-        "Maharashtra",
-        "India",
-        "yes",
-        "Sainik School Satara",
-      ],
-      [
-        `NDA/S${suffix}2`,
-        "Cdt. Siddharth Rao",
-        "सिद्धार्थ राव",
-        "Brig. Suresh Rao",
-        "2006-08-22",
-        "2025-07-01",
-        s2,
-        c2,
-        "Karnataka",
-        "India",
-        "no",
-        "Rashtriya Military School",
-      ],
-    ];
-    const sampleCsv =
-      TEMPLATE_HEADERS.join(",") +
-      "\n" +
-      rows.map((r) => r.map(csvEscape).join(",")).join("\n");
-    await runPreview(sampleCsv, "sample_nda_cadets.csv");
   };
 
   const handleCommit = async () => {
@@ -357,11 +285,10 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
-            className={`border-2 border-dashed rounded-xl p-5 text-center transition-colors cursor-pointer ${
-              isDragging
+            className={`border-2 border-dashed rounded-xl p-5 text-center transition-colors cursor-pointer ${isDragging
                 ? "border-[#761C2C] bg-[#FAF3EB] dark:bg-[#2F211E]"
                 : "border-[#D5C6B5] dark:border-[#4B3632] hover:bg-[#FAF7F2] dark:hover:bg-[#281D1A]"
-            }`}
+              }`}
           >
             <FileSpreadsheet className="w-9 h-9 mx-auto text-[#761C2C] dark:text-[#D4AF37] mb-2" />
             <p className="font-semibold text-sm text-[#231A17] dark:text-[#F8F2E8]">
@@ -384,14 +311,6 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
               >
                 <FolderOpen className="w-3.5 h-3.5" />
                 <span>{isUploading ? "Validating..." : "Browse CSV File"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                disabled={isUploading}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#D5C6B5] dark:border-[#4B3632] text-[#50131E] dark:text-[#E8DDD0] text-xs font-medium hover:bg-[#F0E6D8] dark:hover:bg-[#322421] disabled:opacity-50"
-              >
-                <span>Load Sample Sheet</span>
               </button>
               {previewRows.length > 0 && (
                 <button
@@ -507,8 +426,8 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
             {isCommitting
               ? "Enrolling Cadets..."
               : importSummary && importSummary.errorCount > 0
-              ? `Fix ${importSummary.errorCount} Row Error(s) First`
-              : `Commit ${importSummary?.validCount ?? 0} Cadets`}
+                ? `Fix ${importSummary.errorCount} Row Error(s) First`
+                : `Commit ${importSummary?.validCount ?? 0} Cadets`}
           </button>
         </div>
       </div>
