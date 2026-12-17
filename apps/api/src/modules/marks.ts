@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { env } from "../config/env.js";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { validateMark } from "@nda/academic-domain";
@@ -238,6 +239,8 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
+const IMPORT_TOKEN_TTL_MS = 30 * 60_000;
+const signImportToken = (userId: string, digest: string, exp: number) => `${exp}.${crypto.createHmac("sha256", Buffer.from(env.FIELD_ENCRYPTION_KEY, "hex")).update(JSON.stringify([userId, exp, digest])).digest("hex")}`;
 const importBody = z.object({ csv: z.string().min(1).max(500_000), stateToken: z.string().optional() });
 
 async function buildImport(req: Request, assessmentId: string, csv: string) {
@@ -286,8 +289,9 @@ async function buildImport(req: Request, assessmentId: string, csv: string) {
     });
   });
   // the token pins the exact stored state this preview was built from: commit refuses if anything changed since
-  const stateToken = crypto.createHash("sha256").update(JSON.stringify([assessmentId, csv, existing.map((e) => [e.cadetId, e.version, e.status]).sort()])).digest("hex");
-  return { a, rows, stateToken };
+  // (signed with the server key; bound to the user, the assessment, the exact CSV and the stored state; expires)
+  const stateDigest = JSON.stringify([assessmentId, csv, existing.map((e) => [e.cadetId, e.version, e.status]).sort()]);
+  return { a, rows, stateDigest };
 }
 
 marksRouter.get(
@@ -309,7 +313,8 @@ marksRouter.post(
   requireAnyPermission("marks.enter", "marks.enter_admin"),
   asyncHandler(async (req, res) => {
     const { csv } = parse(importBody, req.body);
-    const { a, rows, stateToken } = await buildImport(req, req.params.id!, csv);
+    const { a, rows, stateDigest } = await buildImport(req, req.params.id!, csv);
+    const stateToken = signImportToken(req.auth!.userId, stateDigest, Date.now() + IMPORT_TOKEN_TTL_MS);
     const valid = rows.filter((r) => r.errors.length === 0 && r.cadetId);
     // run the real write-path checks (locks, window, scope, max marks, editable state) without writing
     let writeProblems: { cadetId: string; code: string; message: string }[] = [];
@@ -330,8 +335,12 @@ marksRouter.post(
   asyncHandler(async (req, res) => {
     const { csv, stateToken } = parse(importBody, req.body);
     if (!stateToken) throw badRequest("stateToken from the preview is required");
-    const { a, rows, stateToken: now } = await buildImport(req, req.params.id!, csv);
-    if (now !== stateToken) throw conflict("The marks changed since the preview was generated; preview again before committing", undefined, "STALE_IMPORT_PREVIEW");
+    const { a, rows, stateDigest } = await buildImport(req, req.params.id!, csv); // authorisation (assignment/scope) is checked first
+    const exp = Number(stateToken.split(".")[0]);
+    if (!Number.isFinite(exp)) throw badRequest("Malformed stateToken");
+    if (Date.now() > exp) throw conflict("The preview has expired; preview again before committing", undefined, "IMPORT_PREVIEW_EXPIRED");
+    const expected = signImportToken(req.auth!.userId, stateDigest, exp);
+    if (expected.length !== stateToken.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(stateToken))) throw conflict("The marks changed since the preview was generated; preview again before committing", undefined, "STALE_IMPORT_PREVIEW");
     const bad = rows.filter((r) => r.errors.length > 0);
     if (bad.length) throw conflict("The file has invalid rows; nothing was written", bad.map((r) => ({ line: r.line, academyNumber: r.academyNumber, errors: r.errors })), "ROW_ERRORS");
     const entries = rows.map((r) => ({ cadetId: r.cadetId!, ...r.proposed!, expectedVersion: r.existing?.version }));
