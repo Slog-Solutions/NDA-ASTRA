@@ -8,6 +8,8 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 120_000,
     fileParallelism: false,
+    // refuses to run unless DATABASE_URL targets an isolated *_test / *_ci / *_claude_dev database
+    setupFiles: ["tests/setup-db-guard.ts"],
     // pure-unit tests live next to the code; DB-backed integration tests in tests/
     include: ["tests/**/*.test.ts", "src/**/*.test.ts"],
   },

@@ -1,6 +1,28 @@
 import { apiRequest } from "../../../lib/api";
 import { ModerationRequest, ModerationKpiStats } from "../types/moderation.types";
 
+export interface EligibleModerationRun {
+  runId: string;
+  scope: string;
+  version: number;
+  snapshotHash: string | null;
+  blocking: number;
+  allPoliciesConfirmed: boolean;
+  policies: { id: string; version: number; status: string; name: string }[];
+}
+
+export async function fetchEligibleModerationRuns(): Promise<EligibleModerationRun[]> {
+  const res = await apiRequest<{ items?: EligibleModerationRun[] }>("/api/v1/moderation/eligible");
+  return res.items ?? [];
+}
+
+export async function createModerationRequest(runId: string, rationale: string): Promise<void> {
+  await apiRequest("/api/v1/moderation/requests", {
+    method: "POST",
+    body: JSON.stringify({ runId, rationale }),
+  });
+}
+
 export async function fetchModerationRequests(): Promise<ModerationRequest[]> {
   const res = await apiRequest<{ items?: any[] }>("/api/v1/moderation/requests");
   return (res.items ?? []).map((item) => {

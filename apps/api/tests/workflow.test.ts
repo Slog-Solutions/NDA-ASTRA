@@ -136,6 +136,30 @@ describe("cadet result portal isolation", () => {
     expect(own.body.cadet.id).toBe(fx.cadets[0]!.id);
     expect(own.body.results[0].subjects).toHaveLength(1);
     expect((await c2.get("/api/v1/portal/results")).body.results).toHaveLength(0); // withheld → nothing
+
+    // ── Term SGPA regression: the portal must show the cadet's real term SGPA, never blank it, never substitute CGPA ──
+    const sem = await prisma.semesterResult.findUniqueOrThrow({ where: { runId_cadetId: { runId, cadetId: fx.cadets[0]!.id } } });
+    const cum = await prisma.cumulativeResult.findUniqueOrThrow({ where: { runId_cadetId: { runId, cadetId: fx.cadets[0]!.id } } });
+    expect(sem.sgpa).not.toBeNull();
+    expect(own.body.results[0].sgpa).toBe(Number(sem.sgpa)); // new publications snapshot the SGPA
+    expect(own.body.results[0].cgpa).toBe(Number(cum.cgpa));
+    expect(own.body.cgpa).toBe(Number(cum.cgpa));
+    expect(typeof own.body.results[0].incomplete).toBe("boolean");
+
+    // legacy payload (published before SGPA was snapshotted) → falls back to the stored SemesterResult of the same run
+    const pv = await prisma.resultPublicationVersion.findFirstOrThrow({ where: { cadetId: fx.cadets[0]!.id } });
+    const { sgpa: _s, cgpa: _c, incomplete: _i, ...legacy } = pv.payload as Record<string, unknown>;
+    await prisma.resultPublicationVersion.update({ where: { id: pv.id }, data: { payload: legacy as never } });
+    const old = await c0.get("/api/v1/portal/results");
+    expect(old.body.results[0].sgpa).toBe(Number(sem.sgpa));
+
+    // a genuinely missing SGPA stays null: never 0 and never the CGPA
+    await prisma.semesterResult.update({ where: { id: sem.id }, data: { sgpa: null } });
+    const none = await c0.get("/api/v1/portal/results");
+    expect(none.body.results[0].sgpa).toBeNull();
+    expect(none.body.results[0].sgpa).not.toBe(none.body.results[0].cgpa);
+    await prisma.semesterResult.update({ where: { id: sem.id }, data: { sgpa: sem.sgpa } });
+    await prisma.resultPublicationVersion.update({ where: { id: pv.id }, data: { payload: pv.payload as never } });
     for (const url of ["/api/v1/cadets", "/api/v1/reports", "/api/v1/admin/users", `/api/v1/results/${runId}`]) expect((await c0.get(url)).status).toBe(403);
     expect((await instA.get("/api/v1/portal/results")).status).toBe(403); // staff are not portal users
   });

@@ -138,40 +138,40 @@ const standardNavItems: NavItem[] = [
   {
     id: "moderation",
     label: "Moderation & Approval",
-    path: "/moderation",
+    path: "/moderation/queue",
     icon: ShieldCheck,
     hasSubmenu: true,
     subItems: [
-      { id: "mod-overview", label: "Moderation Queue", path: "/moderation" },
-      { id: "mod-requests", label: "Pending Requests", path: "/moderation?tab=pending" },
-      { id: "mod-history", label: "Moderation Audit History", path: "/moderation?tab=history" },
+      { id: "mod-overview", label: "Moderation Queue", path: "/moderation/queue" },
+      { id: "mod-requests", label: "Pending Requests", path: "/moderation/pending" },
+      { id: "mod-history", label: "Moderation Audit History", path: "/moderation/history" },
     ],
   },
   {
     id: "reports",
     label: "Reports & Analytics",
-    path: "/reports",
+    path: "/reports/centre",
     icon: ChartColumn,
     hasSubmenu: true,
     subItems: [
-      { id: "reports-center", label: "Report Centre", path: "/reports" },
-      { id: "reports-cadets", label: "Cadet-wise Performance", path: "/reports?type=CADET_PERFORMANCE" },
-      { id: "reports-squadron", label: "Squadron Merit Standing", path: "/reports?type=SQUADRON_MERIT" },
-      { id: "reports-course", label: "Course Master Summary", path: "/reports?type=COURSE_SUMMARY" },
-      { id: "reports-torch", label: "Torch List (Directive Review)", path: "/reports?type=TORCH_LIST" },
+      { id: "reports-center", label: "Report Centre", path: "/reports/centre" },
+      { id: "reports-cadets", label: "Cadet-wise Performance", path: "/reports/cadet-performance" },
+      { id: "reports-squadron", label: "Squadron Merit Standing", path: "/reports/squadron-merit" },
+      { id: "reports-course", label: "Course Master Summary", path: "/reports/course-summary" },
+      { id: "reports-torch", label: "Torch List (Directive Review)", path: "/reports/torch-list" },
     ],
   },
   {
     id: "documents",
     label: "Documents & Registers",
-    path: "/documents",
+    path: "/documents/registers",
     icon: Files,
     hasSubmenu: true,
     subItems: [
-      { id: "doc-registers", label: "Official Document Registers", path: "/documents" },
-      { id: "doc-tabulation", label: "Tabulation Register (TR)", path: "/documents?filter=TABULATION_REGISTER" },
-      { id: "doc-marks", label: "Marks Register", path: "/documents?filter=MARKS_REGISTER" },
-      { id: "doc-transcript", label: "Cadet Academic Transcript", path: "/documents?filter=TRANSCRIPT" },
+      { id: "doc-registers", label: "Official Document Registers", path: "/documents/registers" },
+      { id: "doc-tabulation", label: "Tabulation Register (TR)", path: "/documents/tabulation" },
+      { id: "doc-marks", label: "Marks Register", path: "/documents/marks-register" },
+      { id: "doc-transcript", label: "Cadet Academic Transcript", path: "/documents/transcript" },
     ],
   },
   {
@@ -289,10 +289,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
   }, [yearOpen]);
 
-  /* Route matching. Bare module roots resolve to their default tab so exactly one sub-item is gold. */
-  const ROOT_DEFAULT: Record<string, string> = { "/marks": "/marks/entry", "/examinations": "/examinations/schedules", "/academics": "/academics/subjects", "/results": "/results" };
-  const pathname = ROOT_DEFAULT[location.pathname] ?? location.pathname;
-  const full = location.pathname + location.search;
+  /* Route matching. Bare module roots and legacy query-param URLs resolve to their canonical route so exactly one sub-item is gold. */
+  const ROOT_DEFAULT: Record<string, string> = {
+    "/marks": "/marks/entry",
+    "/examinations": "/examinations/schedules",
+    "/academics": "/academics/subjects",
+    "/results": "/results",
+    "/moderation": "/moderation/queue",
+    "/reports": "/reports/centre",
+    "/documents": "/documents/registers",
+  };
+  const LEGACY_FULL_ALIASES: Record<string, string> = {
+    "/moderation?tab=pending": "/moderation/pending",
+    "/moderation?tab=history": "/moderation/history",
+    "/reports?type=CADET_PERFORMANCE": "/reports/cadet-performance",
+    "/reports?type=SQUADRON_MERIT": "/reports/squadron-merit",
+    "/reports?type=COURSE_SUMMARY": "/reports/course-summary",
+    "/reports?type=TORCH_LIST": "/reports/torch-list",
+    "/documents?filter=TABULATION_REGISTER": "/documents/tabulation",
+    "/documents?filter=MARKS_REGISTER": "/documents/marks-register",
+    "/documents?filter=TRANSCRIPT": "/documents/transcript",
+  };
+  const full = LEGACY_FULL_ALIASES[location.pathname + location.search] ?? (location.pathname + location.search);
+  const pathname = LEGACY_FULL_ALIASES[location.pathname + location.search] ?? (ROOT_DEFAULT[location.pathname] ?? location.pathname);
   const activeSub = (item: NavItem): string | null => {
     const subs = item.subItems ?? [];
     const exact = subs.find((s) => s.path === full);

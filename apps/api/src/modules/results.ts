@@ -274,7 +274,10 @@ resultsRouter.post(
         const withheld = new Set((await tx.resultWithholdingReason.findMany({ where: { runId: run.id, releasedAt: null } })).map((w) => w.cadetId));
         const byCadet = new Map<string, unknown[]>();
         for (const r of rows.filter((x) => !withheld.has(x.cadetId))) byCadet.set(r.cadetId, [...(byCadet.get(r.cadetId) ?? []), { subject: r.subject.code, percent: num(r.percent), grade: r.grade, gradePoint: num(r.gradePoint) }]);
-        await tx.resultPublicationVersion.createMany({ data: [...byCadet].map(([cadetId, subjects]) => ({ publicationId: pub.id, cadetId, payload: { subjects, runVersion: run.version } as never })) });
+        // Snapshot the term SGPA / CGPA / completeness as computed for THIS run so the published payload is self-contained.
+        const sem = new Map((await tx.semesterResult.findMany({ where: { runId: run.id } })).map((x) => [x.cadetId, x]));
+        const cum = new Map((await tx.cumulativeResult.findMany({ where: { runId: run.id } })).map((x) => [x.cadetId, x]));
+        await tx.resultPublicationVersion.createMany({ data: [...byCadet].map(([cadetId, subjects]) => ({ publicationId: pub.id, cadetId, payload: { subjects, runVersion: run.version, sgpa: num(sem.get(cadetId)?.sgpa ?? null), cgpa: num(cum.get(cadetId)?.cgpa ?? null), incomplete: sem.get(cadetId)?.incomplete ?? false } as never })) });
       }
       const { after } = await transitionRun(tx, run.id, b.to, { actorId: req.auth!.userId, reason: b.note, approvalRef, ...(b.to === "COMPILED" ? { data: { stage: "RETURNED" } } : {}) });
       await audit(req, { action: `results.${b.to.toLowerCase()}`, entityType: "ResultCompilationRun", entityId: run.id, before: { state: run.state }, after: { state: b.to, version: run.version }, reason: b.note }, tx);

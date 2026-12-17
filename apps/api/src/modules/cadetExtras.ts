@@ -175,8 +175,24 @@ portalRouter.get(
     const cadet = await prisma.cadet.findUnique({ where: { userId: req.auth!.userId }, select: { id: true, academyNumber: true, fullName: true } });
     if (!cadet) throw notFound("No cadet record is linked to this account");
     const versions = await prisma.resultPublicationVersion.findMany({ where: { cadetId: cadet.id }, include: { publication: { include: { run: { select: { scopeLabel: true, state: true, version: true } } } } }, orderBy: { createdAt: "desc" } });
-    const cum = await prisma.cumulativeResult.findMany({ where: { cadetId: cadet.id, runId: { in: versions.map((v) => v.publication.runId) } } }); // only runs that were actually published for this cadet
-    res.json({ cadet, results: versions.map((v) => ({ examination: v.publication.run.scopeLabel, publishedAt: v.publication.publishedAt, version: v.publication.version, current: v.publication.run.state === "PUBLISHED", superseded: v.publication.run.state === "SUPERSEDED", ...(v.payload as object) })), cgpa: cum.length ? Number(cum[cum.length - 1]!.cgpa) : null });
+    const runIds = versions.map((v) => v.publication.runId);
+    const sems = await prisma.semesterResult.findMany({ where: { cadetId: cadet.id, runId: { in: runIds } } }); // only runs that were actually published for this cadet
+    const cums = await prisma.cumulativeResult.findMany({ where: { cadetId: cadet.id, runId: { in: runIds } } });
+    const semBy = new Map(sems.map((x) => [x.runId, x]));
+    const cumBy = new Map(cums.map((x) => [x.runId, x]));
+    const dec = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    const results = versions.map((v) => {
+      const payload = v.payload as { sgpa?: number | null; cgpa?: number | null; incomplete?: boolean };
+      // Payloads published before SGPA was snapshotted fall back to the stored SemesterResult of the SAME run.
+      // A missing value stays null (never zero, never CGPA).
+      const sgpa = payload.sgpa !== undefined ? payload.sgpa : dec(semBy.get(v.publication.runId)?.sgpa);
+      const cgpa = payload.cgpa !== undefined ? payload.cgpa : dec(cumBy.get(v.publication.runId)?.cgpa);
+      const incomplete = payload.incomplete ?? semBy.get(v.publication.runId)?.incomplete ?? false;
+      return { examination: v.publication.run.scopeLabel, publishedAt: v.publication.publishedAt, version: v.publication.version, current: v.publication.run.state === "PUBLISHED", superseded: v.publication.run.state === "SUPERSEDED", ...(v.payload as object), sgpa, cgpa, incomplete };
+    });
+    // Overall CGPA = the CGPA of the most recently published, still-current result that has one.
+    const latest = results.find((r) => r.current && r.cgpa !== null) ?? null; // versions are ordered newest first
+    res.json({ cadet, results, cgpa: latest ? latest.cgpa : null });
   }),
 );
 
