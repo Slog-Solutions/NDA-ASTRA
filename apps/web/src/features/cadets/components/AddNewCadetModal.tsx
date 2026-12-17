@@ -8,8 +8,108 @@ import {
   Search,
   AlertCircle,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 import { allocateClass, createCadet } from "../services/cadet.service";
+
+const COMMON_NAME_OVERRIDES: Record<string, string> = {
+  arjun: "अर्जुन",
+  singh: "सिंह",
+  vansh: "वंश",
+  gupta: "गुप्ता",
+  rohan: "रोहन",
+  mehta: "मेहता",
+  aditya: "आदित्य",
+  nair: "नायर",
+  vivaan: "विवान",
+  deshpande: "देशपांडे",
+  karan: "करण",
+  thakur: "ठाकुर",
+  rahul: "राहुल",
+  sharma: "शर्मा",
+  vikram: "विक्रम",
+  rathore: "राठौर",
+  ananya: "अनन्या",
+  joshi: "जोशी",
+  priya: "प्रिया",
+  patel: "पटेल",
+  rajesh: "राजेश",
+  kumar: "कुमार",
+  verma: "वर्मा",
+  ishaan: "ईशान",
+  siddharth: "सिद्धार्थ",
+  kulkarni: "कुलकर्णी",
+  cdt: "कैडेट",
+};
+
+const CONSONANTS: [string, string][] = [
+  ["ksh", "क्ष"], ["gya", "ज्ञ"], ["shr", "श्र"], ["chh", "छ"],
+  ["kh", "ख"], ["gh", "घ"], ["ch", "च"], ["jh", "झ"],
+  ["th", "थ"], ["dh", "ध"], ["ph", "फ"], ["bh", "भ"],
+  ["sh", "श"], ["ng", "ङ"], ["ny", "ञ"],
+  ["k", "क"], ["g", "ग"], ["c", "च"], ["j", "ज"],
+  ["t", "त"], ["d", "द"], ["n", "न"], ["p", "प"],
+  ["f", "फ"], ["b", "ब"], ["m", "म"], ["y", "य"],
+  ["r", "र"], ["l", "ल"], ["v", "व"], ["w", "व"],
+  ["s", "स"], ["h", "ह"], ["q", "क"], ["z", "ज़"], ["x", "क्स"],
+];
+
+const VOWELS: [string, string, string][] = [
+  ["aa", "आ", "ा"], ["ai", "ऐ", "ै"], ["au", "औ", "ौ"],
+  ["ee", "ई", "ी"], ["oo", "ऊ", "ू"], ["ri", "ऋ", "ृ"],
+  ["a", "अ", ""], ["i", "इ", "ि"], ["u", "उ", "ु"],
+  ["e", "ए", "े"], ["o", "ओ", "ो"],
+];
+
+function phoneticWordToDevanagari(word: string): string {
+  const w = word.toLowerCase().replace(/[^a-z]/g, "");
+  if (!w) return word;
+  if (COMMON_NAME_OVERRIDES[w]) return COMMON_NAME_OVERRIDES[w];
+
+  let out = "";
+  let i = 0;
+  let prevWasConsonant = false;
+
+  while (i < w.length) {
+    const vMatch = VOWELS.find(([rom]) => w.startsWith(rom, i));
+    if (vMatch) {
+      const [rom, indep, matra] = vMatch;
+      out += prevWasConsonant ? matra : indep;
+      prevWasConsonant = false;
+      i += rom.length;
+      continue;
+    }
+
+    const cMatch = CONSONANTS.find(([rom]) => w.startsWith(rom, i));
+    if (cMatch) {
+      const [rom, dev] = cMatch;
+      if (prevWasConsonant) {
+        if (out.endsWith("न") || out.endsWith("म")) {
+          out = out.slice(0, -1) + "ं";
+        } else {
+          out += "्";
+        }
+      }
+      out += dev;
+      prevWasConsonant = true;
+      i += rom.length;
+      continue;
+    }
+
+    i += 1;
+  }
+
+  return out || word;
+}
+
+function transliterateToDevanagari(text: string): string {
+  if (!text.trim()) return "";
+  return text
+    .trim()
+    .split(/\s+/)
+    .map(phoneticWordToDevanagari)
+    .join(" ");
+}
 
 export interface CadetWizardMasterData {
   streams: { id: string; code: string; name: string; active?: boolean }[];
@@ -121,6 +221,7 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [hindiManuallyEdited, setHindiManuallyEdited] = useState(false);
 
   const activeCourses = useMemo(
     () => masterData.courses.filter((c) => c.active !== false),
@@ -195,6 +296,7 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
     setCourseSearch("");
     setErrorMsg("");
     setConfirmDiscard(false);
+    setHindiManuallyEdited(false);
     const currentYear = academicYears.find((y) => y.isCurrent)?.id ?? academicYears[0]?.id ?? "";
     setFormData({ ...EMPTY_FORM, academicYearId: currentYear });
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -620,27 +722,54 @@ export const AddNewCadetModal: React.FC<AddNewCadetModalProps> = ({
                   type="text"
                   maxLength={160}
                   value={formData.fullName}
-                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFormData((prev) => ({
+                      ...prev,
+                      fullName: val,
+                      fullNameHindi: hindiManuallyEdited ? prev.fullNameHindi : transliterateToDevanagari(val),
+                    }));
+                  }}
                   placeholder="Enter cadet full name in English"
                   className={`${inputCls} font-semibold`}
                 />
               </div>
 
               <div>
-                <label htmlFor="cadet-hindi-name" className="block font-medium text-[#4A3B32] dark:text-[#D9C4A5] mb-1">
-                  Full Name (Devanagari Hindi)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="cadet-hindi-name" className="font-medium text-[#4A3B32] dark:text-[#D9C4A5]">
+                    Full Name (Devanagari Hindi)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHindiManuallyEdited(false);
+                      setFormData((prev) => ({
+                        ...prev,
+                        fullNameHindi: transliterateToDevanagari(prev.fullName),
+                      }));
+                    }}
+                    className="text-[11px] text-[#761C2C] dark:text-[#D4AF37] hover:underline flex items-center gap-1 font-medium"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    Auto-Transliterate
+                  </button>
+                </div>
                 <input
                   id="cadet-hindi-name"
                   type="text"
                   maxLength={160}
                   value={formData.fullNameHindi}
-                  onChange={(e) => setFormData({ ...formData, fullNameHindi: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setHindiManuallyEdited(val.trim().length > 0);
+                    setFormData((prev) => ({ ...prev, fullNameHindi: val }));
+                  }}
                   placeholder="देवनागरी हिंदी में नाम दर्ज करें (वैकल्पिक)"
                   className={inputCls}
                 />
                 <p className="mt-1 text-[11px] text-[#6B5B51]">
-                  Stored as Unicode Devanagari separately from the English name.
+                  Automatically converts English name to Devanagari Hindi; you can edit it manually anytime.
                 </p>
               </div>
 
