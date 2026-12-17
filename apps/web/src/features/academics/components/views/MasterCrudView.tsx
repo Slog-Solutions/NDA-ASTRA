@@ -37,7 +37,48 @@ export interface MasterSpec {
 const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null);
 const mono = "font-mono font-semibold text-[#7A1526] whitespace-nowrap";
 
-export const MASTER_SPECS: Record<"streams" | "courses" | "semesters" | "squadrons" | "classes", MasterSpec> = {
+export const MASTER_SPECS: Record<"years" | "streams" | "courses" | "semesters" | "squadrons" | "classes", MasterSpec> = {
+  years: {
+    path: "academic-years",
+    title: "Academic Years",
+    subtitle: "Configured academy academic years. Semesters and class allocations link to these years.",
+    noun: "academic years",
+    singular: "Academic Year",
+    icon: null,
+    hasActive: false,
+    lookups: [],
+    cols: [
+      { header: "Academic year", cell: (r) => <span className="font-semibold">{r.label}</span> },
+      { header: "Starts", cell: (r) => fmtDate(r.startDate) ?? <NotConfigured>Not set</NotConfigured> },
+      { header: "Ends", cell: (r) => fmtDate(r.endDate) ?? <NotConfigured>Not set</NotConfigured> },
+      {
+        header: "Current",
+        align: "center",
+        cell: (r) =>
+          r.isCurrent ? (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-[#E6F4EA] text-[#137333] border border-[#CEEAD6]">
+              Current
+            </span>
+          ) : (
+            <span className="text-xs text-[#8C7A6B]">—</span>
+          ),
+      },
+    ],
+    fields: [
+      { key: "label", label: "Academic year label", type: "text", required: true, hint: "Example: 2026–2027" },
+      { key: "startDate", label: "Start date", type: "date", required: true },
+      { key: "endDate", label: "End date", type: "date", required: true },
+      {
+        key: "isCurrent",
+        label: "Set as current academic year",
+        type: "select",
+        options: () => [
+          { value: "true", label: "Yes (Current)" },
+          { value: "false", label: "No" },
+        ],
+      },
+    ],
+  },
   streams: {
     path: "academic-streams", title: "Academic Streams", subtitle: "Degree streams offered at the Academy. Streams cannot be deleted, only deactivated, because history refers to them.",
     noun: "streams", singular: "Stream", icon: null, hasActive: true, lookups: [],
@@ -154,11 +195,13 @@ const FormModal: React.FC<{ spec: MasterSpec; row: Row | null; lookups: Lookups;
         const n = Number(raw);
         if (!Number.isInteger(n) || (f.min != null && n < f.min) || (f.max != null && n > f.max)) { fe[f.key] = `Enter a whole number${f.min != null ? ` between ${f.min} and ${f.max}` : ""}`; continue; }
         body[f.key] = n;
+      } else if (f.key === "isCurrent") {
+        if (raw !== "") body[f.key] = raw === "true";
       } else if (f.type === "select" || f.type === "date") {
         body[f.key] = raw === "" ? (row || !f.required ? null : undefined) : raw;
       } else body[f.key] = f.upper ? raw.toUpperCase() : raw;
     }
-    if (spec.path === "semesters" && vals.startDate && vals.endDate && vals.endDate < vals.startDate) fe.endDate = "End date must be on or after the start date";
+    if ((spec.path === "semesters" || spec.path === "academic-years") && vals.startDate && vals.endDate && vals.endDate < vals.startDate) fe.endDate = "End date must be on or after the start date";
     setErrs(fe);
     if (Object.keys(fe).length) return;
     if (spec.hasActive) body.active = active;

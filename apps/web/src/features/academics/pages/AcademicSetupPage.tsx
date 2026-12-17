@@ -83,6 +83,7 @@ export const AcademicSetupPage: React.FC<AcademicSetupPageProps> = ({ initialTab
               onImport={() => setIsImportOpen(true)} canManage={canSubject}
             />
           )}
+          {a.activeTab === "years" && <MasterCrudView spec={MASTER_SPECS.years} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "streams" && <MasterCrudView spec={MASTER_SPECS.streams} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "courses" && <MasterCrudView spec={MASTER_SPECS.courses} canManage={canAcademic} onChanged={a.refetch} />}
           {a.activeTab === "semesters" && <MasterCrudView spec={MASTER_SPECS.semesters} canManage={canAcademic} onChanged={a.refetch} />}

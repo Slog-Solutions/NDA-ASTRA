@@ -68,6 +68,7 @@ const standardNavItems: NavItem[] = [
     icon: GraduationCap,
     hasSubmenu: true,
     subItems: [
+      { id: "academic-years", label: "Academic Years", path: "/academics/years" },
       { id: "academic-streams", label: "Academic Streams", path: "/academics/streams" },
       { id: "academic-courses", label: "Academy Courses / Batches", path: "/academics/courses" },
       { id: "academic-semesters", label: "Semesters", path: "/academics/semesters" },
@@ -423,7 +424,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
               {yearOpen && (
                 <ul role="listbox" aria-label="Academic year" className="absolute bottom-full left-2.5 right-2.5 mb-1.5 max-h-56 overflow-y-auto nda-scroll rounded-xl bg-[#2F0710] border border-[#D4AF37]/40 shadow-2xl py-1 z-50">
-                  {academicYears.length === 0 && <li className="px-3 py-2 text-xs text-[#D8B9B6]">{yearsFailed ? "Could not load academic years" : "No academic years defined"}</li>}
+                  {academicYears.length === 0 && (
+                    <li className="px-3 py-2 text-xs text-[#D8B9B6] space-y-1">
+                      <span className="block">{yearsFailed ? "Could not load academic years" : "No academic years defined"}</span>
+                      {!yearsFailed && (
+                        <Link
+                          to="/academics/years"
+                          onClick={() => setYearOpen(false)}
+                          className="inline-block text-[#F0BE48] hover:underline font-semibold"
+                        >
+                          + Configure Academic Year →
+                        </Link>
+                      )}
+                    </li>
+                  )}
                   {academicYears.map((y) => (
                     <li key={y.id} role="option" aria-selected={y.id === selectedYear}>
                       <button type="button" className={`w-full flex items-center justify-between px-3 py-1.5 text-[13px] text-left ${y.id === selectedYear ? "bg-[#81182E] text-white" : "text-[#E8D6C4] hover:bg-white/10"}`}

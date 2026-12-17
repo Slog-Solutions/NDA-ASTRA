@@ -1,4 +1,5 @@
 export type AcademicTabKey =
+  | "years"
   | "streams"
   | "courses"
   | "semesters"
