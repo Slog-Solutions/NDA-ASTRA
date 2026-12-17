@@ -19,7 +19,9 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "offline:check": "node infra/scripts/offline-check.mjs"
+    "offline:check": "node infra/scripts/offline-check.mjs",
+    "dev:demo": "node infra/scripts/dev-demo.mjs",
+    "demo:seed": "pnpm --filter @nda/api demo:seed"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

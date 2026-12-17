@@ -44,7 +44,7 @@ export const CompilationHistoryView: React.FC<CompilationHistoryViewProps> = ({ 
                     {b.batchCode}
                   </td>
                   <td className="py-3 px-4">
-                    {b.course} • {b.stream} (Sem {b.semester})
+                    {b.course}
                   </td>
                   <td className="py-3 px-4 text-[#7A6451]">{b.compiledAt}</td>
                   <td className="py-3 px-4 text-[#5C4533]">{b.compiledBy}</td>

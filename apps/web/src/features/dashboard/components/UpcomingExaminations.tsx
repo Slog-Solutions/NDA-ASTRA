@@ -4,10 +4,11 @@ import { Link } from "react-router-dom";
 import type { UpcomingExamItem } from "../types/dashboard.types";
 
 interface UpcomingExaminationsProps {
-  exams?: UpcomingExamItem[];
+  exams?: UpcomingExamItem[] | null;
+  unavailableReason?: string;
 }
 
-export const UpcomingExaminations: React.FC<UpcomingExaminationsProps> = ({ exams }) => {
+export const UpcomingExaminations: React.FC<UpcomingExaminationsProps> = ({ exams, unavailableReason }) => {
   const items = exams ?? [];
 
   return (
@@ -45,7 +46,7 @@ export const UpcomingExaminations: React.FC<UpcomingExaminationsProps> = ({ exam
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F2EBE1] dark:divide-[#2F2420]">
-            {items.length === 0 && <tr><td colSpan={5} className="py-4 px-3 text-sm text-[#7A6E65] dark:text-[#A89C8F]">No upcoming examinations scheduled.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={5} className="py-4 px-3 text-sm text-[#7A6E65] dark:text-[#A89C8F]">{exams === null ? `Unavailable: ${unavailableReason ?? "not available for your role"}` : "No upcoming examinations scheduled."}</td></tr>}
             {items.map((row) => (
               <tr
                 key={row.id}

@@ -108,7 +108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
           ) : (
             <>
               {/* NDA Sudan Block Welcome & Heritage Banner */}
-              <WelcomeBanner user={data?.user} />
+              <WelcomeBanner />
 
               {/* Four Academic KPI Metric Cards */}
               <DashboardKpiGrid kpis={data?.kpis} />
@@ -116,20 +116,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
               {/* Middle Section: Performance Overview + Result Compilation Status */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
                 <div className="lg:col-span-7 xl:col-span-8">
-                  <PerformanceOverview data={data?.performance ?? undefined} />
+                  <PerformanceOverview runs={data?.performance} unavailableReason={data?.unavailable.performance} />
                 </div>
                 <div className="lg:col-span-5 xl:col-span-4 flex flex-col">
-                  <CompilationStatus data={data?.compilationStatus} />
+                  <CompilationStatus data={data?.compilationStatus ?? undefined} unavailableReason={data?.unavailable.compilation} />
                 </div>
               </div>
 
               {/* Lower Section: Upcoming Examinations + Recent Activities Timeline */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
                 <div className="lg:col-span-7 xl:col-span-8">
-                  <UpcomingExaminations exams={data?.upcomingExams} />
+                  <UpcomingExaminations exams={data?.upcomingExams} unavailableReason={data?.unavailable.upcoming} />
                 </div>
                 <div className="lg:col-span-5 xl:col-span-4">
-                  <RecentActivities activities={data?.recentActivities} />
+                  <RecentActivities activities={data?.recentActivities} unavailableReason={data?.unavailable.activity} />
                 </div>
               </div>
 

@@ -5,10 +5,18 @@ import type { CompilationStatusData } from "../types/dashboard.types";
 
 interface CompilationStatusProps {
   data?: CompilationStatusData;
+  unavailableReason?: string;
 }
 
-export const CompilationStatus: React.FC<CompilationStatusProps> = ({ data }) => {
-  const status = data ?? { percentage: 0, completed: 0, inProgress: 0, pending: 0, canCompile: false, activeBatchId: null };
+export const CompilationStatus: React.FC<CompilationStatusProps> = ({ data, unavailableReason }) => {
+  if (!data)
+    return (
+      <div className="rounded-2xl bg-white dark:bg-[#231A18] border border-[#E8DFD5] dark:border-[#382C27] p-5 sm:p-6">
+        <h3 className="font-serif font-bold text-base sm:text-lg text-[#231A17] dark:text-[#FAF5EE] mb-2">Result Compilation Status</h3>
+        <p className="text-sm text-[#7A6E65]">{unavailableReason ? `Unavailable: ${unavailableReason}` : "Not available for your role."}</p>
+      </div>
+    );
+  const status = data;
   const totalRuns = status.completed + status.inProgress + status.pending;
   const hasRuns = totalRuns > 0;
   const pct = status.percentage;

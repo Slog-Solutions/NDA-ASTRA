@@ -12,6 +12,7 @@
     "prisma:generate": "dotenv -e ../../.env -- prisma generate --schema ../../prisma/schema.prisma",
     "db:start": "tsx src/dev/embedded-pg.ts",
     "seed": "tsx src/seed/index.ts",
+    "demo:seed": "tsx src/seed/demo-showcase.ts",
     "reset-demo": "tsx src/seed/reset-demo.ts",
     "dev-passwords": "tsx src/cli/set-dev-passwords.ts",
     "bootstrap": "tsx src/cli/bootstrap.ts",

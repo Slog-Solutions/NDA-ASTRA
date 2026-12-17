@@ -385,11 +385,7 @@ export const App: React.FC = () => {
           />
           <Route
             path="/dashboard/cadet"
-            element={
-              <ProtectedRoute>
-                <DashboardPage roleTitle="Cadet Results View" />
-              </ProtectedRoute>
-            }
+            element={<Navigate to="/cadet-portal" replace />}
           />
 
           {/* Institutional 404 Catch-all */}

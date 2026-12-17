@@ -18,7 +18,7 @@ export const ROLE_LANDING_ROUTES: Record<RoleCode, string> = {
   PRINCIPAL: "/dashboard/principal",
   OFFICIAL_MONITOR: "/dashboard/monitor",
   TECH_ADMIN: "/dashboard/admin",
-  CADET: "/dashboard/cadet",
+  CADET: "/cadet-portal",
 };
 
 export const ROLE_HIERARCHY: RoleCode[] = [

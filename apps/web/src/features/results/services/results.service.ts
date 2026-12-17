@@ -70,10 +70,11 @@ export async function fetchCompilationBatches(): Promise<CompilationBatch[]> {
   return (res.items ?? []).map((r) => ({
     id: r.id,
     batchCode: r.scopeLabel || r.scopeKey || r.id,
-    academicYear: r.academicYearId ?? "—",
-    course: r.courseId ?? "—",
-    stream: r.streamId ?? "—",
-    semester: r.semesterId ?? "—",
+    // the run carries scopeLabel (human readable); raw ids are never shown as labels
+    academicYear: "",
+    course: r.scopeLabel || "",
+    stream: "",
+    semester: "",
     lifecycleState: STATE_MAP[r.state] ?? "Draft",
     policyCode: r.allPoliciesConfirmed ? "CONFIRMED" : "UNCONFIRMED / PREVIEW",
     totalCadets: r.stats?.cadets ?? null,

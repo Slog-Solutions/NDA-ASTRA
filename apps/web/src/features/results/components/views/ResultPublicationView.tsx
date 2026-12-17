@@ -67,8 +67,7 @@ export const ResultPublicationView: React.FC<ResultPublicationViewProps> = ({
                       {b.batchCode}
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-semibold">{b.course} • Sem {b.semester}</div>
-                      <div className="text-[11px] text-[#7A6451]">{b.stream}</div>
+                      <div className="font-semibold">{b.course}</div>
                     </td>
                     <td className="py-3 px-4 text-center font-bold">{b.totalCadets ?? "—"}</td>
                     <td className="py-3 px-4 text-center font-semibold text-emerald-700">

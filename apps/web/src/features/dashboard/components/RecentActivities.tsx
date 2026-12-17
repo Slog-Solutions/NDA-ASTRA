@@ -4,10 +4,11 @@ import { Link } from "react-router-dom";
 import type { ActivityTimelineItem } from "../types/dashboard.types";
 
 interface RecentActivitiesProps {
-  activities?: ActivityTimelineItem[];
+  activities?: ActivityTimelineItem[] | null;
+  unavailableReason?: string;
 }
 
-export const RecentActivities: React.FC<RecentActivitiesProps> = ({ activities }) => {
+export const RecentActivities: React.FC<RecentActivitiesProps> = ({ activities, unavailableReason }) => {
   const items = activities ?? [];
 
   return (
@@ -34,7 +35,7 @@ export const RecentActivities: React.FC<RecentActivitiesProps> = ({ activities }
 
       {/* Vertical Timeline */}
       <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#E8DFD5] dark:before:bg-[#382C27]">
-        {items.length === 0 && <p className="text-sm text-[#7A6E65] dark:text-[#A89C8F]">No activity recorded yet.</p>}
+        {items.length === 0 && <p className="text-sm text-[#7A6E65] dark:text-[#A89C8F]">{activities === null ? `Unavailable: ${unavailableReason ?? "not available for your role"}` : "No activity recorded yet."}</p>}
         {items.map((item) => (
           <div key={item.id} className="relative group">
             {/* Timeline Node Ring */}

@@ -26,16 +26,15 @@ export interface StreamPerformance {
   cadets?: number;
 }
 
-export interface PerformanceOverviewData {
-  streamAverages: StreamPerformance[];
-  overallPassPercent: number;
-  passTrend: string;
-  averageScore: number;
-  avgTrend: string;
-  highestAvg: number;
-  highestStream: string;
-  policyConfigured: boolean;
-  currentSemester: string;
+/** One compiled/published result run. provisional = computed under a policy that is not CONFIRMED. */
+export interface RunPerformance {
+  runId: string;
+  label: string;
+  state: string;
+  cadets: number;
+  averageSgpa: number | null;
+  passRate: number | null;
+  provisional: boolean;
 }
 
 export interface CompilationStatusData {
@@ -66,23 +65,19 @@ export interface ActivityTimelineItem {
 }
 
 export interface DashboardOverviewResponse {
-  user: UserContext;
   kpis: {
     totalCadets: KpiCardData;
     activeCourses: KpiCardData;
     subjects: KpiCardData;
     examsThisTerm: KpiCardData;
   };
-  performance: PerformanceOverviewData | null;
-  compilationStatus: CompilationStatusData;
-  upcomingExams: UpcomingExamItem[];
-  recentActivities: ActivityTimelineItem[];
-  filtersApplied?: {
-    academicYearId?: string;
-    courseId?: string;
-    streamId?: string;
-    semesterId?: string;
-  };
+  /** null = unavailable to this user or failed to load (distinct from an empty list) */
+  performance: RunPerformance[] | null;
+  compilationStatus: CompilationStatusData | null;
+  upcomingExams: UpcomingExamItem[] | null;
+  recentActivities: ActivityTimelineItem[] | null;
+  /** sections that could not be loaded, with the reason */
+  unavailable: Record<string, string>;
 }
 
 export interface NotificationItem {
