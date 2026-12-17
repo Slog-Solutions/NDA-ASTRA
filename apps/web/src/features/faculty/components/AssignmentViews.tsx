@@ -156,16 +156,84 @@ const AddSubject: React.FC<{ snap: FacultySnapshot; onClose: () => void; onSaved
   const [v, setV] = useState({ facultyId: "", classGroupId: "", subjectId: "" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const instructorClasses = useMemo(() => {
+    if (!v.facultyId) return [];
+    const seen = new Set<string>();
+    return snap.classAssignments
+      .filter((a) => a.facultyId === v.facultyId && !a.endedAt)
+      .filter((a) => {
+        if (seen.has(a.classGroupId)) return false;
+        seen.add(a.classGroupId);
+        return true;
+      })
+      .map((a) => snap.classes.find((c) => c.id === a.classGroupId))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c && c.active));
+  }, [snap.classAssignments, snap.classes, v.facultyId]);
+
+  useEffect(() => {
+    if (!v.facultyId) {
+      if (v.classGroupId) setV((p) => ({ ...p, classGroupId: "" }));
+      return;
+    }
+    if (instructorClasses.length === 1) {
+      const onlyId = instructorClasses[0]!.id;
+      if (v.classGroupId !== onlyId) setV((p) => ({ ...p, classGroupId: onlyId }));
+    } else if (!instructorClasses.some((c) => c.id === v.classGroupId)) {
+      setV((p) => ({ ...p, classGroupId: "" }));
+    }
+  }, [v.facultyId, instructorClasses, v.classGroupId]);
+
   const cls = snap.classes.find((c) => c.id === v.classGroupId);
   return (
-    <Overlay title="Assign subject" subtitle="Faculty · class · subject" onClose={onClose}
+    <Overlay title="Assign subject" subtitle="Select instructor and subject (class is resolved from Class Assignments)" onClose={onClose}
       footer={<><button type="button" className={ghostBtn} onClick={onClose}>Cancel</button><button type="button" className={primaryBtn} disabled={busy || !v.facultyId || !v.classGroupId || !v.subjectId} onClick={async () => { setBusy(true); setErr(null); try { await createSubjectAssignment(v); onSaved(); } catch (e) { setErr(errorMessage(e, "Could not create the assignment")); setBusy(false); } }}>{busy ? "Saving…" : "Assign"}</button></>}>
       <div className="space-y-3">
         {err && <div role="alert" className="p-3 rounded-lg bg-[#FCE8E6] text-xs text-[#B3261E]">{err}</div>}
-        <FieldLabel label="Instructor *"><select className={inputCls} value={v.facultyId} onChange={(e) => setV({ ...v, facultyId: e.target.value })}><option value="">Select…</option>{snap.faculty.filter((f) => f.active).map((f) => <option key={f.id} value={f.id}>{f.fullName}{f.employeeNo ? ` (${f.employeeNo})` : ""}</option>)}</select></FieldLabel>
-        <FieldLabel label="Class *" hint={cls ? `${cls.courseCode ?? "No course"} · ${cls.streamName ?? "No stream"} · ${cls.semesterLabel ?? "No semester"}` : undefined}><select className={inputCls} value={v.classGroupId} onChange={(e) => setV({ ...v, classGroupId: e.target.value })}><option value="">Select…</option>{snap.classes.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></FieldLabel>
-        <FieldLabel label="Subject *"><select className={inputCls} value={v.subjectId} onChange={(e) => setV({ ...v, subjectId: e.target.value })}><option value="">Select…</option>{snap.subjects.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}</select></FieldLabel>
-        <p className="text-[11.5px] text-[#6B5B51]">A duplicate active assignment is rejected by the server. The server does not check that the subject belongs to the class&apos;s curriculum.</p>
+        <FieldLabel label="Instructor *">
+          <select className={inputCls} value={v.facultyId} onChange={(e) => setV({ ...v, facultyId: e.target.value })}>
+            <option value="">Select…</option>
+            {snap.faculty.filter((f) => f.active).map((f) => (
+              <option key={f.id} value={f.id}>{f.fullName}{f.employeeNo ? ` (${f.employeeNo})` : ""}</option>
+            ))}
+          </select>
+        </FieldLabel>
+
+        {v.facultyId && (
+          instructorClasses.length === 0 ? (
+            <div className="p-3 rounded-lg bg-[#FEF7E0] border border-[#FEEFC3] text-xs text-[#8A5300]">
+              This instructor has no active Class Assignment. Assign their class in the <strong>Class Assignments</strong> tab first.
+            </div>
+          ) : instructorClasses.length === 1 && cls ? (
+            <div className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E8DDCE] text-xs">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-[#6B5B51] block">Class (from Class Assignments)</span>
+              <strong className="text-[#231A17]">{cls.code} · {cls.name}</strong>
+              <span className="block text-[11px] text-[#6B5B51] mt-0.5">
+                {cls.courseCode ?? "No course"} · {cls.streamName ?? "No stream"} · {cls.semesterLabel ?? "No semester"}
+              </span>
+            </div>
+          ) : (
+            <FieldLabel
+              label="Class (from Instructor's Class Assignments) *"
+              hint={cls ? `${cls.courseCode ?? "No course"} · ${cls.streamName ?? "No stream"} · ${cls.semesterLabel ?? "No semester"}` : undefined}
+            >
+              <select className={inputCls} value={v.classGroupId} onChange={(e) => setV({ ...v, classGroupId: e.target.value })}>
+                <option value="">Select assigned class…</option>
+                {instructorClasses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+              </select>
+            </FieldLabel>
+          )
+        )}
+
+        <FieldLabel label="Subject *">
+          <select className={inputCls} value={v.subjectId} onChange={(e) => setV({ ...v, subjectId: e.target.value })}>
+            <option value="">Select…</option>
+            {snap.subjects.filter((s) => s.active).map((s) => (
+              <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
+            ))}
+          </select>
+        </FieldLabel>
+        <p className="text-[11.5px] text-[#6B5B51]">Class is linked from the instructor&apos;s Class Assignments so you only configure it in one place.</p>
       </div>
     </Overlay>
   );
