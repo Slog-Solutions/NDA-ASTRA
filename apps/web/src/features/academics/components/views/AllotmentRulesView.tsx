@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { Link } from "react-router-dom";
+import { AllotmentPreviewPanel, type AllotmentPreviewData } from "./AllotmentPreviewPanel";
 import {
   CheckCircle2,
   AlertTriangle,
@@ -120,6 +122,12 @@ export const AllotmentRulesView: React.FC = () => {
   const [commitReason, setCommitReason] = useState("");
   const [commitErr, setCommitErr] = useState<string | null>(null);
   const [commitBusy, setCommitBusy] = useState(false);
+  const [lastCommitted, setLastCommitted] = useState<{
+    runId: string;
+    applied: number;
+    unallocated: number;
+    scopeLabel: string;
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -333,8 +341,9 @@ export const AllotmentRulesView: React.FC = () => {
     setIsPreviewing(true);
     setErrorMsg(null);
     setPreviewResult(null);
+    setLastCommitted(null);
     try {
-      const res = await apiRequest<any>("/api/v1/allotment/preview", {
+      const res = await apiRequest<AllotmentPreviewData>("/api/v1/allotment/preview", {
         method: "POST",
         body: JSON.stringify({
           academicYearId: selectedAy,
@@ -356,12 +365,32 @@ export const AllotmentRulesView: React.FC = () => {
       setCommitErr("Please enter a commit reason (min 5 characters).");
       return;
     }
+    const isStale =
+      previewResult.run.academicYearId !== selectedAy ||
+      previewResult.run.courseId !== selectedCourse ||
+      (previewResult.run.semesterId ?? "") !== selectedSemester;
+    if (isStale) {
+      setCommitErr("Preview scope no longer matches the selected filters. Close and generate a new preview.");
+      return;
+    }
     setCommitBusy(true);
     setCommitErr(null);
     try {
-      const res = await apiRequest<{ applied: number }>(`/api/v1/allotment/runs/${encodeURIComponent(previewResult.run.id)}/commit`, {
-        method: "POST",
-        body: JSON.stringify({ reason: commitReason.trim() }),
+      const res = await apiRequest<{ run?: { id: string }; applied: number; unallocated?: unknown[] }>(
+        `/api/v1/allotment/runs/${encodeURIComponent(previewResult.run.id)}/commit`,
+        {
+          method: "POST",
+          body: JSON.stringify({ reason: commitReason.trim() }),
+        }
+      );
+      const yr = yearMap.get(selectedAy) ?? selectedAy;
+      const co = courseMap.get(selectedCourse);
+      const sm = selectedSemester ? semesterMap.get(selectedSemester)?.label : "All semesters";
+      setLastCommitted({
+        runId: res.run?.id ?? previewResult.run.id,
+        applied: res.applied,
+        unallocated: res.unallocated?.length ?? 0,
+        scopeLabel: `${yr} · ${co ? `${co.code} — ${co.name}` : selectedCourse} · ${sm}`,
       });
       setNotice(`Allocation committed: ${res.applied} cadet(s) assigned.`);
       setCommitOpen(false);
@@ -542,120 +571,56 @@ export const AllotmentRulesView: React.FC = () => {
         </div>
       )}
 
-      {/* Preview Result Panel */}
-      {previewResult && (() => {
-        const eligible = previewResult.eligible ?? 0;
-        const toAllocate = previewResult.summary?.toAllocate ?? 0;
-        const unallocatedCount = previewResult.summary?.unallocated ?? 0;
-        const canCommit =
-          Boolean(previewResult.canCommit) &&
-          eligible > 0 &&
-          toAllocate > 0;
-
-        let statusTitle = "Allocation Preview — Ready to Commit";
-        let statusDesc = previewResult.notice as string | undefined;
-        let bannerCls = "bg-[#F6FAFF] border-[#C2DBFF]";
-        let titleCls = "text-[#1D4ED8]";
-
-        if (!previewResult.canCommit) {
-          statusTitle = "Preview Generated — Confirmation Required";
-          statusDesc =
-            previewResult.notice ||
-            "At least one applicable rule is DRAFT. Confirmation by a second authorized officer is required before committing.";
-          bannerCls = "bg-[#FEF7E0] border-[#FEEFC3]";
-          titleCls = "text-[#8A5300]";
-        } else if (eligible === 0) {
-          statusTitle = "Preview Generated — No Eligible Cadets";
-          statusDesc = "Register active cadets in this course before running class allotment.";
-          bannerCls = "bg-[#FEF7E0] border-[#FEEFC3]";
-          titleCls = "text-[#8A5300]";
-        } else if (toAllocate === 0 && unallocatedCount > 0) {
-          statusTitle = "Preview Generated — Capacity Exhausted";
-          statusDesc = `${unallocatedCount} cadet(s) could not be assigned because matching classes are at maximum capacity.`;
-          bannerCls = "bg-[#FCE8E6] border-[#FAD2CF]";
-          titleCls = "text-[#B3261E]";
-        } else if (toAllocate === 0) {
-          statusTitle = "Preview Generated — No New Assignments";
-          statusDesc = "All eligible cadets are already placed in their target classes; no changes are required.";
-          bannerCls = "bg-[#FAF7F2] border-[#E8DDCE]";
-          titleCls = "text-[#5C4533]";
-        }
-
-        return (
-        <div className={`m-4 sm:m-5 p-4 rounded-xl border space-y-3 text-xs ${bannerCls}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className={`font-bold text-sm flex items-center gap-1.5 ${titleCls}`}>
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{statusTitle}</span>
-              </p>
-              {statusDesc && <p className="text-[#5C4533] mt-0.5">{statusDesc}</p>}
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={handleDiscardPreview} className={`${ghostBtn} !h-8 !text-xs`}>
-                Discard Preview
-              </button>
-              <button
-                type="button"
-                disabled={!canCommit}
-                onClick={() => { setCommitReason(""); setCommitErr(null); setCommitOpen(true); }}
-                title={
-                  !previewResult.canCommit
-                    ? "Confirmation by a second authorized person is required"
-                    : eligible === 0
-                    ? "No eligible cadets registered"
-                    : toAllocate === 0
-                    ? "No new assignments proposed"
-                    : "Commit allocations to database"
-                }
-                className={`${primaryBtn} !h-8 !text-xs`}
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                <span>Commit Allocation</span>
-              </button>
-            </div>
+      {/* Post-Commit Summary Workspace */}
+      {lastCommitted && (
+        <div className="m-4 sm:m-5 p-4 rounded-xl border border-[#CEEAD6] bg-[#E6F4EA] text-[#137333] text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="font-serif font-bold text-sm flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Allocation Committed — {lastCommitted.applied} Cadet(s) Assigned</span>
+            </p>
+            <p className="text-[#1E4620]">
+              Scope: <strong>{lastCommitted.scopeLabel}</strong> &bull; Run ID:{" "}
+              <span className="font-mono">{lastCommitted.runId}</span>
+              {lastCommitted.unallocated > 0 ? ` · ${lastCommitted.unallocated} unallocated` : ""}
+            </p>
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white rounded-lg p-3 border border-[#E2ECFA]">
-            <div>Eligible Active Cadets: <strong>{eligible}</strong></div>
-            <div>Proposed New Assignments: <strong>{toAllocate}</strong></div>
-            <div>Already Placed: <strong>{previewResult.summary?.alreadyPlaced ?? 0}</strong></div>
-            <div>Unallocated: <strong>{unallocatedCount}</strong></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/cadets?tab=classes" className={`${ghostBtn} !h-8 !text-xs !border-[#137333]/30 !text-[#137333]`}>
+              View Class Roster
+            </Link>
+            <button type="button" onClick={() => void loadData()} className={`${ghostBtn} !h-8 !text-xs`}>
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh Occupancy
+            </button>
           </div>
-
-          {(previewResult.run?.plan?.perRule ?? []).length > 0 && (
-            <div className="overflow-x-auto bg-white rounded-lg border border-[#E2ECFA]">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#EEF4FC] text-[#1E3A8A] font-semibold">
-                  <tr>
-                    <th className="py-2 px-3">Rule</th>
-                    <th className="py-2 px-3">Target Class</th>
-                    <th className="py-2 px-3 text-center">Assigned</th>
-                    <th className="py-2 px-3 text-center">Capacity</th>
-                    <th className="py-2 px-3 text-center">Remaining</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F0F4FA]">
-                  {(previewResult.run.plan.perRule as any[]).map((pr) => {
-                    const ruleObj = rules.find((r) => r.id === pr.ruleId);
-                    const clsLabel = ruleObj ? formatClassLabel(ruleObj.targetClassId) : null;
-                    return (
-                      <tr key={pr.ruleId}>
-                        <td className="py-2 px-3 font-medium">{ruleObj?.name ?? pr.ruleId}</td>
-                        <td className="py-2 px-3">{clsLabel ?? "Unknown class"}</td>
-                        <td className="py-2 px-3 text-center font-semibold">{pr.assigned}</td>
-                        <td className="py-2 px-3 text-center">{pr.capacity ?? "Unlimited"}</td>
-                        <td className="py-2 px-3 text-center">{pr.remaining ?? "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
         </div>
-        );
-      })()}
+      )}
+
+      {/* Preview Result Panel */}
+      {previewResult && (
+        <AllotmentPreviewPanel
+          previewResult={previewResult}
+          scopeLabels={{
+            year: yearMap.get(previewResult.run?.academicYearId) ?? selectedAy,
+            course: (() => {
+              const c = courseMap.get(previewResult.run?.courseId);
+              return c ? `${c.code} — ${c.name}` : selectedCourse;
+            })(),
+            semester: previewResult.run?.semesterId
+              ? semesterMap.get(previewResult.run.semesterId)?.label ?? previewResult.run.semesterId
+              : "All semesters",
+          }}
+          isScopeStale={
+            previewResult.run?.academicYearId !== selectedAy ||
+            previewResult.run?.courseId !== selectedCourse ||
+            (previewResult.run?.semesterId ?? "") !== selectedSemester
+          }
+          rules={rules}
+          classes={classes}
+          onDiscard={handleDiscardPreview}
+          onRequestCommit={() => { setCommitReason(""); setCommitErr(null); setCommitOpen(true); }}
+        />
+      )}
 
       {/* Rules Table */}
       <div className="overflow-x-auto">
@@ -940,25 +905,57 @@ export const AllotmentRulesView: React.FC = () => {
       {/* Commit Preview Run Modal */}
       {commitOpen && previewResult?.run && (
         <Overlay
-          title="Commit Class Allotment"
-          subtitle="Applies the previewed class assignments to active cadets atomically"
+          title="Confirm Class Allotment Commit"
+          subtitle="Creates permanent class allocation records while preserving historical assignments"
+          wide
           onClose={() => setCommitOpen(false)}
           footer={
             <>
               <button type="button" className={ghostBtn} onClick={() => setCommitOpen(false)}>Cancel</button>
               <button type="submit" form="commit-allot-form" disabled={commitBusy} className={primaryBtn}>
-                {commitBusy ? "Committing..." : "Commit Allocation"}
+                {commitBusy ? "Committing..." : "Confirm & Commit Allocation"}
               </button>
             </>
           }
         >
-          <form id="commit-allot-form" onSubmit={handleCommitAllocation} className="space-y-3" noValidate>
+          <form id="commit-allot-form" onSubmit={handleCommitAllocation} className="space-y-4" noValidate>
             {commitErr && <div role="alert" className="p-2.5 rounded-lg bg-[#FCE8E6] border border-[#FAD2CF] text-xs text-[#B3261E]">{commitErr}</div>}
+
+            <div className="rounded-xl bg-[#FAF6EE] border border-[#E8DDCE] p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+              <div><span className="text-[#7A6451] block">Academic Year</span><strong>{yearMap.get(previewResult.run.academicYearId) ?? selectedAy}</strong></div>
+              <div><span className="text-[#7A6451] block">Course</span><strong>{courseMap.get(previewResult.run.courseId)?.code ?? selectedCourse}</strong></div>
+              <div><span className="text-[#7A6451] block">Semester</span><strong>{previewResult.run.semesterId ? semesterMap.get(previewResult.run.semesterId)?.label ?? "—" : "All semesters"}</strong></div>
+              <div><span className="text-[#7A6451] block">New Allocations</span><strong className="text-[#137333]">{previewResult.summary?.toAllocate ?? 0}</strong></div>
+              <div><span className="text-[#7A6451] block">Already Placed (Unchanged)</span><strong>{previewResult.summary?.alreadyPlaced ?? 0}</strong></div>
+              <div><span className="text-[#7A6451] block">Unallocated</span><strong>{previewResult.summary?.unallocated ?? 0}</strong></div>
+            </div>
+
+            {(previewResult.resolved?.perRule ?? previewResult.run?.plan?.perRule ?? []).length > 0 && (
+              <div className="rounded-lg border border-[#E8DDCE] overflow-hidden text-xs">
+                <div className="px-3 py-2 bg-[#FAF6EE] font-semibold text-[#50131E] border-b border-[#E8DDCE]">
+                  Proposed Class Distribution
+                </div>
+                <ul className="divide-y divide-[#EFE5D4]">
+                  {(previewResult.resolved?.perRule ?? previewResult.run?.plan?.perRule ?? []).map((pr: any) => {
+                    const ruleObj = rules.find((r) => r.id === pr.ruleId);
+                    const clsLabel = ruleObj ? formatClassLabel(ruleObj.targetClassId) : pr.ruleId;
+                    return (
+                      <li key={pr.ruleId} className="px-3 py-2 flex items-center justify-between">
+                        <span>{clsLabel} <span className="text-[#7A6451]">({ruleObj?.name ?? "Rule"})</span></span>
+                        <strong className="font-mono text-[#7A1526]">+{pr.assigned} cadet(s)</strong>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
             <p className="text-xs text-[#5C4533]">
-              This will assign <strong>{previewResult.summary?.toAllocate ?? 0}</strong> cadet(s) to their target classes while preserving prior allocation history.
+              Committing will create permanent allocation records in the database for the{" "}
+              <strong>{previewResult.summary?.toAllocate ?? 0}</strong> proposed cadet(s) above.
             </p>
             <FieldLabel label="Commit Reason (recorded in audit log) *">
-              <textarea rows={3} className="w-full rounded-lg border border-[#D5C6B5] p-2.5 text-[13px]" value={commitReason} onChange={(e) => setCommitReason(e.target.value)} maxLength={300} />
+              <textarea rows={3} className="w-full rounded-lg border border-[#D5C6B5] p-2.5 text-[13px]" value={commitReason} onChange={(e) => setCommitReason(e.target.value)} maxLength={300} placeholder="e.g., Semester 2 initial class allotment for Course 156" />
             </FieldLabel>
           </form>
         </Overlay>
