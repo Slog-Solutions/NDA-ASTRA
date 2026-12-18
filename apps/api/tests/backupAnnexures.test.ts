@@ -12,7 +12,7 @@ let annexId: string, annexSha: string, storedName: string;
 beforeAll(async () => {
   await bootRbac();
   const fx = await makeFixture();
-  const admin = await login((await makeUser("RESULT_ADMIN", fx.t, "baAdmin")).username);
+  const admin = await login((await makeUser("SUPER_ADMIN", fx.t, "baAdmin")).username);
   const body = Buffer.from(`%PDF-1.4\n% backup itest ${fx.t}\n%%EOF\n`);
   const up = await admin.agent.post("/api/v1/annexures?title=Backup%20itest&category=OTHER").set("X-CSRF-Token", admin.csrf).set("Content-Type", "application/pdf").send(body);
   expect(up.status).toBe(201);

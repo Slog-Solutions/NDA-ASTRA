@@ -140,7 +140,7 @@ describe("bulk marks import — hardening", () => {
     expect(p.body.stateToken).toMatch(/^\d+\.[0-9a-f]{64}$/);
     expect((await a.post(`${base}/import/commit`, { csv, stateToken: `${Date.now() - 1000}.${"0".repeat(64)}` })).body.error.code).toBe("IMPORT_PREVIEW_EXPIRED");
     expect((await a.post(`${base}/import/commit`, { csv, stateToken: "garbage" })).status).toBe(400);
-    const admin = await login((await makeUser("RESULT_ADMIN", g.t, "mkAdmin")).username);
+    const admin = await login((await makeUser("SUPER_ADMIN", g.t, "mkAdmin")).username);
     expect((await admin.post(`${base}/import/commit`, { csv, stateToken: p.body.stateToken })).body.error.code).toBe("STALE_IMPORT_PREVIEW"); // another user cannot use it
     expect(await entriesCount()).toBe(0);
     const ok = await a.post(`${base}/import/commit`, { csv, stateToken: p.body.stateToken });

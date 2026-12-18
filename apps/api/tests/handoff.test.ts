@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
-import { bootRbac, login, makeFixture, makeUser } from "./helpers.js";
+import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser } from "./helpers.js";
 
 /**
  * Integration-readiness verification. Uses ONLY fictional records and a TEST-ONLY grading policy
@@ -39,7 +39,7 @@ afterAll(() => {
 
 async function world() {
   const f = await makeFixture();
-  const admin = await login((await makeUser("RESULT_ADMIN", f.t, "h-admin")).username);
+  const admin = await login((await makeUser("SUPER_ADMIN", f.t, "h-admin")).username);
   const principal = await login((await makeUser("PRINCIPAL", f.t, "h-principal")).username);
   const tech = await login((await makeUser("TECH_ADMIN", f.t, "h-tech")).username);
   const monitor = await login((await makeUser("OFFICIAL_MONITOR", f.t, "h-mon")).username);
@@ -50,9 +50,7 @@ async function world() {
   return { f, admin, principal, tech, monitor, instA, instB, pv };
 }
 async function cadetLogin(admin: S, cadetId: string) {
-  const a = await admin.post(`/api/v1/cadets/${cadetId}/portal-account`, {});
-  await (await login(a.body.username, a.body.temporaryPassword)).post("/api/v1/auth/change-password", { currentPassword: a.body.temporaryPassword, newPassword: "Cadet-Passw0rd!x9" });
-  return login(a.body.username, "Cadet-Passw0rd!x9");
+  return cadetPortalLogin(admin, cadetId);
 }
 
 describe("end-to-end flow with real responses", () => {

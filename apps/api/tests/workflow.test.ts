@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { prisma } from "../src/db.js";
 import { restoreLogical } from "../src/services/backup.js";
-import { bootRbac, login, makeFixture, makeUser, PW, tag, type Fixture } from "./helpers.js";
+import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, PW, tag, type Fixture } from "./helpers.js";
 
 type S = Awaited<ReturnType<typeof login>>;
 let fx: Fixture;
@@ -18,7 +18,7 @@ const entries = `/api/v1/marks/assessments`;
 beforeAll(async () => {
   await bootRbac();
   fx = await makeFixture();
-  admin = await login((await makeUser("RESULT_ADMIN", fx.t, "admin")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", fx.t, "admin")).username);
   principal = await login((await makeUser("PRINCIPAL", fx.t, "principal")).username);
   instA = await login(fx.facultyA.username);
 });
@@ -64,15 +64,15 @@ describe("end-to-end: marks → compile → review → moderation → approval �
 
   it("compiler cannot approve own run; principal can; publish excludes withheld cadets", async () => {
     // admin lacks results.approve by default; grant it to prove the separation-of-duties check itself fires
-    const adminRole = await prisma.role.findUniqueOrThrow({ where: { code: "RESULT_ADMIN" } });
+    const adminRole = await prisma.role.findUniqueOrThrow({ where: { code: "SUPER_ADMIN" } });
     const perm = await prisma.permission.findUniqueOrThrow({ where: { code: "results.approve" } });
-    await prisma.rolePermission.create({ data: { roleId: adminRole.id, permissionId: perm.id } });
+    await prisma.rolePermission.upsert({ where: { roleId_permissionId: { roleId: adminRole.id, permissionId: perm.id } }, update: {}, create: { roleId: adminRole.id, permissionId: perm.id } });
     try {
       const a2 = await login((await prisma.user.findFirstOrThrow({ where: { username: { contains: `admin.${fx.t}` } } })).username);
       const own = await a2.post(`/api/v1/results/${runId}/advance`, { to: "APPROVED" });
       expect(own.status).toBe(403);
     } finally {
-      await prisma.rolePermission.delete({ where: { roleId_permissionId: { roleId: adminRole.id, permissionId: perm.id } } });
+      /* SUPER_ADMIN legitimately holds results.approve; the grant stays. The identity check (compiler != approver) is what is proven. */
     }
     expect((await principal.post(`/api/v1/results/${runId}/advance`, { to: "APPROVED" })).status).toBe(200);
     expect((await admin.post(`/api/v1/results/${runId}/advance`, { to: "PUBLISHED" })).status).toBe(200);
@@ -122,12 +122,7 @@ describe("end-to-end: marks → compile → review → moderation → approval �
 describe("cadet result portal isolation", () => {
   it("a cadet sees only their own published result and nothing administrative", async () => {
     const mk = async (i: number) => {
-      const r = await admin.post(`/api/v1/cadets/${fx.cadets[i]!.id}/portal-account`, {});
-      expect(r.status).toBe(201);
-      const s = await login(r.body.username, r.body.temporaryPassword);
-      expect((await s.get("/api/v1/portal/results")).status).toBe(403); // forced password change first
-      expect((await s.post("/api/v1/auth/change-password", { currentPassword: r.body.temporaryPassword, newPassword: PW })).status).toBe(200);
-      return login(r.body.username, PW);
+      return cadetPortalLogin(admin, fx.cadets[i]!.id);
     };
     const c0 = await mk(0);
     const c2 = await mk(2);

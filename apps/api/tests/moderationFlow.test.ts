@@ -19,8 +19,8 @@ beforeAll(async () => {
   await bootRbac();
   await prisma.systemSetting.update({ where: { key: "moderation.policy_authority" }, data: { value: null as never } });
   fx = await makeFixture();
-  admin = await login((await makeUser("RESULT_ADMIN", fx.t, "mAdmin")).username);
-  admin2 = await login((await makeUser("RESULT_ADMIN", fx.t, "mAdmin2")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", fx.t, "mAdmin")).username);
+  admin2 = await login((await makeUser("SUPER_ADMIN", fx.t, "mAdmin2")).username);
   principal = await login((await makeUser("PRINCIPAL", fx.t, "mPrincipal")).username);
   dcci = await login((await makeUser("DCCI", fx.t, "mDcci")).username);
   instA = await login(fx.facultyA.username);

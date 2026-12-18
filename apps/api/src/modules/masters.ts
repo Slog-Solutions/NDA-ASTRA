@@ -3,7 +3,7 @@ import { z, type ZodObject, type ZodRawShape } from "zod";
 import type { Permission } from "@nda/permissions";
 import { prisma } from "../db.js";
 import { asyncHandler, notFound, pageQuery, paged, parse } from "../http.js";
-import { requirePermission } from "../middleware/index.js";
+import { requireAnyPermission, requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 
 interface MasterOpts {
@@ -33,7 +33,7 @@ export function masterRouter(o: MasterOpts) {
 
   r.get(
     "/",
-    requirePermission(o.read),
+    requireAnyPermission(o.read, "academic.lookup"),
     asyncHandler(async (req, res) => {
       const filterShape = Object.fromEntries((o.filters ?? []).map((f) => [f, z.string().min(1).max(64).optional()]));
       const q: any = parse(pageQuery.extend({ active: z.enum(["true", "false"]).optional(), ...filterShape }), req.query);
@@ -51,7 +51,7 @@ export function masterRouter(o: MasterOpts) {
 
   r.get(
     "/:id",
-    requirePermission(o.read),
+    requireAnyPermission(o.read, "academic.lookup"),
     asyncHandler(async (req, res) => {
       const row = await d().findUnique({ where: { id: req.params.id }, include: o.include });
       if (!row) throw notFound();

@@ -36,6 +36,28 @@ export async function login(username: string, password = PW) {
   return { agent, csrf, me: me.body, get: (url: string) => agent.get(url), post: (u: string, b?: unknown) => send("post", u, b), put: (u: string, b?: unknown) => send("put", u, b), patch: (u: string, b?: unknown) => send("patch", u, b), delete: (u: string, b?: unknown) => send("delete", u, b) };
 }
 
+/** Provision a cadet's portal account (admin) and sign in through the cadet portal: Academy Number + DOB. */
+export async function cadetPortalLogin(adminS: { post: (u: string, b?: unknown) => Promise<any> }, cadetId: string, dob = "2006-03-09", unlock = true) {
+  const r = await adminS.post(`/api/v1/cadets/${cadetId}/portal-account`, {});
+  if (r.status !== 201 && r.status !== 409) throw new Error(`portal-account failed ${r.status}`); // 409: already provisioned
+  const c = await prisma.cadet.findUniqueOrThrow({ where: { id: cadetId } });
+  if (!c.dateOfBirth) await prisma.cadet.update({ where: { id: cadetId }, data: { dateOfBirth: new Date(`${dob}T00:00:00Z`) } });
+  const when = (c.dateOfBirth ?? new Date(`${dob}T00:00:00Z`)).toISOString().slice(0, 10);
+  const agent = request.agent(app);
+  const res = await agent.post("/api/v1/auth/cadet-login").send({ academyNumber: c.academyNumber, dateOfBirth: when });
+  if (res.status !== 200) throw new Error(`cadet login failed ${res.status} ${JSON.stringify(res.body)}`);
+  const me = await agent.get("/api/v1/auth/me");
+  const csrf = me.body.csrfToken as string;
+  const send = (method: "post" | "put" | "patch" | "delete", url: string, body?: unknown) => (agent as any)[method](url).set("X-CSRF-Token", csrf).send(body ?? {});
+  if (unlock) {
+    const k = await adminS.post("/api/v1/result-access/keys", { cadetIds: [cadetId] });
+    if (k.status !== 201) throw new Error(`key issue failed ${k.status}`);
+    const rd = await send("post", "/api/v1/portal/redeem", { key: k.body.issued[0].key });
+    if (rd.status !== 200) throw new Error(`redeem failed ${rd.status}`);
+  }
+  return { agent, csrf, me: me.body, get: (url: string) => agent.get(url), post: (u: string, b?: unknown) => send("post", u, b), put: (u: string, b?: unknown) => send("put", u, b), patch: (u: string, b?: unknown) => send("patch", u, b), delete: (u: string, b?: unknown) => send("delete", u, b) };
+}
+
 export interface Fixture {
   t: string;
   cls: { id: string };

@@ -13,10 +13,13 @@ import {
   Files,
   FileText,
   Settings,
+  ScrollText,
+  SlidersHorizontal,
   ChevronDown,
   ChevronRight,
 } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
+import { resolveLandingRoute } from "../../../lib/rbac";
 import { fetchAcademicYears } from "../services/dashboard.service";
 
 interface SidebarProps {
@@ -177,6 +180,20 @@ const standardNavItems: NavItem[] = [
     ],
   },
   {
+    id: "result-audit",
+    label: "Result Audit",
+    path: "/result-audit",
+    icon: ScrollText,
+    anyPermissions: ["audit.read_results"],
+  },
+  {
+    id: "result-settings",
+    label: "Result Settings",
+    path: "/result-settings",
+    icon: SlidersHorizontal,
+    anyPermissions: ["settings.results"],
+  },
+  {
     id: "admin",
     label: "Administration",
     path: "/admin/users",
@@ -249,6 +266,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const location = useLocation();
   const { user, permissions } = useAuth();
   const isCadet = user?.roles?.includes("CADET");
+  const roles = user?.roles ?? [];
+  /* The primary workspace decides which module groups exist at all (hidden = not part of that portal, even if a permission would allow it). */
+  const workspace: "SUPER_ADMIN" | "INSTRUCTOR_ADMIN" | "RESULT_ADMIN" | null = roles.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : roles.includes("INSTRUCTOR_ADMIN") ? "INSTRUCTOR_ADMIN" : roles.includes("RESULT_ADMIN") ? "RESULT_ADMIN" : null;
+  const WORKSPACE_ITEMS: Record<"INSTRUCTOR_ADMIN" | "RESULT_ADMIN", string[]> = {
+    INSTRUCTOR_ADMIN: ["dashboard", "cadets", "academics", "faculty", "reports"],
+    RESULT_ADMIN: ["dashboard", "examinations", "marks", "results", "moderation", "reports", "documents", "result-audit", "result-settings"],
+  };
+  const WORKSPACE_LABELS: Record<string, Record<string, string>> = {
+    INSTRUCTOR_ADMIN: { reports: "Academic Reports" },
+    RESULT_ADMIN: { reports: "Result Reports" },
+  };
+  const landing = resolveLandingRoute(roles);
   /* Entries whose route already demands a permission are hidden from people who lack it (the route would refuse them anyway). */
   const NAV_ANY_PERMISSIONS: Record<string, string[]> = {
     cadets: ["cadet.read"],
@@ -260,6 +289,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     moderation: ["results.review", "results.moderate"],
     reports: ["reports.view", "reports.academic"],
     documents: ["documents.generate"],
+    "result-audit": ["audit.read_results"],
+    "result-settings": ["settings.results"],
     admin: ["users.read", "roles.manage", "sessions.manage", "audit.read", "backups.read", "settings.manage", "integrations.manage"],
   };
   /* Individual entries that need a specific permission: hidden when it is missing (the backend enforces the same rule). */
@@ -273,8 +304,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems = isCadet
     ? cadetNavItems
     : standardNavItems
+        .filter((i) => workspace === null ? !i.id.startsWith("result-") : workspace === "SUPER_ADMIN" ? !i.id.startsWith("result-") : WORKSPACE_ITEMS[workspace].includes(i.id))
         .filter((i) => !NAV_ANY_PERMISSIONS[i.id] || NAV_ANY_PERMISSIONS[i.id]!.some((p) => permissions.includes(p)))
-        .map((i) => (i.subItems ? { ...i, subItems: visibleSubs(i) } : i));
+        .map((i) => (i.subItems ? { ...i, subItems: visibleSubs(i) } : i))
+        .map((i) => ({ ...i, label: (workspace && WORKSPACE_LABELS[workspace]?.[i.id]) || i.label, path: i.id === "dashboard" ? landing : i.path }));
 
   /* Academic years come from the real master; none are invented. The choice is remembered, and is informational:
      pages scope their own data with their own filters. */
@@ -331,8 +364,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
   const base = (p: string) => `/${p.split("/")[1] ?? ""}`;
   const isParentActive = (item: NavItem) =>
-    item.id === "dashboard" ? location.pathname === "/dashboard" || location.pathname === "/" || location.pathname === "/preview-dashboard"
-      : location.pathname.startsWith(base(item.path)) || location.pathname === `/preview-${item.id}`;
+    item.id === "dashboard" ? location.pathname === "/" || location.pathname.startsWith("/dashboard")
+      : location.pathname.startsWith(base(item.path));
 
   const [open, setOpen] = useState<Record<string, boolean>>(() => Object.fromEntries(navItems.map((i) => [i.id, isParentActive(i) && !!i.hasSubmenu])));
   useEffect(() => {

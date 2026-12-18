@@ -211,6 +211,8 @@ model Session {
   revokeReason String?
   ip           String?
   userAgent    String?
+  /// Set when a cadet session redeems a single-use result access key; published results are disclosed only after this.
+  resultsUnlockedAt DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -293,6 +295,9 @@ model BackupRecord {
   verifiedAt  DateTime?
   error       String?
   requestedById String?
+  /// Liveness: a RUNNING backup is only believed while its owner keeps this fresh.
+  heartbeatAt DateTime?
+  ownerInstance String?
 }
 
 model IntegrationEvent {

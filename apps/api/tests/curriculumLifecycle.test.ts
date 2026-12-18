@@ -12,7 +12,7 @@ beforeAll(async () => {
   await bootRbac();
   fx = await makeFixture();
   t = fx.t;
-  admin = await login((await makeUser("RESULT_ADMIN", t, "curAdmin")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", t, "curAdmin")).username);
   inst = await login(fx.facultyA.username);
   const year = (await prisma.semester.findUniqueOrThrow({ where: { id: fx.semester.id } })).academicYearId;
   sem2 = (await prisma.semester.create({ data: { academicYearId: year, number: 2, label: `ITEST sem2 ${t}`, isDemo: true } })).id;

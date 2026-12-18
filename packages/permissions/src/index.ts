@@ -10,16 +10,19 @@ export const PERMISSIONS = {
   "cadet.create": "Create cadet records",
   "cadet.read": "View cadet records",
   "cadet.update": "Edit cadet records",
+  "cadet.roster_lookup": "Minimal cadet roster lookup (name, Academy No., class) for examination work — no profile or identity data",
   "cadet.view_sensitive": "View unmasked sensitive identity data (e.g. Aadhaar)",
   "cadet.status_change": "Record relegation / resignation / withdrawal",
   "cadet.import": "Bulk import cadets",
   // academic master
   "academic.read": "View academic master data",
+  "academic.lookup": "Read-only academic reference lookup (years, courses, streams, semesters, classes, subjects) for examination work",
   "academic.manage": "Manage streams, courses, semesters, classes, squadrons",
   "subject.read": "View subjects",
   "subject.manage": "Manage subjects, credits, curriculum",
   "class.allocate": "Allocate cadets to classes",
   // faculty
+  "faculty.lookup": "Minimal faculty name lookup for examination work — no registry data",
   "faculty.read": "View faculty records",
   "faculty.manage": "Manage faculty records",
   "faculty.assign": "Assign faculty to classes/subjects",
@@ -125,11 +128,11 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
     "cadet.create", "cadet.read", "cadet.update", "cadet.status_change", "cadet.import",
     "academic.read", "academic.manage", "subject.read", "subject.manage", "class.allocate",
     "faculty.read", "faculty.manage", "faculty.assign",
-    "examination.read", "reports.academic", "reports.export",
+    "reports.academic", "reports.export",
   ),
   /** Examination and result processing. Academic masters are read-only reference data (no create/edit of cadets, faculty, subjects, curricula, classes). */
   RESULT_ADMIN: P(
-    "cadet.read", "academic.read", "subject.read", "faculty.read",
+    "cadet.roster_lookup", "academic.lookup", "faculty.lookup",
     "examination.read", "examination.manage", "examination.schedule",
     "marks.read", "marks.read_all", "marks.enter_admin", "marks.correct", "marks.lock", "marks.unlock", "marks.resolve_absentee",
     "grading.read", "grading.configure",

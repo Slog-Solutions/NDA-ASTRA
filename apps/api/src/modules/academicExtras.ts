@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { asyncHandler, conflict, notFound, pageQuery, paged, parse, unprocessable } from "../http.js";
-import { requirePermission } from "../middleware/index.js";
+import { requireAnyPermission, requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 
 /** Credits are stored as Decimal(5,2): positive, at most 30, at most 2 decimal places (never silently rounded). */
@@ -24,7 +24,7 @@ async function draftOrThrow(id: string, db: typeof prisma | Parameters<Parameter
 
 curriculumRouter.get(
   "/curricula",
-  requirePermission("subject.read"),
+  requireAnyPermission("subject.read", "academic.lookup"),
   asyncHandler(async (req, res) => {
     const f = parse(z.object({ streamId: z.string().optional(), status: z.enum(["DRAFT", "CONFIRMED", "RETIRED", "DEMO"]).optional() }), req.query);
     const items = await prisma.curriculumVersion.findMany({ where: { ...(f.streamId ? { streamId: f.streamId } : {}), ...(f.status ? { status: f.status } : {}) }, include: { stream: { select: { code: true, name: true } }, _count: { select: { subjects: true } } }, orderBy: [{ streamId: "asc" }, { version: "desc" }] });
@@ -34,7 +34,7 @@ curriculumRouter.get(
 
 curriculumRouter.get(
   "/curricula/:id",
-  requirePermission("subject.read"),
+  requireAnyPermission("subject.read", "academic.lookup"),
   asyncHandler(async (req, res) => {
     const c = await prisma.curriculumVersion.findUnique({
       where: { id: req.params.id! },
@@ -203,7 +203,7 @@ curriculumRouter.delete(
 /** Version history of the stream this curriculum belongs to + the revision lineage (ancestors) of this version. */
 curriculumRouter.get(
   "/curricula/:id/history",
-  requirePermission("subject.read"),
+  requireAnyPermission("subject.read", "academic.lookup"),
   asyncHandler(async (req, res) => {
     const cur = await prisma.curriculumVersion.findUnique({ where: { id: req.params.id! }, include: { _count: { select: { subjects: true } } } });
     if (!cur) throw notFound("Curriculum not found");
@@ -220,7 +220,7 @@ curriculumRouter.get(
 /** Mapping-level difference between two versions of the same stream (added / removed / changed). */
 curriculumRouter.get(
   "/curricula/:id/diff",
-  requirePermission("subject.read"),
+  requireAnyPermission("subject.read", "academic.lookup"),
   asyncHandler(async (req, res) => {
     const { against } = parse(z.object({ against: z.string().min(1) }), req.query);
     const [a, b] = await Promise.all([req.params.id!, against].map((id) => prisma.curriculumVersion.findUnique({ where: { id }, include: { subjects: { include: { subject: { select: { code: true, name: true } }, semester: { select: { number: true, label: true } } } } } })));

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma, type Tx } from "../db.js";
 import { asyncHandler, badRequest, conflict, notFound, pageQuery, paged, parse, unprocessable } from "../http.js";
-import { requirePermission } from "../middleware/index.js";
+import { requireAnyPermission, requirePermission } from "../middleware/index.js";
 import { acquireWriteGuard } from "../policies/marks.js";
 import { audit } from "../services/audit.js";
 import { writeMarksAudit } from "../services/marksAudit.js";
@@ -342,7 +342,7 @@ weightagesRouter.get(
 export const subjectCreditsRouter = Router();
 subjectCreditsRouter.get(
   "/",
-  requirePermission("subject.read"),
+  requireAnyPermission("subject.read", "academic.lookup"),
   asyncHandler(async (req, res) => {
     const q = parse(z.object({ streamId: z.string().optional(), semesterId: z.string().optional(), subjectId: z.string().optional(), curriculumId: z.string().optional() }), req.query);
     const rows = await prisma.curriculumSubject.findMany({

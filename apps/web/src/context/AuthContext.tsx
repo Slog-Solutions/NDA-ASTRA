@@ -9,9 +9,22 @@ interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   mustChangePassword: boolean;
-  login: (username: string, password: string) => Promise<{ roles: string[]; landingRoute: string }>;
+  login: (username: string, password: string, portal?: StaffPortal) => Promise<{ roles: string[]; landingRoute: string }>;
+  cadetLogin: (academyNumber: string, dateOfBirth: string) => Promise<{ roles: string[]; landingRoute: string }>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
+}
+
+export type StaffPortal = "SUPER_ADMIN" | "INSTRUCTOR_ADMIN" | "RESULT_ADMIN" | "STAFF";
+
+/** Everything user-specific that lives in the browser. Only the theme/sidebar-width preferences survive. */
+function purgeUserState() {
+  try {
+    sessionStorage.clear();
+    localStorage.removeItem("nda_academic_year");
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -54,32 +67,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const login = async (username: string, password: string) => {
-    // 1. Post credentials
-    await apiRequest<LoginResponse>("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ username, password }),
-    });
-
-    // 2. Fetch authenticated user profile & permissions
+  const establish = async () => {
+    // Server-authoritative identity: roles and permissions always come from /auth/me.
     const meData = await apiRequest<MeResponse>("/api/auth/me");
     setUser(meData.user);
     setPermissions(meData.permissions);
     setMustChangePassword(meData.mustChangePassword);
     setCsrfToken(meData.csrfToken);
+    return { roles: meData.user.roles, landingRoute: resolveLandingRoute(meData.user.roles) };
+  };
 
-    const landingRoute = resolveLandingRoute(meData.user.roles);
-    return {
-      roles: meData.user.roles,
-      landingRoute,
-    };
+  const login = async (username: string, password: string, portal?: StaffPortal) => {
+    purgeUserState();
+    // The portal is a request only; the server rejects (without creating a session) if the account's roles do not match.
+    await apiRequest<LoginResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password, ...(portal ? { portal } : {}) }),
+    });
+    return establish();
+  };
+
+  const cadetLogin = async (academyNumber: string, dateOfBirth: string) => {
+    purgeUserState();
+    await apiRequest<LoginResponse>("/api/auth/cadet-login", {
+      method: "POST",
+      body: JSON.stringify({ academyNumber, dateOfBirth }),
+    });
+    return establish();
   };
 
   const logout = async () => {
     try {
-      await apiRequest<{ ok: boolean }>("/api/auth/logout", {
-        method: "POST",
-      });
+      await apiRequest<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
     } catch {
       // ignore
     } finally {
@@ -87,6 +106,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPermissions([]);
       setMustChangePassword(false);
       setCsrfToken(null);
+      purgeUserState();
+      // A full reload discards every in-memory cache (dashboards, search, notifications) of the previous account.
+      window.location.replace("/login");
     }
   };
 
@@ -99,6 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         mustChangePassword,
         login,
+        cadetLogin,
         logout,
         refreshMe,
       }}

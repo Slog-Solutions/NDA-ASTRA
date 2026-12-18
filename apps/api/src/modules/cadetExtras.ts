@@ -10,6 +10,7 @@ import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { sha256 } from "../security/crypto.js";
 import { assertCadetInScope } from "../policies/cadetScope.js";
+import { redeemAccessKey } from "./resultAccess.js";
 import { generateTemporaryPassword, hashPassword } from "../security/password.js";
 
 // ───────────────────────── Photos ─────────────────────────
@@ -168,10 +169,38 @@ export const portalRouter = Router();
 
 portalRouter.use((req, _res, next) => (req.auth?.roles.includes("CADET") ? next() : next(forbidden("The result portal is for cadet accounts only"))));
 
+const ownCadet = async (userId: string) => {
+  const cadet = await prisma.cadet.findUnique({ where: { userId }, select: { id: true, academyNumber: true, fullName: true, fullNameHindi: true, status: true, squadron: { select: { name: true } }, course: { select: { name: true } }, allocations: { where: { toDate: null }, select: { classGroup: { select: { code: true, name: true } } }, take: 1 } } });
+  if (!cadet) throw notFound("No cadet record is linked to this account");
+  return cadet;
+};
+const unlocked = async (sessionId: string) => !!(await prisma.session.findUnique({ where: { id: sessionId }, select: { resultsUnlockedAt: true } }))?.resultsUnlockedAt;
+
+/** Own profile only: identity fields the cadet may see, never Aadhaar, family or contact data. */
+portalRouter.get(
+  "/profile",
+  asyncHandler(async (req, res) => {
+    const { allocations, squadron, course, ...c } = await ownCadet(req.auth!.userId);
+    res.json({ ...c, squadron: squadron?.name ?? null, course: course?.name ?? null, currentClass: allocations[0]?.classGroup ?? null, resultsUnlocked: await unlocked(req.auth!.sessionId) });
+  }),
+);
+
+/** Redeem a single-use result access key issued by the Result Admin; results stay locked until this succeeds. */
+portalRouter.post(
+  "/redeem",
+  asyncHandler(async (req, res) => {
+    const { key } = parse(z.object({ key: z.string().trim().min(6).max(40) }), req.body);
+    const c = await ownCadet(req.auth!.userId);
+    await redeemAccessKey({ cadetId: c.id, academyNumber: c.academyNumber, userId: req.auth!.userId, sessionId: req.auth!.sessionId, ip: req.ip, key });
+    res.json({ ok: true });
+  }),
+);
+
 /** A cadet sees ONLY their own PUBLISHED results (withheld results were never published). */
 portalRouter.get(
   "/results",
   asyncHandler(async (req, res) => {
+    if (!(await unlocked(req.auth!.sessionId))) throw new HttpError(403, "ACCESS_KEY_REQUIRED", "Enter the result access key issued to you to view results");
     const cadet = await prisma.cadet.findUnique({ where: { userId: req.auth!.userId }, select: { id: true, academyNumber: true, fullName: true } });
     if (!cadet) throw notFound("No cadet record is linked to this account");
     const versions = await prisma.resultPublicationVersion.findMany({ where: { cadetId: cadet.id }, include: { publication: { include: { run: { select: { scopeLabel: true, state: true, version: true } } } } }, orderBy: { createdAt: "desc" } });
@@ -202,17 +231,19 @@ portalAdminRouter.post(
   "/:id/portal-account",
   requirePermission("users.manage", "cadet.update"),
   asyncHandler(async (req, res) => {
+    // Cadets sign in with Academy Number + date of birth (POST /auth/cadet-login). The account carries an unusable random
+    // password, so there is no staff-form credential and nothing derived from the DOB is stored.
     const temp = generateTemporaryPassword();
     const out = await prisma.$transaction(async (tx) => {
       const cadet = await tx.cadet.findUnique({ where: { id: req.params.id! } });
       if (!cadet) throw notFound("Cadet not found");
       if (cadet.userId) throw conflict("Cadet already has a portal account (use reset credentials)");
       const role = await tx.role.findUniqueOrThrow({ where: { code: "CADET" } });
-      const u = await tx.user.create({ data: { username: cadet.academyNumber.toLowerCase(), displayName: cadet.fullName, passwordHash: await hashPassword(temp), mustChangePassword: true, status: "PENDING_PASSWORD_CHANGE", roleAssignments: { create: [{ roleId: role.id, createdById: req.auth!.userId }] } } });
+      const u = await tx.user.create({ data: { username: cadet.academyNumber.toLowerCase(), displayName: cadet.fullName, passwordHash: await hashPassword(temp), mustChangePassword: false, status: "ACTIVE", roleAssignments: { create: [{ roleId: role.id, createdById: req.auth!.userId }] } } });
       await tx.cadet.update({ where: { id: cadet.id }, data: { userId: u.id } });
       await audit(req, { action: "cadet.portal_account_created", entityType: "Cadet", entityId: cadet.id, after: { username: u.username } }, tx);
       return u;
     });
-    res.status(201).json({ username: out.username, temporaryPassword: temp });
+    res.status(201).json({ username: out.username, signIn: "Academy Number + date of birth at the Cadet portal" });
   }),
 );

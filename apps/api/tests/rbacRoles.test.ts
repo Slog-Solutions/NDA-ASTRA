@@ -3,7 +3,7 @@ import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, roleCombinationProblems } fr
 import { prisma } from "../src/db.js";
 import { applyRoleMigration, grantRoleToUser, planRoleMigration } from "../src/services/rbacMigration.js";
 import { assertNotLastSuperAdmin } from "../src/services/roleGuard.js";
-import { bootRbac, login, makeFixture, makeUser, type Fixture } from "./helpers.js";
+import { bootRbac, login, makeFixture, makeUser, PW, tag, type Fixture } from "./helpers.js";
 
 type S = Awaited<ReturnType<typeof login>>;
 let fx: Fixture, sup: S, ia: S;
@@ -30,7 +30,8 @@ describe("default role matrix (what a fresh install gets)", () => {
     expect(hasAny("RESULT_ADMIN", /^(academic\.manage|subject\.manage|cadet\.(create|update|import|status_change|view_sensitive)|faculty\.(manage|assign)|class\.allocate|users\.|roles\.|sessions\.|backups\.|settings\.manage|audit\.read$|reports\.academic)/)).toEqual([]);
     expect(D.RESULT_ADMIN).toEqual(expect.arrayContaining(["audit.read_results", "settings.results"]));
     expect(Object.entries(D).filter(([, v]) => v.includes("cadet.view_sensitive")).map(([k]) => k)).toEqual(["SUPER_ADMIN"]);
-    for (const p of ["examination.manage", "examination.schedule", "marks.enter_admin", "marks.lock", "grading.configure", "results.compile", "results.publish", "results.issue_access_code", "academic.read", "cadet.read"]) expect(D.RESULT_ADMIN).toContain(p);
+    for (const p of ["examination.manage", "examination.schedule", "marks.enter_admin", "marks.lock", "grading.configure", "results.compile", "results.publish", "results.issue_access_code", "academic.lookup", "cadet.roster_lookup", "faculty.lookup"]) expect(D.RESULT_ADMIN).toContain(p);
+    for (const p of ["academic.read", "cadet.read", "subject.read", "faculty.read"]) expect(D.RESULT_ADMIN).not.toContain(p);
   });
   it("EXAM_ADMIN keeps the manual-allocation capability required by the client scope; instructors keep marks entry only for assigned work", () => {
     expect(D.EXAM_ADMIN).toContain("class.allocate");
@@ -148,6 +149,24 @@ describe("scoped audit, settings and reports (new default Result Admin / Instruc
       { action: "itest.scope.user", entityType: "User", entityId: fx.t, actorUsername: "itest" },
     ] });
   });
+  it("Result Admin gets reference lookups only: no registry, no full cadet profile, no faculty accounts", async () => {
+    const roster = await ra.get("/api/v1/cadets?pageSize=5");
+    expect(roster.status).toBe(200);
+    expect(roster.body.items.length).toBeGreaterThan(0);
+    for (const c of roster.body.items) {
+      expect(Object.keys(c).sort()).toEqual(["academyNumber", "currentClass", "fullName", "fullNameHindi", "id", "status"]);
+    }
+    const id = roster.body.items[0].id;
+    for (const u of [`/api/v1/cadets/${id}`, "/api/v1/cadets/stats", `/api/v1/documents/dossier/${id}`]) expect([u, (await ra.get(u)).status]).toEqual([u, 403]);
+    const fac = await ra.get("/api/v1/faculty?pageSize=3");
+    expect(fac.status).toBe(200);
+    for (const f of fac.body.items) expect(Object.keys(f).sort()).toEqual(["employeeNo", "fullName", "id"]);
+    expect((await ra.get("/api/v1/masters/academic-streams?pageSize=3")).status).toBe(200);
+    expect((await ra.get("/api/v1/masters/subjects?pageSize=3")).status).toBe(200);
+    expect((await ra.get("/api/v1/masters/classes?pageSize=3")).status).toBe(200);
+    expect((await ra.post("/api/v1/masters/academic-streams", { code: "ZZ", name: "x" })).status).toBe(403);
+    expect((await ra.get("/api/v1/faculty/accounts")).status).not.toBe(200);
+  });
   it("Result Admin sees result-related audit events only; security events, backups and general settings are refused", async () => {
     const r = await ra.get(`/api/v1/admin/audit-events?q=itest.scope&pageSize=50`);
     expect(r.status).toBe(200);
@@ -221,9 +240,109 @@ describe("role-specific dashboard data and global search", () => {
     expect(Object.values(r.assessments.byStatus).reduce((a: number, b: any) => a + b, 0)).toBe(total);
   });
   it("global search respects permissions: a cadet account finds nothing; Result Admin cannot find subjects/streams by default scope rules", async () => {
-    const cad = await login((await makeUser("CADET", fx.t, "rbSrchCad")).username);
+    const { cadetPortalLogin } = await import("./helpers.js");
+    const cad = await cadetPortalLogin(sup, fx.cadets[1]!.id);
     const r = await cad.get(`/api/v1/search?q=${encodeURIComponent("ITEST")}`);
     expect(r.status === 200 ? r.body.results : []).toEqual([]); // refused outright or empty — never other cadets
     expect((await sup.get(`/api/v1/search?q=ITEST`)).body.results.length).toBeGreaterThan(0);
+  });
+});
+
+describe("portal-bound sign-in and cadet login", () => {
+  it("selected portal is verified against real roles and a mismatch leaves no session", async () => {
+    const { default: request } = await import("supertest");
+    const { app } = await import("./helpers.js");
+    const ia = await makeUser("INSTRUCTOR_ADMIN", tag(), "pbIA");
+    const attempt = async (portal: string) => {
+      const a = request.agent(app);
+      const res = await a.post("/api/v1/auth/login").send({ username: ia.username, password: PW, portal });
+      return { res, me: await a.get("/api/v1/auth/me") };
+    };
+    const bad = await attempt("SUPER_ADMIN");
+    expect(bad.res.status).toBe(403);
+    expect(bad.res.body.error.code).toBe("PORTAL_MISMATCH");
+    expect(bad.me.status).toBe(401);
+    expect((await attempt("RESULT_ADMIN")).res.status).toBe(403);
+    expect((await attempt("STAFF")).res.status).toBe(403); // primary-portal accounts must use their own portal
+    expect((await attempt("INSTRUCTOR_ADMIN")).res.status).toBe(200);
+  });
+
+  it("cadet signs in with Academy Number + DOB only; cadet accounts are refused on the staff form", async () => {
+    const { default: request } = await import("supertest");
+    const { app, cadetPortalLogin } = await import("./helpers.js");
+    const f = await makeFixture();
+    const admin = await login((await makeUser("SUPER_ADMIN", tag(), "pbSA")).username);
+    const s = await cadetPortalLogin(admin, f.cadets[0]!.id, "2006-03-09");
+    expect(s.me.user.roles).toEqual(["CADET"]);
+    expect((await s.get("/api/v1/cadets")).status).toBe(403);
+    expect((await s.get("/api/v1/admin/users")).status).toBe(403);
+    const c = await prisma.cadet.findUniqueOrThrow({ where: { id: f.cadets[0]!.id } });
+    const iso = c.dateOfBirth!.toISOString().slice(0, 10);
+    const [y, m, d] = iso.split("-");
+    const post = (b: object) => request(app).post("/api/v1/auth/cadet-login").send(b);
+    expect((await post({ academyNumber: c.academyNumber.toLowerCase(), dateOfBirth: `${d}-${m}-${y}` })).status).toBe(200); // DD-MM-YYYY, case-insensitive number
+    const wrongDob = await post({ academyNumber: c.academyNumber, dateOfBirth: "01-01-1999" });
+    const wrongNum = await post({ academyNumber: `NOSUCH${tag()}`, dateOfBirth: `${d}-${m}-${y}` });
+    expect(wrongDob.status).toBe(401);
+    expect(wrongNum.status).toBe(401);
+    expect(wrongDob.body.error.message).toBe(wrongNum.body.error.message); // no enumeration
+    expect(JSON.stringify(wrongDob.body)).not.toContain(iso);
+    expect((await post({ academyNumber: c.academyNumber, dateOfBirth: "31-02-2006" })).status).toBe(401); // impossible date
+    // cadet account never signs in via the staff form
+    const staff = await request(app).post("/api/v1/auth/login").send({ username: s.me.user.username, password: "anything" });
+    expect(staff.status).toBe(401);
+    // staff accounts cannot use the cadet endpoint
+    expect((await post({ academyNumber: `staff.${tag()}`, dateOfBirth: "01-01-2000" })).status).toBe(401);
+  });
+});
+
+describe("result access keys", () => {
+  it("results stay locked until a single-use key is redeemed; wrong/used/revoked/expired keys fail; plaintext is never stored", async () => {
+    const { cadetPortalLogin } = await import("./helpers.js");
+    await prisma.resultAccessAttempt.deleteMany({}); // isolated test database only (guarded by setup-db-guard)
+    const f = await makeFixture();
+    const adm = await login((await makeUser("RESULT_ADMIN", tag(), "kRA")).username);
+    const cad = await cadetPortalLogin(sup, f.cadets[0]!.id, "2006-03-09", false);
+    const locked = await cad.get("/api/v1/portal/results");
+    expect(locked.status).toBe(403);
+    expect(locked.body.error.code).toBe("ACCESS_KEY_REQUIRED");
+    expect((await cad.get("/api/v1/portal/profile")).body.resultsUnlocked).toBe(false);
+
+    const issued = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], validDays: 3 })).body.issued[0];
+    const row = await prisma.resultAccessCode.findFirstOrThrow({ where: { cadetId: f.cadets[0]!.id, revokedAt: null } });
+    expect(JSON.stringify(row)).not.toContain(issued.key.replace(/-/g, ""));
+    expect((await cad.post("/api/v1/portal/redeem", { key: "AAAA-BBBB-CCCC" })).body.error.code).toBe("INVALID_ACCESS_KEY");
+    expect((await cad.post("/api/v1/portal/redeem", { key: issued.key.toLowerCase() })).status).toBe(200);
+    expect((await cad.get("/api/v1/portal/results")).status).toBe(200);
+    expect((await cad.get("/api/v1/portal/profile")).body.resultsUnlocked).toBe(true);
+    expect((await cad.post("/api/v1/portal/redeem", { key: issued.key })).status).toBe(400); // single use
+
+    // a fresh sign-in is locked again
+    const again = await cadetPortalLogin(sup, f.cadets[0]!.id, "2006-03-09", false);
+    expect((await again.get("/api/v1/portal/results")).status).toBe(403);
+
+    // reissue withdraws the earlier unused key; revoke and expiry also fail
+    const k1 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0].key;
+    const k2 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0];
+    expect((await again.post("/api/v1/portal/redeem", { key: k1 })).status).toBe(400);
+    const id2 = (await prisma.resultAccessCode.findFirstOrThrow({ where: { cadetId: f.cadets[0]!.id, usedAt: null, revokedAt: null } })).id;
+    expect((await adm.post(`/api/v1/result-access/keys/${id2}/revoke`)).status).toBe(200);
+    expect((await again.post("/api/v1/portal/redeem", { key: k2.key })).status).toBe(400);
+    const k3 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0].key;
+    await prisma.resultAccessCode.updateMany({ where: { cadetId: f.cadets[0]!.id, usedAt: null, revokedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await again.post("/api/v1/portal/redeem", { key: k3 })).status).toBe(400);
+
+    // staff-only: instructor admin and cadets cannot issue
+    const ia = await login((await makeUser("INSTRUCTOR_ADMIN", tag(), "kIA")).username);
+    expect((await ia.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).status).toBe(403);
+    expect((await cad.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).status).toBe(403);
+    expect((await adm.get("/api/v1/result-access/keys")).status).toBe(200);
+
+    // guessing is throttled: repeated failures lock further attempts even for a correct key
+    await prisma.resultAccessAttempt.deleteMany({});
+    const good = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0].key;
+    for (let i = 0; i < 5; i++) expect((await again.post("/api/v1/portal/redeem", { key: `WRONG-KEY-${i}${i}${i}` })).status).toBe(400);
+    expect((await again.post("/api/v1/portal/redeem", { key: good })).status).toBe(429);
+    await prisma.resultAccessAttempt.deleteMany({});
   });
 });

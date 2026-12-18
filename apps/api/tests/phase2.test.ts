@@ -5,7 +5,7 @@ import { acquireWriteGuard } from "../src/policies/marks.js";
 import { recoverInterruptedRuns } from "../src/services/resultEngine/compile.js";
 import { syncRbac } from "../src/services/rbac.js";
 import { formatIst, parseInstitutional } from "../src/utils/time.js";
-import { app, bootRbac, login, makeFixture, makeUser, tag, type Fixture } from "./helpers.js";
+import { app, bootRbac, cadetPortalLogin, login, makeFixture, makeUser, tag, type Fixture } from "./helpers.js";
 
 type S = Awaited<ReturnType<typeof login>>;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -21,7 +21,7 @@ interface Ready { f: Fixture; admin: S; principal: S; instA: S; instB: S; exam: 
 /** A class with 3 cadets whose marks (default 40/30/45 of 50) are SUBMITTED, plus a CONFIRMED policy. */
 async function ready(o: { marks?: (number | null)[]; absentFirst?: boolean; submit?: boolean } = {}): Promise<Ready> {
   const f = await makeFixture();
-  const admin = await login((await makeUser("RESULT_ADMIN", f.t, "admin")).username);
+  const admin = await login((await makeUser("SUPER_ADMIN", f.t, "admin")).username);
   const principal = await login((await makeUser("PRINCIPAL", f.t, "principal")).username);
   const exam = await login((await makeUser("EXAM_ADMIN", f.t, "exam")).username);
   const tech = await login((await makeUser("TECH_ADMIN", f.t, "tech")).username);
@@ -684,10 +684,7 @@ describe("publication keeps history", () => {
     const trans = (await r.admin.get(`/api/v1/results/${v1}/transitions`)).body.items.map((t: any) => t.toState);
     expect(trans.slice(-2)).toEqual(["PUBLISHED", "SUPERSEDED"]);
     // cadet portal: marks the old publication as superseded
-    const acct = await r.admin.post(`/api/v1/cadets/${r.f.cadets[0]!.id}/portal-account`, {});
-    const cad = await login(acct.body.username, acct.body.temporaryPassword);
-    await cad.post("/api/v1/auth/change-password", { currentPassword: acct.body.temporaryPassword, newPassword: "Cadet-Passw0rd!x9" });
-    const mine = (await (await login(acct.body.username, "Cadet-Passw0rd!x9")).get("/api/v1/portal/results")).body.results;
+    const mine = (await (await cadetPortalLogin(r.admin, r.f.cadets[0]!.id)).get("/api/v1/portal/results")).body.results;
     expect(mine.map((x: any) => [x.version, x.current, x.superseded])).toEqual([[2, true, false], [1, false, true]]);
   });
 });

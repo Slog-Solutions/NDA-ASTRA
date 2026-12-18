@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
-import { bootRbac, login, makeFixture, makeUser, type Fixture } from "./helpers.js";
+import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, type Fixture } from "./helpers.js";
 
 type S = Awaited<ReturnType<typeof login>>;
 let fx: Fixture, admin: S, inst: S, cad: S;
@@ -9,9 +9,9 @@ const A = "/api/v1/masters";
 beforeAll(async () => {
   await bootRbac();
   fx = await makeFixture();
-  admin = await login((await makeUser("RESULT_ADMIN", fx.t, "amAdmin")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", fx.t, "amAdmin")).username);
   inst = await login(fx.facultyA.username);
-  cad = await login((await makeUser("CADET", fx.t, "amCadet")).username);
+  cad = await cadetPortalLogin(admin, fx.cadets[0]!.id, "2006-03-09", false);
 });
 
 describe("departments", () => {

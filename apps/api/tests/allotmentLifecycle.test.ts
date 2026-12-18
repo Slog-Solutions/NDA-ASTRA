@@ -26,7 +26,7 @@ const confirm = (id: string) => exam.post(`${A}/rules/${id}/confirm`, { authorit
 beforeAll(async () => {
   await bootRbac();
   const f = await makeFixture();
-  admin = await login((await makeUser("RESULT_ADMIN", f.t, "alAdmin")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", f.t, "alAdmin")).username);
   exam = await login((await makeUser("EXAM_ADMIN", f.t, "alExam")).username);
   inst = await login(f.facultyA.username);
 });

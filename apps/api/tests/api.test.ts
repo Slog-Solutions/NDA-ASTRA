@@ -12,7 +12,7 @@ let tech: Awaited<ReturnType<typeof login>>;
 beforeAll(async () => {
   await bootRbac();
   fx = await makeFixture();
-  const a = await makeUser("RESULT_ADMIN", fx.t, "admin");
+  const a = await makeUser("SUPER_ADMIN", fx.t, "admin");
   const t = await makeUser("TECH_ADMIN", fx.t, "tech");
   admin = await login(a.username);
   tech = await login(t.username);

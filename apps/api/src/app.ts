@@ -4,6 +4,8 @@ import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
 import { requestId, attachAuth, csrfProtect, notFoundHandler, requireAuth, noStore } from "./middleware/index.js";
 import { errorHandler } from "./http.js";
+import { resultAccessRouter } from "./modules/resultAccess.js";
+import { HttpError } from "./http.js";
 import { authRouter } from "./modules/auth.js";
 import { adminRouter } from "./modules/admin.js";
 import { cadetsRouter } from "./modules/cadets.js";
@@ -63,6 +65,14 @@ export function createApp() {
   mount("/auth", authRouter);
   // SECURITY: every business route requires a session with no pending password change.
   for (const b of BASES) app.use(b, requireAuth);
+  // A cadet-only session reaches nothing but its own portal: no staff endpoint is addressable, whatever its permissions.
+  for (const b of BASES) {
+    app.use(b, (req, _res, next) => {
+      const roles = req.auth?.roles ?? [];
+      if (roles.includes("CADET") && !/^\/api(\/v1)?\/(portal|health)(\/|\?|$)/.test(req.originalUrl)) return next(new HttpError(403, "CADET_BOUNDARY", "This account can only use the cadet portal"));
+      next();
+    });
+  }
 
   mount("/admin", adminRouter, backupsRouter, integrationsRouter, securityEventsRouter);
   mount("/cadets", cadetImportRouter, cadetMediaRouter, portalAdminRouter, cadetsRouter);
@@ -87,6 +97,7 @@ export function createApp() {
   mount("/reports", reportsRouter);
   mount("/documents", documentsRouter);
   mount("/portal", portalRouter);
+  mount("/result-access", resultAccessRouter);
   mount("/dashboard", dashboardMetricsRouter, dashboardRouter);
   mount("/notifications", notificationsRouter);
   mount("/search", searchRouter);

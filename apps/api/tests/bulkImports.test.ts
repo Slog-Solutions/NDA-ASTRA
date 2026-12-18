@@ -9,8 +9,8 @@ beforeAll(async () => {
   await bootRbac();
   f = await makeFixture();
   t = f.t;
-  admin = await login((await makeUser("RESULT_ADMIN", t, "impAdmin")).username);
-  admin2 = await login((await makeUser("RESULT_ADMIN", t, "impAdmin2")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", t, "impAdmin")).username);
+  admin2 = await login((await makeUser("SUPER_ADMIN", t, "impAdmin2")).username);
   inst = await login(f.facultyA.username);
   deptCode = `ITD-${t}`;
   subjCode = (await prisma.subject.findUniqueOrThrow({ where: { id: f.subject.id } })).code;

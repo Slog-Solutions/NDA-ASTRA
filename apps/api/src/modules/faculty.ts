@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { asyncHandler, badRequest, conflict, notFound, pageQuery, paged, parse } from "../http.js";
-import { requirePermission } from "../middleware/index.js";
+import { requireAnyPermission, requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 
 export const facultyRouter = Router();
@@ -22,9 +22,16 @@ const facultyBody = z.object({
 
 facultyRouter.get(
   "/",
-  requirePermission("faculty.read"),
+  requireAnyPermission("faculty.read", "faculty.lookup"),
   asyncHandler(async (req, res) => {
     const q = parse(pageQuery, req.query);
+    if (!req.auth!.permissions.has("faculty.read")) {
+      // Reference lookup only: names and numbers, nothing from the registry (no account, department or workload data).
+      const lw: any = q.q ? { OR: [{ fullName: { contains: q.q, mode: "insensitive" } }, { employeeNo: { contains: q.q, mode: "insensitive" } }] } : {};
+      lw.active = true;
+      const [rows, n] = await Promise.all([prisma.faculty.findMany({ where: lw, orderBy: { fullName: "asc" }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, select: { id: true, fullName: true, employeeNo: true } }), prisma.faculty.count({ where: lw })]);
+      return void res.json(paged(rows, n, q.page, q.pageSize));
+    }
     const where: any = q.q ? { OR: [{ fullName: { contains: q.q, mode: "insensitive" } }, { employeeNo: { contains: q.q, mode: "insensitive" } }] } : {};
     const [items, total] = await Promise.all([
       prisma.faculty.findMany({

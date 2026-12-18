@@ -116,8 +116,35 @@ function pgDump(): Promise<Buffer> {
   });
 }
 
+/** Identity of this API process; a RUNNING backup belongs to exactly one live process. */
+export const INSTANCE_ID = crypto.randomUUID();
+export const HEARTBEAT_MS = 10_000;
+export const STALE_AFTER_MS = 90_000;
+
+/**
+ * A RUNNING record with no recent heartbeat has lost its owner (crash, restart, kill). It is marked FAILED with the reason and
+ * kept as history; a backup that is still alive (fresh heartbeat, any process) is never touched.
+ */
+export async function reconcileAbandonedBackups(): Promise<number> {
+  const cutoff = new Date(Date.now() - STALE_AFTER_MS);
+  const stale = await prisma.backupRecord.findMany({ where: { state: "RUNNING", OR: [{ heartbeatAt: { lt: cutoff } }, { heartbeatAt: null, startedAt: { lt: cutoff } }] } });
+  let n = 0;
+  for (const r of stale) {
+    const res = await prisma.backupRecord.updateMany({ where: { id: r.id, state: "RUNNING" }, data: { state: "FAILED", finishedAt: new Date(), error: `Abandoned: the process running this backup stopped (last sign of life ${(r.heartbeatAt ?? r.startedAt).toISOString()})` } });
+    n += res.count;
+  }
+  return n;
+}
+
+export async function activeBackup() {
+  await reconcileAbandonedBackups();
+  return prisma.backupRecord.findFirst({ where: { state: "RUNNING" } });
+}
+
 export async function runBackup(kind: "MANUAL" | "SCHEDULED", requestedById?: string) {
-  const rec = await prisma.backupRecord.create({ data: { kind, state: "RUNNING", requestedById, encrypted: true } });
+  const rec = await prisma.backupRecord.create({ data: { kind, state: "RUNNING", requestedById, encrypted: true, heartbeatAt: new Date(), ownerInstance: INSTANCE_ID } });
+  const beat = setInterval(() => void prisma.backupRecord.updateMany({ where: { id: rec.id, state: "RUNNING" }, data: { heartbeatAt: new Date() } }).catch(() => undefined), HEARTBEAT_MS);
+  beat.unref?.();
   try {
     await fs.mkdir(backupDir(), { recursive: true });
     const usePgDump = !!process.env.PG_DUMP_PATH;
@@ -133,6 +160,8 @@ export async function runBackup(kind: "MANUAL" | "SCHEDULED", requestedById?: st
   } catch (e) {
     await prisma.backupRecord.update({ where: { id: rec.id }, data: { state: "FAILED", finishedAt: new Date(), error: (e as Error).message.slice(0, 500) } });
     throw e;
+  } finally {
+    clearInterval(beat);
   }
 }
 

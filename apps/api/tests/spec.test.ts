@@ -12,7 +12,7 @@ const del = (s: S, url: string) => s.agent.delete(url).set("X-CSRF-Token", s.csr
 beforeAll(async () => {
   await bootRbac();
   fx = await makeFixture();
-  admin = await login((await makeUser("RESULT_ADMIN", fx.t, "admin")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", fx.t, "admin")).username);
   exam = await login((await makeUser("EXAM_ADMIN", fx.t, "exam")).username);
   tech = await login((await makeUser("TECH_ADMIN", fx.t, "tech")).username);
   monitor = await login((await makeUser("OFFICIAL_MONITOR", fx.t, "monitor")).username);

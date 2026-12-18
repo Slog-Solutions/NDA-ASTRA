@@ -4,7 +4,7 @@ import { prisma } from "../db.js";
 import { asyncHandler, conflict, HttpError, notFound, parse } from "../http.js";
 import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
-import { applyRetention, runBackup, verifyBackup } from "../services/backup.js";
+import { activeBackup, applyRetention, runBackup, verifyBackup } from "../services/backup.js";
 import { generateTemporaryPassword, hashPassword } from "../security/password.js";
 import { ADAPTERS } from "../integrations/adapters.js";
 
@@ -26,7 +26,7 @@ backupsRouter.post(
   "/backups",
   requirePermission("backups.execute"),
   asyncHandler(async (req, res) => {
-    if (await prisma.backupRecord.findFirst({ where: { state: "RUNNING", startedAt: { gt: new Date(Date.now() - 30 * 60_000) } } })) throw conflict("A backup is already running");
+    if (await activeBackup()) throw conflict("A backup is already running"); // abandoned rows are reconciled first, so a dead job never blocks a new one
     const rec = await runBackup("MANUAL", req.auth!.userId);
     await audit(req, { action: "backup.executed", entityType: "BackupRecord", entityId: rec.id, after: { sha256: rec.sha256, verified: !!rec.verifiedAt } });
     res.status(201).json(ser(rec));

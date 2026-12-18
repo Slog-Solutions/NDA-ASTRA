@@ -14,12 +14,15 @@ import { useAuth } from "../../../context/AuthContext";
 
 interface DashboardPageProps {
   roleTitle?: string;
+  /** Composition: super = unified overview; academic / results = that workspace only; omitted = permission-shaped (specialised roles). */
+  variant?: "super" | "academic" | "results";
 }
 
-export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
+export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle, variant }) => {
   const { permissions } = useAuth();
-  const canSeeResults = permissions.includes("results.review") || permissions.includes("results.compile") || permissions.includes("reports.view");
-  const canSeeExams = permissions.includes("examination.read");
+  const canSeeResults = variant !== "academic" && (permissions.includes("results.review") || permissions.includes("results.compile") || permissions.includes("reports.view"));
+  const canSeeExams = variant !== "academic" && permissions.includes("examination.read");
+  const showKpis = variant !== "academic" && variant !== "results";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -116,10 +119,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
               <WelcomeBanner />
 
               {/* Role workspace: derived from the user's permissions */}
-              <RoleWorkspaces />
+              <RoleWorkspaces only={variant === "academic" ? "academic" : variant === "results" ? "results" : undefined} />
 
-              {/* Four Academic KPI Metric Cards */}
-              <DashboardKpiGrid kpis={data?.kpis} />
+              {/* Registry KPI cards: unified/legacy overviews only (the focused workspaces carry their own figures) */}
+              {showKpis && <DashboardKpiGrid kpis={data?.kpis} />}
 
               {/* Middle Section: Performance Overview + Result Compilation Status */}
               {canSeeResults && (

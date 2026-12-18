@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
-import { bootRbac, login, makeFixture, makeUser, PW, type Fixture } from "./helpers.js";
+import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, PW, type Fixture } from "./helpers.js";
 
 /**
  * Record-level scope and privilege regression. Proves that data outside a user's assigned scope is not reachable through
@@ -12,17 +12,14 @@ let fx: Fixture, other: Fixture, admin: S, principal: S, tech: S, instA: S, inst
 const api = "/api/v1";
 
 async function cadetSession(adminS: S, cadetId: string) {
-  const r = await adminS.post(`${api}/cadets/${cadetId}/portal-account`, {});
-  const s0 = await login(r.body.username, r.body.temporaryPassword);
-  await s0.post(`${api}/auth/change-password`, { currentPassword: r.body.temporaryPassword, newPassword: PW });
-  return login(r.body.username, PW);
+  return cadetPortalLogin(adminS, cadetId);
 }
 
 beforeAll(async () => {
   await bootRbac();
   fx = await makeFixture();
   other = await makeFixture(); // a second class with its own instructor — "outside scope" for fx's instructors
-  admin = await login((await makeUser("RESULT_ADMIN", fx.t, "sAdmin")).username);
+  admin = await login((await makeUser("SUPER_ADMIN", fx.t, "sAdmin")).username);
   principal = await login((await makeUser("PRINCIPAL", fx.t, "sPrincipal")).username);
   tech = await login((await makeUser("TECH_ADMIN", fx.t, "sTech")).username);
   instA = await login(fx.facultyA.username);

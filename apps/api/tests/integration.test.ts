@@ -33,7 +33,7 @@ describe("allotment API", () => {
   async function setup() {
     const f = await makeFixture();
     const cls = await prisma.classGroup.findUniqueOrThrow({ where: { id: f.cls.id }, include: { semester: true } });
-    const admin = await login((await makeUser("RESULT_ADMIN", f.t, "alot-admin")).username);
+    const admin = await login((await makeUser("SUPER_ADMIN", f.t, "alot-admin")).username);
     const exam = await login((await makeUser("EXAM_ADMIN", f.t, "alot-exam")).username);
     // cadets of the fixture belong to the course; remove their class so the engine has work to do
     for (const c of f.cadets) await prisma.cadet.update({ where: { id: c.id }, data: { courseId: cls.courseId, status: "ACTIVE" } });
@@ -108,7 +108,7 @@ describe("allotment API", () => {
 describe("faculty records persist every field", () => {
   it("creates with all fields, rejects duplicates, edits, and records an audit trail", async () => {
     const t = tag();
-    const admin = await login((await makeUser("RESULT_ADMIN", t, "fac-admin")).username);
+    const admin = await login((await makeUser("SUPER_ADMIN", t, "fac-admin")).username);
     const dept = await prisma.department.create({ data: { code: `D-${t}`, name: `Dept ${t}`, isDemo: true } });
     const body = { fullName: `ITEST Faculty ${t}`, employeeNo: `EMP-${t}`, rank: "Major", designation: "Assistant Professor", email: `f${t}@example.invalid`, phone: "000", qualifications: "M.Sc.", specialization: "Testing", departmentIds: [dept.id] };
     const c = await admin.post("/api/v1/faculty", body);

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { asyncHandler, badRequest, conflict, HttpError, notFound, pageQuery, paged, parse } from "../http.js";
-import { requirePermission } from "../middleware/index.js";
+import { requireAnyPermission, requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { decryptField, encryptField } from "../security/crypto.js";
 import { assertCadetInScope, cadetScopeWhere } from "../policies/cadetScope.js";
@@ -69,10 +69,21 @@ async function scopedWhere(req: import("express").Request, q: z.infer<typeof fil
 
 cadetsRouter.get(
   "/",
-  requirePermission("cadet.read"),
+  requireAnyPermission("cadet.read", "cadet.roster_lookup"),
   asyncHandler(async (req, res) => {
     const q = parse(filters, req.query);
     const where = await scopedWhere(req, q);
+    if (!req.auth!.permissions.has("cadet.read")) {
+      // Examination roster lookup: identity-free projection only.
+      const [rows, n] = await Promise.all([
+        prisma.cadet.findMany({
+          where, select: { id: true, academyNumber: true, fullName: true, fullNameHindi: true, status: true, allocations: { where: { toDate: null }, select: { classGroup: { select: { code: true, name: true } } }, take: 1 } },
+          orderBy: [{ academyNumber: "asc" }, { id: "asc" }], skip: (q.page - 1) * q.pageSize, take: q.pageSize,
+        }),
+        prisma.cadet.count({ where }),
+      ]);
+      return void res.json(paged(rows.map(({ allocations, ...c }) => ({ ...c, currentClass: allocations[0]?.classGroup ?? null })), n, q.page, q.pageSize));
+    }
     const [items, total] = await Promise.all([
       prisma.cadet.findMany({
         where, select: { ...listItem, allocations: { where: { toDate: null }, select: { classGroup: { select: { code: true, name: true } } }, take: 1 } },

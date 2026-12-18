@@ -22,15 +22,19 @@ import { ReportsAnalyticsPage } from "./pages/ReportsAnalyticsPage";
 import { DocumentsRegistersPage } from "./pages/DocumentsRegistersPage";
 import { CadetPortalPage } from "./pages/CadetPortalPage";
 import { AdministrationPage } from "./pages/AdministrationPage";
+import { ResultAuditPage } from "./features/resultOps/ResultAuditPage";
+import { ResultSettingsPage } from "./features/resultOps/ResultSettingsPage";
 import { resolveLandingRoute } from "./lib/rbac";
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
   requiredPermission?: string;
   anyPermissions?: string[];
+  /** Account must hold at least one of these roles (portal boundary: a role-bound page is never rendered for another role). */
+  roles?: string[];
   allowWhenMustChangePassword?: boolean;
-}> = ({ children, requiredPermission, anyPermissions, allowWhenMustChangePassword = false }) => {
-  const { isAuthenticated, isLoading, mustChangePassword, permissions } = useAuth();
+}> = ({ children, requiredPermission, anyPermissions, roles, allowWhenMustChangePassword = false }) => {
+  const { isAuthenticated, isLoading, mustChangePassword, permissions, user } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -52,6 +56,10 @@ const ProtectedRoute: React.FC<{
     return <Navigate to="/change-password" replace />;
   }
 
+  if (roles && roles.length > 0 && !roles.some((r) => user?.roles.includes(r))) {
+    return <Navigate to="/access-denied" replace />;
+  }
+
   if (requiredPermission && !permissions.includes(requiredPermission)) {
     return <Navigate to="/access-denied" replace />;
   }
@@ -61,6 +69,14 @@ const ProtectedRoute: React.FC<{
   }
 
   return <>{children}</>;
+};
+
+/** Generic /dashboard: always resolve to the signed-in account's own canonical landing page. */
+const LandingRedirect: React.FC = () => {
+  const { user } = useAuth();
+  const target = resolveLandingRoute(user?.roles ?? []);
+  // Accounts with no canonical landing (custom roles) get the permission-shaped overview.
+  return target === "/dashboard" ? <DashboardPage /> : <Navigate to={target} replace />;
 };
 
 const AuthRedirect: React.FC = () => {
@@ -79,8 +95,6 @@ const AuthRedirect: React.FC = () => {
 };
 
 export const App: React.FC = () => {
-  const isDev = Boolean(import.meta.env.DEV);
-
   return (
     <BrowserRouter>
       <AuthProvider>
@@ -101,24 +115,6 @@ export const App: React.FC = () => {
           <Route path="/access-denied" element={<AccessDeniedPage />} />
           <Route path="/account-locked" element={<AccountLockedPage />} />
           <Route path="/service-unavailable" element={<ServiceUnavailablePage />} />
-
-          {/* Development Previews (Accessible in DEV only) */}
-          {isDev && (
-            <>
-              <Route path="/preview-dashboard" element={<DashboardPage />} />
-              <Route path="/preview-cadets" element={<CadetRegistryPage />} />
-              <Route path="/preview-academics" element={<AcademicSetupPage initialTab="subjects" />} />
-              <Route path="/preview-faculty" element={<FacultyManagementPage initialTab="directory" />} />
-              <Route path="/preview-examinations" element={<ExaminationsManagementPage initialTab="schedule" />} />
-              <Route path="/preview-marks" element={<MarksManagementPage initialTab="entry" />} />
-              <Route path="/preview-results" element={<ResultsGradingPage initialTab="overview" />} />
-              <Route path="/preview-moderation" element={<ModerationApprovalPage />} />
-              <Route path="/preview-reports" element={<ReportsAnalyticsPage />} />
-              <Route path="/preview-documents" element={<DocumentsRegistersPage />} />
-              <Route path="/preview-cadet-portal" element={<CadetPortalPage />} />
-              <Route path="/preview-admin" element={<AdministrationPage />} />
-            </>
-          )}
 
           {/* Operational Module: Cadet Registry */}
           <Route
@@ -286,11 +282,22 @@ export const App: React.FC = () => {
           <Route
             path="/cadet-portal"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["CADET"]}>
                 <CadetPortalPage />
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/cadet-portal/:section"
+            element={
+              <ProtectedRoute roles={["CADET"]}>
+                <CadetPortalPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route path="/result-audit" element={<ProtectedRoute requiredPermission="audit.read_results"><ResultAuditPage /></ProtectedRoute>} />
+          <Route path="/result-settings" element={<ProtectedRoute requiredPermission="settings.results"><ResultSettingsPage /></ProtectedRoute>} />
 
           {/* Operational Module: Administration */}
           <Route
@@ -310,43 +317,36 @@ export const App: React.FC = () => {
             }
           />
 
-          {/* Role-based Landing Routes */}
-          <Route
-            path="/dashboard"
-            element={
-              <ProtectedRoute>
-                <DashboardPage />
-              </ProtectedRoute>
-            }
-          />
+          {/* Canonical landing routes: each is bound to its own role; /dashboard resolves to the account's own landing page */}
+          <Route path="/dashboard" element={<ProtectedRoute><LandingRedirect /></ProtectedRoute>} />
           <Route
             path="/dashboard/super"
             element={
-              <ProtectedRoute>
-                <DashboardPage roleTitle="Super Administration Dashboard" />
+              <ProtectedRoute roles={["SUPER_ADMIN"]}>
+                <DashboardPage variant="super" roleTitle="Super Administration Dashboard" />
               </ProtectedRoute>
             }
           />
           <Route
             path="/dashboard/academic"
             element={
-              <ProtectedRoute>
-                <DashboardPage roleTitle="Academic Administration Dashboard" />
+              <ProtectedRoute roles={["INSTRUCTOR_ADMIN"]}>
+                <DashboardPage variant="academic" roleTitle="Academic Administration Dashboard" />
               </ProtectedRoute>
             }
           />
           <Route
             path="/dashboard/results"
             element={
-              <ProtectedRoute>
-                <DashboardPage roleTitle="Result Administration Dashboard" />
+              <ProtectedRoute roles={["RESULT_ADMIN"]}>
+                <DashboardPage variant="results" roleTitle="Result Administration Dashboard" />
               </ProtectedRoute>
             }
           />
           <Route
             path="/dashboard/examinations"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["EXAM_ADMIN"]}>
                 <DashboardPage roleTitle="Examination Administration Workspace" />
               </ProtectedRoute>
             }
@@ -354,7 +354,7 @@ export const App: React.FC = () => {
           <Route
             path="/dashboard/marks"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["INSTRUCTOR"]}>
                 <DashboardPage roleTitle="Instructor Marks Entry Workspace" />
               </ProtectedRoute>
             }
@@ -362,7 +362,7 @@ export const App: React.FC = () => {
           <Route
             path="/dashboard/course"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["HOF_OIC"]}>
                 <DashboardPage roleTitle="Head of Faculty / Course OIC Workspace" />
               </ProtectedRoute>
             }
@@ -370,7 +370,7 @@ export const App: React.FC = () => {
           <Route
             path="/dashboard/dcci"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["DCCI"]}>
                 <DashboardPage roleTitle="DCCI Directorate Portal" />
               </ProtectedRoute>
             }
@@ -378,7 +378,7 @@ export const App: React.FC = () => {
           <Route
             path="/dashboard/principal"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["PRINCIPAL"]}>
                 <DashboardPage roleTitle="Principal Executive Directorate" />
               </ProtectedRoute>
             }
@@ -386,7 +386,7 @@ export const App: React.FC = () => {
           <Route
             path="/dashboard/monitor"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["OFFICIAL_MONITOR"]}>
                 <DashboardPage roleTitle="Official Results Monitor" />
               </ProtectedRoute>
             }
@@ -394,15 +394,12 @@ export const App: React.FC = () => {
           <Route
             path="/dashboard/admin"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute roles={["TECH_ADMIN"]}>
                 <DashboardPage roleTitle="Technical System Administration" />
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/dashboard/cadet"
-            element={<Navigate to="/cadet-portal" replace />}
-          />
+          <Route path="/dashboard/cadet" element={<Navigate to="/cadet-portal" replace />} />
 
           {/* Institutional 404 Catch-all */}
           <Route path="*" element={<NotFoundPage />} />

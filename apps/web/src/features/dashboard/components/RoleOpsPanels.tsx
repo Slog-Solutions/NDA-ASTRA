@@ -125,11 +125,11 @@ export const ResultOpsPanel: React.FC = () => {
 };
 
 /** Chooses the workspaces from the signed-in user's PERMISSIONS (not role names), so delegated or custom roles behave correctly. */
-export const RoleWorkspaces: React.FC = () => {
+export const RoleWorkspaces: React.FC<{ only?: "academic" | "results" }> = ({ only }) => {
   const { permissions } = useAuth();
   const has = (p: string) => permissions.includes(p);
-  const academic = has("academic.manage") || has("class.allocate");
-  const result = has("marks.read_all") && (has("results.compile") || has("examination.manage"));
+  const academic = only !== "results" && (has("academic.manage") || has("class.allocate"));
+  const result = only !== "academic" && has("marks.read_all") && (has("results.compile") || has("examination.manage"));
   if (!academic && !result) return null;
   return <>{academic && <AcademicOpsPanel />}{result && <ResultOpsPanel />}</>;
 };
