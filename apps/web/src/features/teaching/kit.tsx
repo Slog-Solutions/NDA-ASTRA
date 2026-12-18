@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
-import { Users2, CalendarRange } from "lucide-react";
-import { NdaPageShell, NdaHero } from "../../components/NdaPageShell";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Users2, CalendarRange, IdCard, GraduationCap, Gauge, CalendarClock, ClipboardList, Wand2, History, LayoutDashboard, CalendarDays, Clock, DoorOpen, Cog, PencilRuler, Send, AlertTriangle } from "lucide-react";
+import { NdaPageShell, NdaHero, ModuleNavigation, type ModuleTabItem } from "../../components/NdaPageShell";
 import { apiRequest, errorMessage } from "../../lib/api";
 
 export const api = <T,>(url: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET", body?: unknown) =>
@@ -23,24 +23,25 @@ export const card = "bg-white rounded-xl border border-[#E8DDCE] shadow-[0_2px_8
 export const th = "text-left text-[11.5px] font-bold uppercase tracking-wide text-[#6B5B51] px-3 py-2 bg-[#FAF6EE] border-b border-[#E8DDCE] whitespace-nowrap";
 export const td = "px-3 py-2 text-[13px] border-b border-[#F0E6D8] align-middle";
 
-const PLANNING_TABS = [
-  { to: "/faculty", label: "Faculty Registry", end: true },
-  { to: "/teaching/eligibility", label: "Eligibility" },
-  { to: "/teaching/workload", label: "Workload" },
-  { to: "/teaching/availability", label: "Availability" },
-  { to: "/teaching/requirements", label: "Teaching Requirements" },
-  { to: "/teaching/allocation", label: "Automatic Allocation" },
-  { to: "/teaching/history", label: "Allocation History" },
+type NavTab = ModuleTabItem<string> & { end?: boolean };
+const PLANNING_TABS: NavTab[] = [
+  { id: "/faculty", label: "Faculty Registry", icon: IdCard, end: true },
+  { id: "/teaching/eligibility", label: "Eligibility", icon: GraduationCap },
+  { id: "/teaching/workload", label: "Workload", icon: Gauge },
+  { id: "/teaching/availability", label: "Availability", icon: CalendarClock },
+  { id: "/teaching/requirements", label: "Teaching Requirements", icon: ClipboardList },
+  { id: "/teaching/allocation", label: "Automatic Allocation", icon: Wand2 },
+  { id: "/teaching/history", label: "Allocation History", icon: History },
 ];
-const TIMETABLE_TABS = [
-  { to: "/timetable", label: "Overview", end: true },
-  { to: "/timetable/calendar", label: "Academic Calendar" },
-  { to: "/timetable/periods", label: "Teaching Periods" },
-  { to: "/timetable/rooms", label: "Rooms & Laboratories" },
-  { to: "/timetable/generate", label: "Generate Timetable" },
-  { to: "/timetable/editor", label: "Timetable Editor" },
-  { to: "/timetable/published", label: "Published Timetables" },
-  { to: "/timetable/history", label: "History & Conflicts" },
+const TIMETABLE_TABS: NavTab[] = [
+  { id: "/timetable", label: "Overview", icon: LayoutDashboard, end: true },
+  { id: "/timetable/calendar", label: "Academic Calendar", icon: CalendarDays },
+  { id: "/timetable/periods", label: "Teaching Periods", icon: Clock },
+  { id: "/timetable/rooms", label: "Rooms & Laboratories", icon: DoorOpen },
+  { id: "/timetable/generate", label: "Generate Timetable", icon: Cog },
+  { id: "/timetable/editor", label: "Timetable Editor", icon: PencilRuler },
+  { id: "/timetable/published", label: "Published Timetables", icon: Send },
+  { id: "/timetable/history", label: "History & Conflicts", icon: AlertTriangle },
 ];
 
 const SEM_KEY = "nda_teaching_semester";
@@ -79,14 +80,12 @@ export const Stat: React.FC<{ label: string; value: React.ReactNode; tone?: "goo
 /** One page frame for every teaching workspace: breadcrumb, hero, horizontal module navigation, and the remembered semester. */
 export const TeachingFrame: React.FC<{ module: "planning" | "timetable"; title: string; subtitle: string; crumb: string; semesters?: { list: Semester[]; value: string; onChange: (id: string) => void } | null; actions?: React.ReactNode; children: React.ReactNode }> = ({ module, title, subtitle, crumb, semesters, actions, children }) => {
   const tabs = module === "planning" ? PLANNING_TABS : TIMETABLE_TABS;
+  const navigate = useNavigate(); const { pathname } = useLocation();
+  const activeId = tabs.find((t) => (t.end ? pathname === t.id : pathname === t.id || pathname.startsWith(t.id + "/")))?.id ?? tabs[0]!.id;
   return (
     <NdaPageShell crumbs={[module === "planning" ? "Faculty Planning" : "Timetable Management", crumb]}>
       <NdaHero icon={module === "planning" ? <Users2 /> : <CalendarRange />} title={title} subtitle={subtitle} />
-      <nav aria-label={module === "planning" ? "Faculty planning sections" : "Timetable sections"} className="flex flex-wrap bg-white rounded-xl border border-[#E8DDCE] shadow-[0_2px_8px_rgba(61,13,25,0.06)] overflow-hidden">
-        {tabs.map((t) => (
-          <NavLink key={t.to} to={t.to} end={"end" in t ? t.end : false} className={({ isActive }) => `relative px-4 min-h-[44px] flex items-center text-[13px] border-r border-[#F0E6D8] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C5A059] ${isActive ? "bg-[#FAF6EE] text-[#7A1526] font-bold after:absolute after:bottom-0 after:inset-x-0 after:h-[3px] after:bg-[#7A1526]" : "text-[#5A4B42] hover:bg-[#FCF9F5]"}`}>{t.label}</NavLink>
-        ))}
-      </nav>
+      <ModuleNavigation tabs={tabs} activeTab={activeId} onSelectTab={(id) => navigate(id)} ariaLabel={module === "planning" ? "Faculty planning sections" : "Timetable sections"} />
       {(semesters || actions) && (
         <div className="flex flex-wrap items-end justify-between gap-3">
           {semesters ? (
