@@ -182,7 +182,7 @@ const KeyGate: React.FC<{ onUnlocked: () => void; title?: string }> = ({
 
           <p className="text-[11px] text-[#7A6451] dark:text-[#B8A99A] flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#7A1526] dark:text-[#E9C25A] shrink-0" />
-            Your Result Access Key remains valid across sessions until revoked or replaced by an authorized administrator (subject to final NDA credential policy).
+            Your Result Access Key is entered each time you sign in. A permanent or time-limited key can be used again on later visits until it expires, or is withdrawn or replaced by the Examination Branch. A legacy single-use key works once.
           </p>
         </div>
       </form>
