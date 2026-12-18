@@ -83,6 +83,8 @@ export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
 
 export const ROLE_CODES = [
+  "SUPER_ADMIN",
+  "INSTRUCTOR_ADMIN",
   "RESULT_ADMIN",
   "EXAM_ADMIN",
   "INSTRUCTOR",
@@ -96,6 +98,8 @@ export const ROLE_CODES = [
 export type RoleCode = (typeof ROLE_CODES)[number];
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
+  SUPER_ADMIN: "Super Admin",
+  INSTRUCTOR_ADMIN: "Instructor Admin",
   RESULT_ADMIN: "Result Admin",
   EXAM_ADMIN: "Exam Admin",
   INSTRUCTOR: "Instructor / Faculty",
@@ -111,18 +115,25 @@ const P = (...p: Permission[]) => p;
 
 /** Proposed defaults. Separation of duties: TECH_ADMIN has NO marks/results powers. */
 export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
-  RESULT_ADMIN: P(
-    "cadet.create", "cadet.read", "cadet.update", "cadet.view_sensitive", "cadet.status_change", "cadet.import",
+  /** Every permission. Mandatory separation of duties is enforced by actor identity in the services (requester ≠ approver, author ≠ confirmer …), never by role, so holding every permission does not bypass them. */
+  SUPER_ADMIN: [...ALL_PERMISSIONS],
+  /** Academic operations only. NO marks, grading, results, moderation, publication, reports of results, backups or privileged account management. */
+  INSTRUCTOR_ADMIN: P(
+    "cadet.create", "cadet.read", "cadet.update", "cadet.status_change", "cadet.import",
     "academic.read", "academic.manage", "subject.read", "subject.manage", "class.allocate",
     "faculty.read", "faculty.manage", "faculty.assign",
+    "examination.read",
+  ),
+  /** Examination and result processing. Academic masters are read-only reference data (no create/edit of cadets, faculty, subjects, curricula, classes). */
+  RESULT_ADMIN: P(
+    "cadet.read", "academic.read", "subject.read", "faculty.read",
     "examination.read", "examination.manage", "examination.schedule",
     "marks.read", "marks.read_all", "marks.enter_admin", "marks.correct", "marks.lock", "marks.unlock", "marks.resolve_absentee",
     "grading.read", "grading.configure",
     "results.compile", "results.review", "results.publish", "results.read_unpublished",
     "results.amend", "results.issue_access_code", "moderation.configure", "moderation.propose", "advisory.read", "lists.configure", "lists.generate",
     "reports.view", "reports.export", "reports.view_sensitive", "documents.generate", "documents.upload", "documents.download",
-    "users.read", "users.manage", "users.reset_credentials", "roles.assign", "sessions.manage",
-    "audit.read", "backups.read", "backups.execute", "settings.manage",
+    "audit.read", "settings.manage",
   ),
   EXAM_ADMIN: P(
     "cadet.read", "academic.read", "academic.manage", "subject.read", "subject.manage", "class.allocate",
@@ -271,4 +282,30 @@ export function visibleNavigation(granted: ReadonlySet<string>): NavGroup[] {
     ...g,
     items: g.items.filter((i) => !i.any || i.any.some((p) => granted.has(p))),
   })).filter((g) => g.items.length > 0);
+}
+
+/**
+ * Role combinations one account may NOT hold together. Derived from the separation-of-duties requirements
+ * (academic administration vs marks/results; independent moderation vs compilation/publication; technical
+ * administration without result powers; cadet accounts are portal-only). PROPOSED — NDA/owner to confirm.
+ */
+export const INCOMPATIBLE_ROLE_PAIRS: ReadonlyArray<readonly [RoleCode, RoleCode, string]> = [
+  ["INSTRUCTOR_ADMIN", "RESULT_ADMIN", "academic administration and marks/result processing must stay with different people"],
+  ["INSTRUCTOR_ADMIN", "PRINCIPAL", "academic administration and moderation authority must stay with different people"],
+  ["INSTRUCTOR_ADMIN", "DCCI", "academic administration and Board review must stay with different people"],
+  ["RESULT_ADMIN", "PRINCIPAL", "the compiler/publisher must not be the moderator"],
+  ["RESULT_ADMIN", "DCCI", "the compiler/publisher must not be the Board reviewer"],
+  ["PRINCIPAL", "DCCI", "Principal moderation and DCCI Board review are independent stages"],
+  ["TECH_ADMIN", "RESULT_ADMIN", "technical administration carries no marks/result powers"],
+  ["TECH_ADMIN", "INSTRUCTOR_ADMIN", "technical administration carries no academic-management powers"],
+  ["TECH_ADMIN", "PRINCIPAL", "technical administration carries no result powers"],
+  ["TECH_ADMIN", "DCCI", "technical administration carries no result powers"],
+];
+/** Returns the violated rule messages for a set of role codes (CADET may not be combined with anything). */
+export function roleCombinationProblems(codes: string[]): string[] {
+  const set = new Set(codes);
+  const out: string[] = [];
+  if (set.has("CADET") && set.size > 1) out.push("CADET is a portal-only role and cannot be combined with any other role");
+  for (const [a, b, why] of INCOMPATIBLE_ROLE_PAIRS) if (set.has(a) && set.has(b)) out.push(`${a} + ${b}: ${why}`);
+  return out;
 }

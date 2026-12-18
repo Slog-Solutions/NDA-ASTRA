@@ -8,6 +8,7 @@ import { audit } from "../services/audit.js";
 import { generateTemporaryPassword, hashPassword } from "../security/password.js";
 import { revokeAllUserSessions, revokeSession } from "../security/session.js";
 import { ipInCidr } from "../security/network.js";
+import { assertNotLastSuperAdmin, assertRoleCombination } from "../services/roleGuard.js";
 
 export const adminRouter = Router();
 
@@ -63,6 +64,7 @@ adminRouter.post(
     if (b.roleCodes.length) {
       if (!req.auth!.permissions.has("roles.assign")) throw forbidden("Assigning roles requires the roles.assign permission");
     }
+    assertRoleCombination(b.roleCodes);
     const roles = b.roleCodes.length ? await assertCanGrantRoles(req, b.roleCodes) : [];
     const temp = generateTemporaryPassword();
     const user = await prisma.$transaction(async (tx) => {
@@ -108,6 +110,7 @@ adminRouter.post(
     const u = await prisma.$transaction(async (tx) => {
       const cur = await tx.user.findUnique({ where: { id: req.params.id! } });
       if (!cur) throw notFound("User not found");
+      if (status === "DISABLED") await assertNotLastSuperAdmin(cur.id, tx);
       const u = await tx.user.update({ where: { id: cur.id }, data: { status, failedLoginCount: 0 }, select: userSelect });
       await audit(req, { action: status === "DISABLED" ? "user.disabled" : "user.reactivated", entityType: "User", entityId: cur.id, before: { status: cur.status }, after: { status }, reason }, tx);
       return u;
@@ -139,10 +142,12 @@ adminRouter.put(
   asyncHandler(async (req, res) => {
     const { roleCodes } = parse(z.object({ roleCodes: z.array(z.string()) }), req.body);
     if (req.params.id === req.auth!.userId) throw forbidden("You cannot change your own roles");
+    assertRoleCombination(roleCodes);
     const roles = roleCodes.length ? await assertCanGrantRoles(req, roleCodes) : [];
     const u = await prisma.$transaction(async (tx) => {
       const cur = await tx.user.findUnique({ where: { id: req.params.id! }, select: userSelect });
       if (!cur) throw notFound("User not found");
+      if (!roleCodes.includes("SUPER_ADMIN")) await assertNotLastSuperAdmin(cur.id, tx);
       await tx.userRoleAssignment.updateMany({ where: { userId: cur.id, revokedAt: null }, data: { revokedAt: new Date() } });
       for (const r of roles) await tx.userRoleAssignment.create({ data: { userId: cur.id, roleId: r.id, createdById: req.auth!.userId } });
       const after = await tx.user.findUnique({ where: { id: cur.id }, select: userSelect });
@@ -226,6 +231,7 @@ adminRouter.put(
     await prisma.$transaction(async (tx) => {
       const role = await tx.role.findUnique({ where: { id: req.params.id! }, include: { permissions: { include: { permission: true } } } });
       if (!role) throw notFound("Role not found");
+      if (role.code === "SUPER_ADMIN") throw conflict("The SUPER_ADMIN role always holds every permission and cannot be edited", undefined, "ROLE_FIXED");
       const before = role.permissions.map((p) => p.permission.code);
       const perms = await tx.permission.findMany({ where: { code: { in: permissions } } });
       await tx.rolePermission.deleteMany({ where: { roleId: role.id } });

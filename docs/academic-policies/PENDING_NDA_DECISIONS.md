@@ -74,3 +74,12 @@ Nothing below is an official NDA policy. Each item names what the software does 
 | # | Decision needed | Current behaviour / recommendation |
 |---|---|---|
 | 55 | May a **manual class reassignment exceed the capacity** that automatic allotment respects (`maxCapacity` of the allotment rule)? | **Existing behaviour (an implementation consequence, not an NDA-approved policy):** `POST /cadets/:id/allocate` checks cadet ACTIVE, class active, same course/year and a reason (≥3 chars) but does **not** check rule capacity, so a manual placement can push a class above `maxCapacity`; it is audited and the previous allocation is closed, not deleted. Automatic allotment counts such cadets as existing occupancy, so later runs will treat the class as full. **Recommended decision for the owner/NDA:** choose one of (a) keep unrestricted manual override with the reason as the audit trail, (b) warn but allow, or (c) refuse above capacity unless a privileged role supplies an override reason. Capacity is currently defined only on allotment rules, not on the class itself. Nothing is enforced until decided. |
+
+## Added in Phase A (role architecture)
+
+| # | Decision needed | Current behaviour / proposal |
+|---|---|---|
+| 56 | Who may view unmasked Aadhaar (`cadet.view_sensitive`) | Held only by SUPER_ADMIN in the new default matrix; INSTRUCTOR_ADMIN and restricted RESULT_ADMIN do not hold it. Owner to confirm whether INSTRUCTOR_ADMIN needs it for registration |
+| 57 | May RESULT_ADMIN perform Exam-Admin manual class reallocation? | Not in the default matrix (EXAM_ADMIN and INSTRUCTOR_ADMIN hold `class.allocate`). If NDA wants it, a narrow delegated permission is to be added — not unrestricted academic administration |
+| 58 | Whether Result Admin keeps `settings.manage` and `audit.read` | Kept for result-processing settings (absentee codes, compilation severities) and marks audit verification; user/session/backup powers were removed |
+| 59 | Final list of incompatible role combinations | Proposed in `@nda/permissions` (`INCOMPATIBLE_ROLE_PAIRS`); enforced on every role assignment |

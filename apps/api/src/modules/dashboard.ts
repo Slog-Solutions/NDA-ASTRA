@@ -95,7 +95,7 @@ dashboardRouter.get(
       id: req.auth?.userId ?? "",
       displayName: req.auth?.displayName ?? "",
       roles: userRoles,
-      primaryRole: primary === "RESULT_ADMIN" ? "Result Admin" : primary === "EXAM_ADMIN" ? "Exam Admin" : primary === "PRINCIPAL" ? "Principal" : primary === "INSTRUCTOR" ? "Instructor" : primary === "TECH_ADMIN" ? "Technical Admin" : primary === "DCCI" ? "DCCI" : "Authorized Officer",
+      primaryRole: primary === "SUPER_ADMIN" ? "Super Admin" : primary === "INSTRUCTOR_ADMIN" ? "Instructor Admin" : primary === "RESULT_ADMIN" ? "Result Admin" : primary === "EXAM_ADMIN" ? "Exam Admin" : primary === "PRINCIPAL" ? "Principal" : primary === "INSTRUCTOR" ? "Instructor" : primary === "TECH_ADMIN" ? "Technical Admin" : primary === "DCCI" ? "DCCI" : "Authorized Officer",
       academy: "National Defence Academy, Khadakwasla",
     };
 
