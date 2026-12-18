@@ -1156,7 +1156,7 @@ export const HomeAcademics: React.FC<{ courseLabel?: string | null }> = ({ cours
                 ? "Your term grades and SGPA/CGPA will appear here once published by the Examination Branch."
                 : d.results.unlocked
                 ? "Your authorized grade sheet and published semester summary are ready to inspect."
-                : "To protect cadet privacy, published results remain locked until you verify your single-use Result Access Key issued by the Examination Branch."}
+                : "To protect cadet privacy, published results remain locked until you verify the Result Access Key issued by the Examination Branch."}
             </p>
 
             {d.results.published && (
