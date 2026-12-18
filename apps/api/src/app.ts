@@ -25,6 +25,9 @@ import { backupsRouter, dashboardRouter, facultyLoginRouter, integrationsRouter 
 import { dashboardMetricsRouter } from "./modules/dashboardMetrics.js";
 import { notificationsRouter, searchRouter } from "./modules/notifications.js";
 import { allotmentRouter } from "./modules/allotment.js";
+import { teachingPlanRouter } from "./modules/teachingPlan.js";
+import { timetableRouter } from "./modules/timetable.js";
+import { portalAcademicRouter } from "./modules/portalAcademic.js";
 import { curriculumRouter, facultyClassRouter, securityEventsRouter } from "./modules/academicExtras.js";
 import { marksWorkRouter } from "./modules/marksWork.js";
 import { assessmentsRouter, schedulesRouter, subjectCreditsRouter, weightagesRouter } from "./modules/examinations.js";
@@ -96,7 +99,9 @@ export function createApp() {
   mount("/annexures", annexuresRouter);
   mount("/reports", reportsRouter);
   mount("/documents", documentsRouter);
-  mount("/portal", portalRouter);
+  mount("/portal", portalAcademicRouter, portalRouter);
+  mount("/teaching", teachingPlanRouter);
+  mount("/timetable", timetableRouter);
   mount("/result-access", resultAccessRouter);
   mount("/dashboard", dashboardMetricsRouter, dashboardRouter);
   mount("/notifications", notificationsRouter);

@@ -22,7 +22,7 @@
  * Ties always break on id, so identical inputs give identical output. No random numbers are used.
  */
 export interface Component { id: string; requirementId: string; classGroupId: string; subjectId: string; kind: "THEORY" | "PRACTICAL"; periods: number; mandatory: boolean }
-export interface TeacherInput { id: string; name: string; active: boolean; maxClassGroups: number | null; maxWeeklyPeriods: number | null; targetWeeklyPeriods: number | null; otherPeriods: number; freeSlots: number | null }
+export interface TeacherInput { id: string; name: string; active: boolean; maxClassGroups: number | null; maxWeeklyPeriods: number | null; targetWeeklyPeriods: number | null; otherPeriods: number; freeSlots: number | null; /** class groups the teacher already teaches outside this allocation (existing manual assignments) */ baseGroups?: string[] }
 export interface Eligibility { facultyId: string; subjectId: string; canTheory: boolean; canPractical: boolean; preference: number }
 export interface Pinned { componentId: string; facultyId: string }
 export interface AllocationInput { components: Component[]; teachers: TeacherInput[]; eligibility: Eligibility[]; pinned: Pinned[]; continuity: string[] /* `${facultyId}|${classGroupId}|${subjectId}` */ }
@@ -57,7 +57,7 @@ export function allocate(input: AllocationInput): AllocationResult {
   const owner = new Map<string, string>(); // componentId -> facultyId
   const pinnedSet = new Set<string>();
   const load = new Map<string, number>(teachers.map((t) => [t.id, 0]));
-  const groups = new Map<string, Map<string, number>>(teachers.map((t) => [t.id, new Map()])); // faculty -> classGroup -> count
+  const groups = new Map<string, Map<string, number>>(teachers.map((t) => [t.id, new Map((t.baseGroups ?? []).map((g) => [g, 1] as [string, number]))])); // faculty -> classGroup -> count
 
   const put = (c: Component, f: string) => { owner.set(c.id, f); load.set(f, load.get(f)! + c.periods); const g = groups.get(f)!; g.set(c.classGroupId, (g.get(c.classGroupId) ?? 0) + 1); };
   const take = (c: Component) => { const f = owner.get(c.id)!; owner.delete(c.id); load.set(f, load.get(f)! - c.periods); const g = groups.get(f)!; const n = (g.get(c.classGroupId) ?? 1) - 1; if (n <= 0) g.delete(c.classGroupId); else g.set(c.classGroupId, n); };
@@ -175,7 +175,7 @@ export function validateAssignments(input: Omit<AllocationInput, "pinned" | "con
   const cById = new Map(input.components.map((c) => [c.id, c]));
   const elig = new Map(input.eligibility.map((e) => [`${e.facultyId}|${e.subjectId}`, e]));
   const seen = new Set<string>();
-  const load = new Map<string, number>(); const grp = new Map<string, Set<string>>();
+  const load = new Map<string, number>(); const grp = new Map<string, Set<string>>(input.teachers.map((t) => [t.id, new Set(t.baseGroups ?? [])]));
   for (const a of assignments) {
     const c = cById.get(a.componentId), t = tById.get(a.facultyId);
     if (!c) { problems.push({ componentId: a.componentId, code: "UNKNOWN_COMPONENT", message: "Unknown teaching requirement" }); continue; }
@@ -186,7 +186,6 @@ export function validateAssignments(input: Omit<AllocationInput, "pinned" | "con
     if (!t.active) problems.push({ componentId: c.id, facultyId: t.id, code: "INACTIVE", message: `${t.name} is inactive` });
     else if (!e || !(c.kind === "THEORY" ? e.canTheory : e.canPractical)) problems.push({ componentId: c.id, facultyId: t.id, code: "NOT_ELIGIBLE", message: `${t.name} is not eligible for ${c.kind.toLowerCase()} teaching of this subject` });
     load.set(t.id, (load.get(t.id) ?? 0) + c.periods);
-    if (!grp.has(t.id)) grp.set(t.id, new Set());
     grp.get(t.id)!.add(c.classGroupId);
   }
   for (const [f, l] of load) {
