@@ -64,7 +64,7 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
     setSelectedPolicyId,
     isCompiling,
     handleRunCompilation,
-    handlePublishBatch,
+    handleAdvance,
     toastMessage,
     loadError,
     refresh,
@@ -152,7 +152,7 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
       {activeTab === "publication" && (
         <ResultPublicationView
           batches={batches}
-          onPublishBatch={handlePublishBatch}
+          onAdvance={handleAdvance}
         />
       )}
 

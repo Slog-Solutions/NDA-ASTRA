@@ -28,6 +28,7 @@ export interface AcademicScopeSelection {
   course: string;
   stream: string;
   semester: string;
+  classGroup: string;
   examType: string;
 }
 
@@ -77,6 +78,9 @@ export interface CompilationBatch {
   compiledBy: string;
   isPublished: boolean;
   publishedAt?: string;
+  /** Raw backend run state (COMPILED, UNDER_REVIEW, APPROVED, PUBLISHED …) — drives which lifecycle action is offered. */
+  rawState: string;
+  startedById?: string | null;
 }
 
 export interface CadetResultSummary {

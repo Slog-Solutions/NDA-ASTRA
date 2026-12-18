@@ -91,7 +91,7 @@ export const GradingPoliciesView: React.FC<GradingPoliciesViewProps> = ({ polici
                 </p>
               </div>
               <span className="text-xs text-[#5C4533] bg-[#EFE5D4] px-2.5 py-1 rounded-md font-semibold">
-                Passing: Grade {selectedPolicy.passingGrade}
+                Lowest passing grade: {selectedPolicy.passingGrade}
               </span>
             </div>
 

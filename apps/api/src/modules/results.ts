@@ -155,7 +155,8 @@ resultsRouter.get(
       prisma.resultCompilationRun.count({ where }),
     ]);
     const stats = await runStats(items.map((r) => r.id));
-    res.json(paged(items.map((r) => ({ ...runView(r), validation: summaryOf(r), stats: stats.get(r.id) })), total, q.page, q.pageSize));
+    const starters = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(items.map((r) => r.startedById).filter((x): x is string => !!x))] } }, select: { id: true, displayName: true } })).map((u) => [u.id, u.displayName]));
+    res.json(paged(items.map((r) => ({ ...runView(r), validation: summaryOf(r), stats: stats.get(r.id), startedByName: (r.startedById && starters.get(r.startedById)) || null })), total, q.page, q.pageSize));
   }),
 );
 

@@ -17,6 +17,7 @@ export interface ModerationRequest {
   reasonCategory: "RE_TOTALING" | "UNASSESSED_SECTION" | "MEDICAL_MAKEUP" | "BOARD_MODERATION";
   justification: string;
   requestedBy: string;
+  requestedById?: string;
   requestedAt: string;
   advisoryNotes?: string;
   status: ModerationDecision;

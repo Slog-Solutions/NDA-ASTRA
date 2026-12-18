@@ -34,20 +34,23 @@ export interface ResultsMasterOptions {
   courses: MasterOption[];
   streams: MasterOption[];
   semesters: MasterOption[];
+  classes: MasterOption[];
 }
 
 export async function fetchResultsMasterOptions(): Promise<ResultsMasterOptions> {
-  const [ayRes, coRes, stRes, semRes] = await Promise.all([
+  const [ayRes, coRes, stRes, semRes, clsRes] = await Promise.all([
     apiRequest<{ items?: MasterOption[] }>("/api/v1/masters/academic-years?pageSize=50"),
     apiRequest<{ items?: MasterOption[] }>("/api/v1/masters/courses?pageSize=50"),
     apiRequest<{ items?: MasterOption[] }>("/api/v1/masters/academic-streams?pageSize=50"),
     apiRequest<{ items?: MasterOption[] }>("/api/v1/masters/semesters?pageSize=50"),
+    apiRequest<{ items?: MasterOption[] }>("/api/v1/masters/classes?pageSize=200").catch(() => ({ items: [] as MasterOption[] })),
   ]);
   return {
     academicYears: ayRes.items ?? [],
     courses: coRes.items ?? [],
     streams: stRes.items ?? [],
     semesters: semRes.items ?? [],
+    classes: clsRes.items ?? [],
   };
 }
 
@@ -84,7 +87,9 @@ export async function fetchCompilationBatches(): Promise<CompilationBatch[]> {
     averageSgpa: r.stats?.averageSgpa ?? null,
     highestSgpa: r.stats?.highestSgpa ?? null,
     compiledAt: r.startedAtIst || (r.startedAt ? new Date(r.startedAt).toLocaleString() : "—"),
-    compiledBy: r.startedById ?? "System",
+    compiledBy: r.startedByName ?? "—",
+    rawState: r.state,
+    startedById: r.startedById ?? null,
     isPublished: r.state === "PUBLISHED",
     publishedAt: r.finishedAtIst || (r.finishedAt ? new Date(r.finishedAt).toLocaleString() : undefined),
   }));
@@ -100,7 +105,7 @@ export async function fetchGradingPolicies(): Promise<GradingPolicy[]> {
     status: v.status === "CONFIRMED" ? "Confirmed" : v.status === "RETIRED" ? "Retired" : "Draft",
     approvedBy: v.confirmedById ? `Confirmed (${v.confirmedAt ? new Date(v.confirmedAt).toLocaleDateString() : ""})` : undefined,
     approvedDate: v.confirmedAt ?? undefined,
-    passingGrade: (v.bands ?? []).find((b: any) => b.isPass)?.grade ?? "—",
+    passingGrade: ([...(v.bands ?? [])].filter((b: any) => b.isPass).sort((a: any, b: any) => Number(a.minPercent) - Number(b.minPercent))[0] as any)?.grade ?? "—",
     roundingRule:
       v.roundingMode === "DOWN" ? "FLOOR" : v.roundingMode === "UP" ? "CEIL" : "ROUND_HALF_UP",
     gradeBands: (v.bands ?? []).map((b: any) => ({
@@ -118,6 +123,7 @@ export async function validateCompilationScope(payload: {
   courseId?: string;
   streamId?: string;
   semesterId?: string;
+  classGroupId?: string;
   policyVersionId?: string;
 }): Promise<CompilationReadinessItem[]> {
   const clean: Record<string, string> = {};
@@ -125,6 +131,7 @@ export async function validateCompilationScope(payload: {
   if (payload.courseId) clean.courseId = payload.courseId;
   if (payload.streamId) clean.streamId = payload.streamId;
   if (payload.semesterId) clean.semesterId = payload.semesterId;
+  if (payload.classGroupId) clean.classGroupId = payload.classGroupId;
   if (payload.policyVersionId) clean.policyVersionId = payload.policyVersionId;
 
   const res = await apiRequest<{
@@ -169,6 +176,7 @@ export async function executeCompilation(payload: {
   courseId?: string;
   streamId?: string;
   semesterId?: string;
+  classGroupId?: string;
   policyVersionId?: string;
 }): Promise<any> {
   const clean: Record<string, unknown> = {
@@ -179,6 +187,7 @@ export async function executeCompilation(payload: {
   if (payload.courseId) clean.courseId = payload.courseId;
   if (payload.streamId) clean.streamId = payload.streamId;
   if (payload.semesterId) clean.semesterId = payload.semesterId;
+  if (payload.classGroupId) clean.classGroupId = payload.classGroupId;
   if (payload.policyVersionId) clean.policyVersionId = payload.policyVersionId;
 
   return await apiRequest("/api/v1/results", {
@@ -202,9 +211,8 @@ export async function fetchReconciliationDiscrepancies(): Promise<Reconciliation
   }));
 }
 
-export async function publishResultBatch(batchId: string): Promise<any> {
-  return await apiRequest(`/api/v1/results/${batchId}/advance`, {
-    method: "POST",
-    body: JSON.stringify({ to: "PUBLISHED", note: "Published via NDA Academic Command UI" }),
-  });
+export type AdvanceTarget = "UNDER_REVIEW" | "APPROVED" | "PUBLISHED" | "COMPILED";
+export async function advanceResultBatch(batchId: string, to: AdvanceTarget, note?: string): Promise<any> {
+  return await apiRequest(`/api/v1/results/${batchId}/advance`, { method: "POST", body: JSON.stringify({ to, ...(note ? { note } : {}) }) });
 }
+export const publishResultBatch = (batchId: string) => advanceResultBatch(batchId, "PUBLISHED", "Published via NDA Academic Command UI");

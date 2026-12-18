@@ -17,7 +17,8 @@ import {
   fetchResultsMasterOptions,
   validateCompilationScope,
   executeCompilation,
-  publishResultBatch,
+  advanceResultBatch,
+  type AdvanceTarget,
   ResultsMasterOptions,
 } from "../services/results.service";
 
@@ -38,6 +39,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     courses: [],
     streams: [],
     semesters: [],
+    classes: [],
   });
 
   const [scope, setScope] = useState<AcademicScopeSelection>({
@@ -45,6 +47,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     course: "",
     stream: "",
     semester: "",
+    classGroup: "",
     examType: "Semester Exam",
   });
   const [selectedPolicyId, setSelectedPolicyId] = useState<string>("");
@@ -112,6 +115,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
       courseId: scope.course || undefined,
       streamId: scope.stream || undefined,
       semesterId: scope.semester || undefined,
+      classGroupId: scope.classGroup || undefined,
       policyVersionId: selectedPolicyId || undefined,
     })
       .then((items) => {
@@ -132,7 +136,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     return () => {
       cancelled = true;
     };
-  }, [scope.academicYear, scope.course, scope.stream, scope.semester, selectedPolicyId]);
+  }, [scope.academicYear, scope.course, scope.stream, scope.semester, scope.classGroup, selectedPolicyId]);
 
   const handleScopeChange = (key: keyof AcademicScopeSelection, value: string) => {
     setScope((prev) => ({ ...prev, [key]: value }));
@@ -146,6 +150,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
         courseId: scope.course || undefined,
         streamId: scope.stream || undefined,
         semesterId: scope.semester || undefined,
+        classGroupId: scope.classGroup || undefined,
         policyVersionId: selectedPolicyId || undefined,
       });
       showToast("Result compilation completed and persisted.");
@@ -157,13 +162,14 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     }
   };
 
-  const handlePublishBatch = async (batchId: string) => {
+  const handleAdvance = async (batchId: string, to: AdvanceTarget) => {
+    const done: Record<AdvanceTarget, string> = { UNDER_REVIEW: "Result run sent for review.", APPROVED: "Result run approved.", PUBLISHED: "Result run published to the Cadet Portal.", COMPILED: "Result run returned." };
     try {
-      await publishResultBatch(batchId);
-      showToast("Result run published to Cadet Portal.");
+      await advanceResultBatch(batchId, to);
+      showToast(done[to]);
       await loadData();
     } catch (err) {
-      showToast(`Publication failed: ${errorMessage(err)}`);
+      showToast(`Could not complete this step: ${errorMessage(err)}`);
     }
   };
 
@@ -184,7 +190,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     loadError,
     sectionErrors,
     handleRunCompilation,
-    handlePublishBatch,
+    handleAdvance,
     toastMessage,
     showToast,
     refresh: loadData,

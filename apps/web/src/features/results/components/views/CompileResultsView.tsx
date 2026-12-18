@@ -43,7 +43,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
         <h3 className="text-xs font-semibold text-[#5C4533] uppercase tracking-wider mb-3">
           1. Target Academic Scope
         </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-[#7A6451] mb-1">Academic Year</label>
             <select
@@ -107,6 +107,23 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               ))}
             </select>
           </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-[#7A6451] mb-1" htmlFor="compile-class">Class</label>
+            <select
+              id="compile-class"
+              value={scope.classGroup}
+              onChange={(e) => onScopeChange("classGroup", e.target.value)}
+              className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
+            >
+              <option value="">All classes in scope</option>
+              {(masterOptions?.classes ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code || c.name || c.id}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -148,7 +165,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
                 </div>
                 <h4 className="text-xs font-bold text-[#2A1810] mb-1">{pol.name}</h4>
                 <div className="text-[11px] text-[#7A6451] space-y-0.5">
-                  <p>• Version: {pol.version} | Passing Grade: {pol.passingGrade}</p>
+                  <p>• Version: {pol.version} | Lowest passing grade: {pol.passingGrade}</p>
                   {pol.approvedBy && <p>• Ratified By: {pol.approvedBy} ({pol.approvedDate})</p>}
                 </div>
               </div>

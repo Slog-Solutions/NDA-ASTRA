@@ -44,6 +44,16 @@ describe("moderation policy gate", () => {
 });
 
 describe("adjustment proposal and review", () => {
+  it("serves a readable request workspace (names, not ids) and lists runs with the starter's name", async () => {
+    const d = await admin.get(`${M}/requests/${reqId}`);
+    expect(d.status).toBe(200);
+    expect(d.body.requestedByName).toMatch(/ITEST/); expect(d.body.run.scopeLabel).toBeTruthy();
+    expect(d.body.results.length).toBeGreaterThanOrEqual(3);
+    expect(d.body.results[0]).toMatchObject({ academyNumber: expect.stringContaining("ITEST"), subjectCode: expect.any(String) });
+    expect((await instA.get(`${M}/requests/${reqId}`)).status).toBe(403);
+    const runs = await admin.get("/api/v1/results?pageSize=50");
+    expect(runs.body.items.find((r: { id: string }) => r.id === runId).startedByName).toMatch(/ITEST/);
+  });
   it("captures original values, rejects duplicates and no-ops, links annexures", async () => {
     const ann = await upload(admin, "title=Evidence&category=MODERATION_EVIDENCE", PDF);
     expect(ann.status).toBe(201);

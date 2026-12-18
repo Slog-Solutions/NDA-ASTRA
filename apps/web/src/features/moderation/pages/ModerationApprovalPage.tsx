@@ -331,7 +331,7 @@ export const ModerationApprovalPage: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-[#F0E6D8]">
                   {pendingRequests.map((r) => {
-                    const isSelfRequest = user?.id === r.requestedBy;
+                    const isSelfRequest = user?.id === r.requestedById;
                     return (
                       <tr key={r.id} className="hover:bg-[#F8F0E2]">
                         <td className="py-3 px-4 font-mono text-xs font-bold text-[#7A1526]">{r.referenceNo}</td>
@@ -418,7 +418,7 @@ export const ModerationApprovalPage: React.FC = () => {
       {requestModalRunId && (
         <Overlay
           title="Raise Moderation Request"
-          subtitle={`Result Run: ${requestModalRunId}`}
+          subtitle={`Result run: ${eligibleRuns.find((x) => x.runId === requestModalRunId)?.scope ?? "selected run"}`}
           onClose={() => setRequestModalRunId(null)}
           footer={
             <>
@@ -461,9 +461,8 @@ export const ModerationApprovalPage: React.FC = () => {
       <ModerationDetailDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
-        request={selectedRequest}
-        onDecision={handleDecision}
-        isDeciding={isDeciding}
+        requestId={selectedRequest?.id ?? null}
+        onChanged={() => void refresh()}
       />
     </NdaPageShell>
   );

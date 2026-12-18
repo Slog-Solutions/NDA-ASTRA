@@ -47,7 +47,34 @@ moderationRouter.get(
   requirePermission("results.review"),
   asyncHandler(async (_req, res) => {
     const items = await prisma.moderationRequest.findMany({ include: { decisions: true, run: { select: { scopeLabel: true, state: true } } }, orderBy: { createdAt: "desc" }, take: 200 });
-    res.json({ items });
+    const names = await userNames(items.flatMap((i) => [i.requestedById, ...i.decisions.map((d) => d.deciderId)]));
+    res.json({ items: items.map((i) => ({ ...i, requestedByName: names.get(i.requestedById) ?? null, decisions: i.decisions.map((d) => ({ ...d, deciderName: names.get(d.deciderId) ?? null })) })) });
+  }),
+);
+
+const userNames = async (ids: (string | null | undefined)[]) => new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(ids.filter((x): x is string => !!x))] } }, select: { id: true, displayName: true } })).map((u) => [u.id, u.displayName]));
+
+/** One request with everything the moderation workspace needs: decisions, adjustments (readable), and the compiled subject results adjustments can target. */
+moderationRouter.get(
+  "/requests/:id",
+  requirePermission("results.review"),
+  asyncHandler(async (req, res) => {
+    const m = await prisma.moderationRequest.findUnique({ where: { id: req.params.id! }, include: { decisions: { orderBy: { at: "desc" } }, run: { select: { id: true, scopeLabel: true, state: true, version: true, snapshotHash: true } } } });
+    if (!m) throw notFound();
+    const adjustments = await prisma.moderationAdjustment.findMany({ where: { requestId: m.id }, orderBy: { proposedAt: "asc" } });
+    const results = await prisma.subjectResult.findMany({ where: { runId: m.runId }, include: { cadet: { select: { academyNumber: true, fullName: true } }, subject: { select: { code: true, name: true } } }, orderBy: [{ cadet: { academyNumber: "asc" } }, { subject: { code: "asc" } }] });
+    const names = await userNames([m.requestedById, ...m.decisions.map((d) => d.deciderId), ...adjustments.flatMap((a) => [a.proposedById, a.decidedById, a.appliedById])]);
+    const cadetOf = new Map(results.map((r) => [r.cadetId, r.cadet])); const subjectOf = new Map(results.map((r) => [r.subjectId, r.subject]));
+    res.json({
+      id: m.id, status: m.status, rationale: m.rationale, createdAt: m.createdAt, requestedById: m.requestedById, requestedByName: names.get(m.requestedById) ?? null, run: m.run,
+      decisions: m.decisions.map((d) => ({ id: d.id, decision: d.decision, detail: (d.detail as { text?: string } | null)?.text ?? null, deciderId: d.deciderId, deciderName: names.get(d.deciderId) ?? null, decidedAt: d.at })),
+      adjustments: adjustments.map((a) => ({
+        id: a.id, status: a.status, cadetId: a.cadetId, cadet: cadetOf.get(a.cadetId) ?? null, subjectId: a.subjectId, subject: subjectOf.get(a.subjectId) ?? null,
+        originalPercent: a.originalPercent === null ? null : Number(a.originalPercent), originalGrade: a.originalGrade, proposedPercent: Number(a.proposedPercent), appliedGrade: a.appliedGrade,
+        reason: a.reason, policyRef: a.policyRef, decisionNote: a.decisionNote, proposedById: a.proposedById, proposedByName: names.get(a.proposedById) ?? null, decidedByName: a.decidedById ? names.get(a.decidedById) ?? null : null, appliedByName: a.appliedById ? names.get(a.appliedById) ?? null : null,
+      })),
+      results: results.map((r) => ({ cadetId: r.cadetId, academyNumber: r.cadet.academyNumber, cadetName: r.cadet.fullName, subjectId: r.subjectId, subjectCode: r.subject.code, subjectName: r.subject.name, percent: r.percent === null ? null : Number(r.percent), grade: r.grade, incomplete: r.incomplete })),
+    });
   }),
 );
 
