@@ -15,8 +15,8 @@
  * Ties break on ids so identical input gives identical output; there is no randomness.
  */
 export interface PeriodDef { number: number; isBreak: boolean }
-export interface RoomDef { id: string; roomType: string; capacity: number }
-export interface SessionReq { id: string; classGroupId: string; subjectId: string; facultyId: string; kind: "THEORY" | "PRACTICAL"; periods: number; roomType: string; classSize: number | null }
+export interface RoomDef { id: string; roomType: string; capacity: number; capabilities?: string[] }
+export interface SessionReq { id: string; classGroupId: string; subjectId: string; facultyId: string; kind: "THEORY" | "PRACTICAL"; periods: number; roomType: string; classSize: number | null; requiredCapabilities?: string[] }
 export interface Placed { id: string; day: number; start: number; roomId: string | null; locked: boolean }
 export interface TimetableContext {
   days: number[];
@@ -70,7 +70,13 @@ export function generate(reqs: SessionReq[], ctx: TimetableContext, locked: Plac
   const subjSameDay = (r: SessionReq, d: number) => [...placed.values()].some((p) => { const o = reqById.get(p.id)!; return o.id !== r.id && o.classGroupId === r.classGroupId && o.subjectId === r.subjectId && p.day === d; });
 
   const roomFor = (r: SessionReq, d: number, s: number): string | null | "NONE" => {
-    const fit = roomsSorted.filter((rm) => rm.roomType === r.roomType && (r.classSize === null || rm.capacity >= r.classSize));
+    const reqCaps = r.requiredCapabilities ?? [];
+    const fit = roomsSorted.filter(
+      (rm) =>
+        rm.roomType === r.roomType &&
+        (r.classSize === null || rm.capacity >= r.classSize) &&
+        (reqCaps.length === 0 || reqCaps.every((c) => (rm.capabilities ?? []).includes(c)))
+    );
     if (roomsSorted.length === 0 && r.roomType === "") return null;
     for (const rm of fit) { let free = true; for (let k = 0; k < r.periods; k++) if (g.at(g.room, rm.id, d, s + k)) { free = false; break; } if (free) return rm.id; }
     return "NONE";
@@ -144,7 +150,8 @@ export function generate(reqs: SessionReq[], ctx: TimetableContext, locked: Plac
     const tally = new Map<string, number>(); let slots = 0;
     const starts = startsFor(ctx.periods, r.periods);
     for (const d of days) for (const s of starts) { slots++; const ck = check(r, d, s); if (!ck.ok) tally.set(ck.why, (tally.get(ck.why) ?? 0) + 1); }
-    const msg: Record<string, string> = { CLASS_BUSY: "the class already has a session", TEACHER_BUSY: "the teacher is already teaching", TEACHER_UNAVAILABLE: "the teacher is unavailable", NO_ROOM: `no free ${r.roomType.toLowerCase()} of sufficient capacity`, DAILY_LIMIT: "the teacher's daily limit would be exceeded" };
+    const capSuffix = r.requiredCapabilities?.length ? ` matching capability [${r.requiredCapabilities.join(", ")}]` : "";
+    const msg: Record<string, string> = { CLASS_BUSY: "the class already has a session", TEACHER_BUSY: "the teacher is already teaching", TEACHER_UNAVAILABLE: "the teacher is unavailable", NO_ROOM: `no free ${r.roomType.toLowerCase()}${capSuffix} of sufficient capacity`, DAILY_LIMIT: "the teacher's daily limit would be exceeded" };
     const reasons = [...tally.entries()].sort((a, b) => b[1] - a[1]).map(([code, n]) => ({ code, message: `${n} of ${slots} slots blocked: ${msg[code]}`, slots: n }));
     if (starts.length === 0) reasons.unshift({ code: "NO_BLOCK_OF_LENGTH", message: `No unbroken run of ${r.periods} teaching periods exists (breaks split the day)`, slots: 0 });
     unresolved.push({ sessionId: r.id, reasons });
@@ -181,7 +188,12 @@ export function validate(reqs: SessionReq[], placements: Placed[], ctx: Timetabl
     if (p.roomId) {
       const rm = roomById.get(p.roomId);
       if (!rm) conflicts.push({ code: "UNKNOWN_ROOM", message: `${r.id}: unknown room`, sessionIds: [p.id] });
-      else { if (rm.roomType !== r.roomType) conflicts.push({ code: "ROOM_TYPE", message: `${r.id}: needs a ${r.roomType.toLowerCase()} but ${rm.id} is a ${rm.roomType.toLowerCase()}`, sessionIds: [p.id] }); if (r.classSize !== null && rm.capacity < r.classSize) conflicts.push({ code: "ROOM_CAPACITY", message: `${r.id}: ${r.classSize} cadets exceed room capacity ${rm.capacity}`, sessionIds: [p.id] }); }
+      else {
+        if (rm.roomType !== r.roomType) conflicts.push({ code: "ROOM_TYPE", message: `${r.id}: needs a ${r.roomType.toLowerCase()} but ${rm.id} is a ${rm.roomType.toLowerCase()}`, sessionIds: [p.id] });
+        if (r.classSize !== null && rm.capacity < r.classSize) conflicts.push({ code: "ROOM_CAPACITY", message: `${r.id}: ${r.classSize} cadets exceed room capacity ${rm.capacity}`, sessionIds: [p.id] });
+        const missingCaps = (r.requiredCapabilities ?? []).filter((c) => !(rm.capabilities ?? []).includes(c));
+        if (missingCaps.length) conflicts.push({ code: "ROOM_CAPABILITY", message: `${r.id}: room ${rm.id} lacks required laboratory capability [${missingCaps.join(", ")}]`, sessionIds: [p.id] });
+      }
     }
   }
   for (const [label, m, code] of [["Class", occ.cls, "CLASS_DOUBLE_BOOKED"], ["Teacher", occ.fac, "TEACHER_DOUBLE_BOOKED"], ["Room", occ.room, "ROOM_DOUBLE_BOOKED"]] as const)

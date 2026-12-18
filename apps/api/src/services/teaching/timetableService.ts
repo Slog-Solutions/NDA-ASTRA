@@ -50,7 +50,7 @@ export async function loadContext(): Promise<{ ctx: TimetableContext; periods: P
     unavailable.set(u.facultyId, set);
   }
   const prof = await prisma.facultyWorkloadProfile.findMany();
-  return { ctx: { days: workingDays ?? [], periods: periods.map((p) => ({ number: p.number, isBreak: p.isBreak })), rooms: rooms.map((r) => ({ id: r.id, roomType: r.roomType, capacity: r.capacity })), unavailable, maxDaily: new Map(prof.map((p) => [p.facultyId, p.maxDailyPeriods])) }, periods, workingDays };
+  return { ctx: { days: workingDays ?? [], periods: periods.map((p) => ({ number: p.number, isBreak: p.isBreak })), rooms: rooms.map((r) => ({ id: r.id, roomType: r.roomType, capacity: r.capacity, capabilities: r.capabilities ?? [] })), unavailable, maxDaily: new Map(prof.map((p) => [p.facultyId, p.maxDailyPeriods])) }, periods, workingDays };
 }
 
 export interface RequestMeta { classGroupId: string; classCode: string; subjectId: string; subjectCode: string; subjectName: string; kind: "THEORY" | "PRACTICAL"; ordinal: number }
@@ -76,7 +76,7 @@ export async function buildRequests(semesterId: string): Promise<Requests> {
       if (!a) { noFaculty.push({ classCode: cls.get(r.classGroupId)!, subjectCode: s.code, kind, sessions: n }); continue; }
       for (let i = 0; i < n; i++) {
         const id = `${cls.get(r.classGroupId)}/${s.code}/${kind[0]}${i + 1}`;
-        reqs.push({ id, classGroupId: r.classGroupId, subjectId: r.subjectId, facultyId: a.facultyId, kind, periods: per, roomType: kind === "THEORY" ? r.roomType : r.practicalRoomType, classSize: r.classSize });
+        reqs.push({ id, classGroupId: r.classGroupId, subjectId: r.subjectId, facultyId: a.facultyId, kind, periods: per, roomType: kind === "THEORY" ? r.roomType : r.practicalRoomType, classSize: r.classSize, requiredCapabilities: kind === "PRACTICAL" ? (r.practicalCapabilities ?? []) : [] });
         meta.set(id, { classGroupId: r.classGroupId, classCode: cls.get(r.classGroupId)!, subjectId: r.subjectId, subjectCode: s.code, subjectName: s.name, kind, ordinal: i + 1 });
       }
     }
@@ -109,7 +109,7 @@ export async function sessionIdMap(semesterId: string, sessions: DbSession[]) {
       const r = rk.get(`${s.classGroupId}|${s.subjectId}`); const sb = sub.get(s.subjectId);
       const eid = `${cls.get(s.classGroupId) ?? s.classGroupId}/${sb?.code ?? s.subjectId}/${s.kind[0]}${i + 1}`;
       toEngine.set(s.id, eid); fromEngine.set(eid, s.id);
-      reqs.push({ id: eid, classGroupId: s.classGroupId, subjectId: s.subjectId, facultyId: s.facultyId, kind: s.kind as "THEORY" | "PRACTICAL", periods: s.periods, roomType: (s.kind === "THEORY" ? r?.roomType : r?.practicalRoomType) ?? (s.kind === "THEORY" ? "CLASSROOM" : "LABORATORY"), classSize: r?.classSize ?? null });
+      reqs.push({ id: eid, classGroupId: s.classGroupId, subjectId: s.subjectId, facultyId: s.facultyId, kind: s.kind as "THEORY" | "PRACTICAL", periods: s.periods, roomType: (s.kind === "THEORY" ? r?.roomType : r?.practicalRoomType) ?? (s.kind === "THEORY" ? "CLASSROOM" : "LABORATORY"), classSize: r?.classSize ?? null, requiredCapabilities: s.kind === "PRACTICAL" ? (r?.practicalCapabilities ?? []) : [] });
       meta.set(eid, { classGroupId: s.classGroupId, classCode: cls.get(s.classGroupId) ?? "?", subjectId: s.subjectId, subjectCode: sb?.code ?? "?", subjectName: sb?.name ?? "?", kind: s.kind as "THEORY" | "PRACTICAL", ordinal: i + 1 });
     });
   }
@@ -118,10 +118,10 @@ export async function sessionIdMap(semesterId: string, sessions: DbSession[]) {
 
 export const placedOf = (sessions: DbSession[], toEngine: Map<string, string>): Placed[] => sessions.map((s) => ({ id: toEngine.get(s.id)!, day: s.dayOfWeek, start: s.startPeriod, roomId: s.roomId, locked: s.locked }));
 
-export interface Validation { errors: Warn[]; warnings: Warn[]; coverage: { required: number; scheduled: number; missing: { classCode: string; subjectCode: string; kind: string; missingSessions: number }[]; noFaculty: Requests["noFaculty"] }; hardConflicts: Conflict[] }
+export interface Validation { errors: Warn[]; warnings: Warn[]; staleFacultyCount: number; coverage: { required: number; scheduled: number; missing: { classCode: string; subjectCode: string; kind: string; missingSessions: number }[]; noFaculty: Requests["noFaculty"] }; hardConflicts: Conflict[] }
 
 /** Full validation of a timetable draft or published set. `errors` block publication; `warnings` are shown and never hidden. */
-export async function validateTimetable(semesterId: string, sessions: DbSession[], timetableId?: string): Promise<Validation> {
+export async function validateTimetable(semesterId: string, sessions: DbSession[], timetableId?: string, opts?: { strictFaculty?: boolean }): Promise<Validation> {
   const { ctx, periods, workingDays } = await loadContext();
   const idm = await sessionIdMap(semesterId, sessions);
   const foreign = await foreignOccupancy(semesterId);
@@ -143,6 +143,7 @@ export async function validateTimetable(semesterId: string, sessions: DbSession[
   const asg = await prisma.facultySubjectAssignment.findMany({ where: { endedAt: null, classGroupId: { in: [...new Set(sessions.map((s) => s.classGroupId))] } } });
   const elig = await prisma.facultySubjectEligibility.findMany({ where: { active: true } });
   const fac = new Map((await prisma.faculty.findMany({ where: { id: { in: [...new Set(sessions.map((s) => s.facultyId))] } }, select: { id: true, fullName: true, active: true } })).map((f) => [f.id, f]));
+  let staleFacultyCount = 0;
   for (const s of sessions) {
     const m = idm.meta.get(idm.toEngine.get(s.id)!)!; const f = fac.get(s.facultyId);
     const label = `${m.classCode} ${m.subjectCode} (${m.kind.toLowerCase()})`;
@@ -150,7 +151,22 @@ export async function validateTimetable(semesterId: string, sessions: DbSession[
     const e = elig.find((x) => x.facultyId === s.facultyId && x.subjectId === s.subjectId);
     if (!e || !(s.kind === "THEORY" ? e.canTheory : e.canPractical)) errors.push({ code: "FACULTY_NOT_ELIGIBLE", severity: "ERROR", message: `${label}: ${f.fullName} is not eligible for ${s.kind.toLowerCase()} teaching of this subject`, sessionIds: [s.id] });
     const a = asg.find((x) => x.classGroupId === s.classGroupId && x.subjectId === s.subjectId && x.facultyId === s.facultyId && (x.covers === "BOTH" || x.covers === s.kind));
-    if (!a) warnings.push({ code: "NOT_THE_APPROVED_ASSIGNMENT", severity: "WARNING", message: `${label}: ${f.fullName} is not the teacher currently assigned to this class and subject`, sessionIds: [s.id], link: "/teaching/allocation" });
+    if (!a) {
+      staleFacultyCount++;
+      if (opts?.strictFaculty) {
+        errors.push({ code: "NOT_THE_APPROVED_ASSIGNMENT", severity: "ERROR", message: `${label}: ${f.fullName} is no longer the active assigned faculty for this class and subject. Regenerate or update the timetable before publishing.`, sessionIds: [s.id], link: "/timetable/editor" });
+      } else {
+        warnings.push({ code: "NOT_THE_APPROVED_ASSIGNMENT", severity: "WARNING", message: `${label}: ${f.fullName} is not the teacher currently assigned to this class and subject`, sessionIds: [s.id], link: "/teaching/allocation" });
+      }
+    }
+  }
+  if (staleFacultyCount > 0 && !opts?.strictFaculty) {
+    warnings.unshift({
+      code: "TIMETABLE_STALE_FACULTY",
+      severity: "WARNING",
+      message: `${staleFacultyCount} session(s) reference an outdated faculty assignment after allocation changes. Timetable regeneration or revalidation is required before publishing.`,
+      link: "/timetable/editor",
+    });
   }
   // coverage
   const have = new Map<string, number>();
@@ -215,7 +231,7 @@ export async function validateTimetable(semesterId: string, sessions: DbSession[
     if (truncated) errors.push({ code: "CLASHES_TRUNCATED", severity: "ERROR", message: "More than 200 dated clashes (examinations or teacher absences) were found; only the first 200 are listed. Resolve these and validate again." });
     if (handledN) warnings.push({ code: "DATED_EXCEPTIONS", severity: "INFO", message: `${handledN} dated clash(es) are handled by recorded cancellations or substitutions` });
   }
-  return { errors, warnings, coverage: { required, scheduled: sessions.length, missing, noFaculty: need.noFaculty }, hardConflicts: conflicts };
+  return { errors, warnings, staleFacultyCount, coverage: { required, scheduled: sessions.length, missing, noFaculty: need.noFaculty }, hardConflicts: conflicts };
 }
 
 

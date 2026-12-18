@@ -211,25 +211,50 @@ const scope = z.object({ academicYearId: z.string(), courseId: z.string(), semes
 async function computePlan(db: Db, s: z.infer<typeof scope>) {
   const rules = await db.allotmentRule.findMany({ where: { academicYearId: s.academicYearId, courseId: s.courseId, status: { in: ["DRAFT", "CONFIRMED"] }, ...(s.semesterId ? { OR: [{ semesterId: s.semesterId }, { semesterId: null }] } : {}) } });
   if (rules.length === 0) throw unprocessable("Policy Configuration Required: no allotment rules are configured for this course and academic year. NDA's allotment rules must be entered and confirmed first.", undefined, "POLICY_CONFIGURATION_REQUIRED");
-  const cadets = await db.cadet.findMany({ where: { courseId: s.courseId, status: "ACTIVE" }, select: { id: true, academyNumber: true, fullName: true, squadronId: true, allocations: { where: { toDate: null }, select: { classGroupId: true } } } });
+  const targetSem = s.semesterId ? await db.semester.findUnique({ where: { id: s.semesterId }, select: { id: true, number: true } }) : null;
+  const allCadets = await db.cadet.findMany({
+    where: { courseId: s.courseId, status: "ACTIVE" },
+    select: {
+      id: true, academyNumber: true, fullName: true, squadronId: true,
+      allocations: { where: { toDate: null }, select: { classGroupId: true, academicYearId: true, classGroup: { select: { semesterId: true } } } },
+      enrollments: { where: { state: "ACTIVE", toDate: null }, select: { semesterNo: true } },
+    },
+  });
+  const cadets: typeof allCadets = [];
+  const excluded: { cadetId: string; reason: "SEMESTER_MISMATCH" }[] = [];
+  for (const c of allCadets) {
+    if (s.semesterId) {
+      const hasOtherSemInYear = c.allocations.some((a) => a.academicYearId === s.academicYearId && a.classGroup.semesterId !== s.semesterId);
+      const hasTargetEnrolment = targetSem ? c.enrollments.some((e) => e.semesterNo === targetSem.number) : false;
+      if (hasOtherSemInYear && !hasTargetEnrolment) {
+        excluded.push({ cadetId: c.id, reason: "SEMESTER_MISMATCH" });
+        continue;
+      }
+    }
+    cadets.push(c);
+  }
   const cadetIds = new Set(cadets.map((c) => c.id));
   const targets = [...new Set(rules.map((r) => r.targetClassId))];
   const open = await db.cadetClassAllocation.findMany({ where: { classGroupId: { in: targets }, toDate: null }, select: { cadetId: true, classGroupId: true } });
   const occ = (classId: string) => open.filter((o) => o.classGroupId === classId && !cadetIds.has(o.cadetId)).length;
-  const pc: PlanCadet[] = cadets.map((c) => ({ id: c.id, academyNumber: c.academyNumber, fullName: c.fullName, squadronId: c.squadronId, currentClassId: c.allocations[0]?.classGroupId ?? null }));
+  const pc: PlanCadet[] = cadets.map((c) => {
+    const sameSemAlloc = s.semesterId ? c.allocations.find((a) => a.classGroup.semesterId === s.semesterId) : c.allocations[0];
+    return { id: c.id, academyNumber: c.academyNumber, fullName: c.fullName, squadronId: c.squadronId, currentClassId: sameSemAlloc?.classGroupId ?? null };
+  });
   const pr: PlanRule[] = rules.map((r) => ({ id: r.id, name: r.name, targetClassId: r.targetClassId, priority: r.priority, maxCapacity: r.maxCapacity, occupied: occ(r.targetClassId), criteria: r.criteria as PlanRule["criteria"] }));
   const plan = planAllotment(pc, pr);
   const usedRuleIds = new Set([...plan.assignments.map((a) => a.ruleId), ...plan.perRule.filter((p) => p.assigned > 0).map((p) => p.ruleId)]);
-  return { plan, rules, allConfirmed: rules.filter((r) => usedRuleIds.has(r.id)).every((r) => r.status === "CONFIRMED"), eligible: cadets.length, hash: sha256(JSON.stringify({ a: plan.assignments, u: plan.unallocated, p: plan.alreadyPlaced })) };
+  return { plan, excluded, rules, allConfirmed: rules.filter((r) => usedRuleIds.has(r.id)).every((r) => r.status === "CONFIRMED"), eligible: cadets.length, hash: sha256(JSON.stringify({ a: plan.assignments, u: plan.unallocated, p: plan.alreadyPlaced, e: excluded })) };
 }
 
 const REASON_TEXT: Record<string, string> = {
   NO_MATCHING_RULE: "No rule's criteria match this cadet (e.g. squadron not listed); the cadet keeps their current class.",
   CAPACITY_FULL: "Every matching rule's target class is at its maximum capacity; the cadet keeps their current class.",
+  SEMESTER_MISMATCH: "Cadet holds an active allocation in another semester of this academic year without semester progression enrolment.",
 };
 /** Names for everything in a plan, so the UI can show class codes, cadet names and rule names instead of ids. Read-only. */
-async function resolvePlan(plan: Plan, ruleIds: string[]) {
-  const cadetIds = [...new Set([...plan.assignments.map((a) => a.cadetId), ...plan.unallocated.map((u) => u.cadetId), ...plan.alreadyPlaced.map((a) => a.cadetId)])];
+async function resolvePlan(plan: Plan, ruleIds: string[], excluded: { cadetId: string; reason: string }[] = []) {
+  const cadetIds = [...new Set([...plan.assignments.map((a) => a.cadetId), ...plan.unallocated.map((u) => u.cadetId), ...plan.alreadyPlaced.map((a) => a.cadetId), ...excluded.map((e) => e.cadetId)])];
   const classIds = [...new Set([...plan.assignments.map((a) => a.classGroupId), ...plan.alreadyPlaced.map((a) => a.classGroupId)])];
   const [cadets, classes, rules] = await Promise.all([
     prisma.cadet.findMany({ where: { id: { in: cadetIds } }, select: { id: true, academyNumber: true, fullName: true, allocations: { where: { toDate: null }, select: { classGroup: { select: { code: true, name: true } } } } } }),
@@ -242,6 +267,7 @@ async function resolvePlan(plan: Plan, ruleIds: string[]) {
     assignments: plan.assignments.map((a) => ({ ...who(a.cadetId), toClass: K.get(a.classGroupId) ?? null, rule: R.get(a.ruleId) ?? null })),
     alreadyPlaced: plan.alreadyPlaced.map((a) => ({ ...who(a.cadetId), class: K.get(a.classGroupId) ?? null })),
     unallocated: plan.unallocated.map((u) => ({ ...who(u.cadetId), reason: u.reason, explanation: REASON_TEXT[u.reason] ?? u.reason })),
+    excluded: excluded.map((e) => ({ ...who(e.cadetId), reason: e.reason, explanation: REASON_TEXT[e.reason] ?? e.reason })),
     perRule: plan.perRule.map((p) => ({ ...p, rule: R.get(p.ruleId) ?? null })),
   };
 }
@@ -254,11 +280,11 @@ allotmentRouter.post(
     const out = await computePlan(prisma, s);
     const run = await prisma.$transaction(async (tx) => {
       const r = await tx.allotmentRun.create({ data: { ...s, semesterId: s.semesterId ?? null, plan: out.plan as never, planHash: out.hash, allConfirmed: out.allConfirmed, createdById: req.auth!.userId } });
-      await audit(req, { action: "allotment.previewed", entityType: "AllotmentRun", entityId: r.id, after: { eligible: out.eligible, assignments: out.plan.assignments.length, unallocated: out.plan.unallocated.length } }, tx);
+      await audit(req, { action: "allotment.previewed", entityType: "AllotmentRun", entityId: r.id, after: { eligible: out.eligible, assignments: out.plan.assignments.length, unallocated: out.plan.unallocated.length, excluded: out.excluded.length } }, tx);
       return r;
     });
     res.status(201).json({
-      run, resolved: await resolvePlan(out.plan, out.rules.map((r) => r.id)), eligible: out.eligible, summary: { toAllocate: out.plan.assignments.length, alreadyPlaced: out.plan.alreadyPlaced.length, unallocated: out.plan.unallocated.length },
+      run, resolved: await resolvePlan(out.plan, out.rules.map((r) => r.id), out.excluded), eligible: out.eligible, summary: { toAllocate: out.plan.assignments.length, alreadyPlaced: out.plan.alreadyPlaced.length, unallocated: out.plan.unallocated.length, excluded: out.excluded.length },
       canCommit: out.allConfirmed, notice: out.allConfirmed ? undefined : "PREVIEW ONLY: at least one rule used is not CONFIRMED, so this plan cannot be committed.",
     });
   }),
@@ -307,7 +333,7 @@ allotmentRouter.post(
       const now = new Date();
       let applied = 0;
       for (const a of fresh.plan.assignments) {
-        await tx.cadetClassAllocation.updateMany({ where: { cadetId: a.cadetId, toDate: null }, data: { toDate: now } }); // history is kept
+        await tx.cadetClassAllocation.updateMany({ where: { cadetId: a.cadetId, toDate: null, ...(run.semesterId ? { classGroup: { semesterId: run.semesterId } } : {}) }, data: { toDate: now } }); // historical other-semester allocations are kept
         await tx.cadetClassAllocation.create({ data: { cadetId: a.cadetId, classGroupId: a.classGroupId, academicYearId: run.academicYearId, method: "AUTO", reason: `${reason} [rule ${a.ruleId}]`, allocatedById: req.auth!.userId, fromDate: now } });
         applied++;
       }

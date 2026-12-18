@@ -198,6 +198,7 @@ const reqValues = z.object({
   theorySessions: z.number().int().min(0).max(20).optional(), practicalSessions: z.number().int().min(0).max(20).optional(),
   theoryPeriods: z.number().int().min(1).max(6).optional(), practicalPeriods: z.number().int().min(1).max(6).optional(),
   roomType: z.string().trim().min(1).max(40).optional(), practicalRoomType: z.string().trim().min(1).max(40).optional(),
+  practicalCapabilities: z.array(z.string().trim().toUpperCase().min(2).max(40)).max(20).optional(),
   classSize: z.number().int().min(0).max(500).nullable().optional(), mandatory: z.boolean().optional(),
 });
 
@@ -270,7 +271,10 @@ export async function requirementIssues(semesterId: string): Promise<Issue[]> {
     if (r.practicalSessions > 0 && !elig.some((e) => e.subjectId === r.subjectId && e.canPractical)) issues.push({ code: "NO_ELIGIBLE_PRACTICAL_TEACHER", severity: "ERROR", message: `${cc} / ${sc}: no faculty member is eligible to teach this subject's practical`, link: "/teaching/eligibility", classCode: cc, subjectCode: sc });
     if (rooms.length) {
       if (r.theorySessions > 0 && !rooms.some((m) => m.roomType === r.roomType && (!r.classSize || m.capacity >= r.classSize))) issues.push({ code: "NO_SUITABLE_ROOM", severity: "ERROR", message: `${cc} / ${sc}: no active ${r.roomType.toLowerCase()} fits ${r.classSize ?? "this class"} cadets`, link: "/timetable/rooms", classCode: cc, subjectCode: sc });
-      if (r.practicalSessions > 0 && !rooms.some((m) => m.roomType === r.practicalRoomType && (!r.classSize || m.capacity >= r.classSize))) issues.push({ code: "NO_SUITABLE_LAB", severity: "ERROR", message: `${cc} / ${sc}: no active ${r.practicalRoomType.toLowerCase()} fits ${r.classSize ?? "this class"} cadets`, link: "/timetable/rooms", classCode: cc, subjectCode: sc });
+      if (r.practicalSessions > 0 && !rooms.some((m) => m.roomType === r.practicalRoomType && (!r.classSize || m.capacity >= r.classSize) && (!(r.practicalCapabilities?.length) || r.practicalCapabilities.every((cap) => (m.capabilities ?? []).includes(cap))))) {
+        const capNote = r.practicalCapabilities?.length ? ` with capability [${r.practicalCapabilities.join(", ")}]` : "";
+        issues.push({ code: "NO_SUITABLE_LAB", severity: "ERROR", message: `${cc} / ${sc}: no active ${r.practicalRoomType.toLowerCase()}${capNote} fits ${r.classSize ?? "this class"} cadets`, link: "/timetable/rooms", classCode: cc, subjectCode: sc });
+      }
     }
   }
   return issues;
@@ -287,6 +291,9 @@ interface RunResult {
   unassigned: { componentId: string; reasons: { code: string; message: string }[] }[];
   workload: ReturnType<typeof allocate>["workload"]; stats: ReturnType<typeof allocate>["stats"];
   components: PlanInput["components"]; external: PlanInput["external"]; skipped: PlanInput["skipped"]; problems: unknown[];
+  preservedManual?: PlanInput["external"];
+  previousAuto?: PlanInput["replaceableAuto"];
+  reallocationSummary?: { preservedManualCount: number; replacedCount: number; unchangedAutoCount: number; newlyCoveredCount: number };
 }
 type RunRow = { id: string; semesterId: string; state: string; params: unknown; result: unknown; inputHash: string; note: string | null; createdAt: Date; committedAt: Date | null; createdById: string };
 const view = (run: RunRow) => ({ id: run.id, semesterId: run.semesterId, state: run.state, params: run.params, note: run.note, createdAt: run.createdAt, committedAt: run.committedAt, createdById: run.createdById, result: run.result as RunResult });
@@ -298,14 +305,66 @@ function enrich(plan: PlanInput, res: ReturnType<typeof allocate>, fixedIds: Set
 }
 
 R.get("/allocation/readiness", requirePermission("teaching.allocate"), asyncHandler(async (req, res) => {
-  const { semesterId } = parse(z.object({ semesterId: id }), req.query);
-  const plan = await loadPlanInput(semesterId);
-  const reqIssues = await requirementIssues(semesterId);
+  const q = parse(z.object({
+    semesterId: id,
+    replaceAuto: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
+    classGroupIds: z.union([z.string(), z.array(id)]).optional(),
+  }), req.query);
+  const replaceAuto = q.replaceAuto === true || q.replaceAuto === "true";
+  const classGroupIds = Array.isArray(q.classGroupIds) ? q.classGroupIds : q.classGroupIds ? q.classGroupIds.split(",").filter(Boolean) : undefined;
+  const plan = await loadPlanInput(q.semesterId, { classGroupIds, replaceAuto });
+  const basePlan = replaceAuto ? await loadPlanInput(q.semesterId, { classGroupIds, replaceAuto: false }) : plan;
+  const reqIssues = await requirementIssues(q.semesterId);
   const blockers: { code: string; message: string; link: string }[] = [];
-  if (!plan.components.length) blockers.push({ code: "NO_COMPONENTS", message: plan.external.length ? "Every configured requirement is already covered by an existing assignment" : "No teaching requirement has configured weekly hours for this semester", link: "/teaching/requirements" });
-  if (!plan.engine.eligibility.length) blockers.push({ code: "NO_ELIGIBILITY", message: "No faculty eligibility has been configured", link: "/teaching/eligibility" });
+  const totalConfigured = basePlan.components.length + basePlan.external.length;
+  const hasAutoToReplace = basePlan.external.some((e) => e.source === "AUTO_ALLOCATION") || plan.replaceableAuto.length > 0;
+  if (totalConfigured === 0) {
+    blockers.push({ code: "NO_COMPONENTS", message: "No teaching requirement has configured weekly hours for this semester", link: "/teaching/requirements" });
+  }
+  if (!plan.engine.eligibility.length) {
+    blockers.push({ code: "NO_ELIGIBILITY", message: "No faculty eligibility has been configured", link: "/teaching/eligibility" });
+  }
+  const errorIssues = reqIssues.filter((i) => i.severity === "ERROR");
+  for (const ei of errorIssues) blockers.push({ code: ei.code, message: ei.message, link: ei.link ?? "/teaching/requirements" });
+
+  let status: "NO_REQUIREMENTS" | "BLOCKED" | "ALL_ASSIGNED" | "READY_REALLOCATE" | "READY" = "READY";
+  let statusMessage = "Ready to generate automatic faculty allocation.";
+  if (totalConfigured === 0) {
+    status = "NO_REQUIREMENTS";
+    statusMessage = "No teaching requirements with weekly hours are configured for this semester.";
+  } else if (blockers.length > 0) {
+    status = "BLOCKED";
+    statusMessage = blockers[0]!.message;
+  } else if (!plan.components.length && basePlan.external.length > 0 && !replaceAuto) {
+    status = "ALL_ASSIGNED";
+    statusMessage = hasAutoToReplace
+      ? "All configured teaching requirements are already assigned. Enable 'Re-allocate earlier automatic assignments' to optimize or replace existing automatic assignments."
+      : "All configured teaching requirements are covered by manual assignments.";
+  } else if (replaceAuto && plan.replaceableAuto.length > 0) {
+    status = "READY_REALLOCATE";
+    statusMessage = `Ready to re-allocate ${plan.components.length} requirement component(s) (${plan.replaceableAuto.length} earlier automatic assignment(s) eligible for optimization; ${plan.external.length} manual assignment(s) preserved).`;
+  }
+
+  const ready = blockers.length === 0 && plan.components.length > 0;
   const noProfile = plan.engine.teachers.filter((t) => t.maxWeeklyPeriods === null && plan.engine.eligibility.some((e) => e.facultyId === t.id));
-  res.json({ semesterId, ready: blockers.length === 0, blockers, warnings: [...reqIssues, ...(noProfile.length ? [{ code: "NO_WEEKLY_LIMIT", severity: "WARNING", message: `${noProfile.length} eligible faculty have no weekly maximum configured (treated as unlimited)`, link: "/teaching/workload" }] : [])], counts: { components: plan.components.length, requirementsSkipped: plan.skipped.length, existingAssignmentsHonoured: plan.external.length, eligibleTeachers: new Set(plan.engine.eligibility.map((e) => e.facultyId)).size }, skipped: plan.skipped });
+  res.json({
+    semesterId: q.semesterId,
+    status,
+    message: statusMessage,
+    ready,
+    canReallocate: blockers.length === 0 && hasAutoToReplace,
+    replaceAuto,
+    blockers,
+    warnings: [...reqIssues.filter((i) => i.severity !== "ERROR"), ...(noProfile.length ? [{ code: "NO_WEEKLY_LIMIT", severity: "WARNING", message: `${noProfile.length} eligible faculty have no weekly maximum configured (treated as unlimited)`, link: "/teaching/workload" }] : [])],
+    counts: {
+      components: plan.components.length,
+      requirementsSkipped: plan.skipped.length,
+      existingAssignmentsHonoured: plan.external.length,
+      replaceableAuto: plan.replaceableAuto.length,
+      eligibleTeachers: new Set(plan.engine.eligibility.map((e) => e.facultyId)).size,
+    },
+    skipped: plan.skipped,
+  });
 }));
 
 R.post("/allocation/runs", requirePermission("teaching.allocate"), asyncHandler(async (req, res) => {
@@ -313,10 +372,37 @@ R.post("/allocation/runs", requirePermission("teaching.allocate"), asyncHandler(
   const plan = await loadPlanInput(b.semesterId, { classGroupIds: b.classGroupIds, replaceAuto: b.replaceAuto });
   if (!plan.components.length) throw unprocessable("There is nothing to allocate: every requirement with configured weekly hours already has an assignment, or none is configured. Configure weekly hours first.", { skipped: plan.skipped, existing: plan.external.length }, "NOTHING_TO_ALLOCATE");
   const res0 = allocate({ ...plan.engine, pinned: b.fixed });
-  const result = enrich(plan, res0, new Set(b.fixed.map((f) => f.componentId)));
+  const baseResult = enrich(plan, res0, new Set(b.fixed.map((f) => f.componentId)));
+  const prevByKey = new Map<string, string>();
+  for (const prev of plan.replaceableAuto) {
+    for (const k of prev.covers === "BOTH" ? ["THEORY", "PRACTICAL"] : [prev.covers]) {
+      prevByKey.set(`${prev.classGroupId}|${prev.subjectId}|${k}`, prev.facultyId);
+    }
+  }
+  const compById = new Map(plan.components.map((c) => [c.id, c]));
+  let replacedCount = 0, unchangedAutoCount = 0, newlyCoveredCount = 0;
+  for (const a of baseResult.assignments) {
+    const c = compById.get(a.componentId);
+    if (!c) continue;
+    const oldFac = prevByKey.get(`${c.classGroupId}|${c.subjectId}|${c.kind}`);
+    if (!oldFac) newlyCoveredCount++;
+    else if (oldFac === a.facultyId) unchangedAutoCount++;
+    else replacedCount++;
+  }
+  const result: RunResult = {
+    ...baseResult,
+    preservedManual: plan.external,
+    previousAuto: plan.replaceableAuto,
+    reallocationSummary: {
+      preservedManualCount: plan.external.length,
+      replacedCount,
+      unchangedAutoCount,
+      newlyCoveredCount,
+    },
+  };
   const run = await prisma.$transaction(async (tx) => {
     const r = await tx.facultyAllocationRun.create({ data: { semesterId: b.semesterId, state: "PREVIEW", params: { classGroupIds: b.classGroupIds ?? null, replaceAuto: b.replaceAuto, fixed: b.fixed } as never, result: result as never, inputHash: plan.hash, note: b.note ?? null, createdById: req.auth!.userId } });
-    await audit(req, { action: "teaching.allocation_preview", entityType: "FacultyAllocationRun", entityId: r.id, after: { semesterId: b.semesterId, stats: result.stats } }, tx);
+    await audit(req, { action: "teaching.allocation_preview", entityType: "FacultyAllocationRun", entityId: r.id, after: { semesterId: b.semesterId, replaceAuto: b.replaceAuto, stats: result.stats, reallocationSummary: result.reallocationSummary } }, tx);
     return r;
   });
   res.status(201).json(view(run));

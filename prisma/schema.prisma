@@ -1573,6 +1573,7 @@ model TeachingRequirement {
   practicalPeriods Int  @default(2)
   roomType      String  @default("CLASSROOM")
   practicalRoomType String @default("LABORATORY")
+  practicalCapabilities String[] @default([])
   classSize     Int?
   mandatory     Boolean @default(true)
   active        Boolean @default(true)
@@ -1628,6 +1629,7 @@ model Room {
   code     String  @unique
   name     String
   roomType String  @default("CLASSROOM")
+  capabilities String[] @default([])
   capacity Int     @default(0)
   active   Boolean @default(true)
 }

@@ -95,7 +95,7 @@ R.put("/calendar/extra-working-days", requirePermission("teaching.calendar"), as
 }));
 
 // ───────────────────────── Rooms ─────────────────────────
-const roomBody = z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(100), roomType: z.string().trim().toUpperCase().regex(/^[A-Z_]{3,30}$/, "Use letters and underscores, e.g. CLASSROOM or LABORATORY"), capacity: z.number().int().min(0).max(2000), active: z.boolean().default(true) });
+const roomBody = z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(1).max(100), roomType: z.string().trim().toUpperCase().regex(/^[A-Z_]{3,30}$/, "Use letters and underscores, e.g. CLASSROOM or LABORATORY"), capabilities: z.array(z.string().trim().toUpperCase().min(2).max(40)).max(30).default([]), capacity: z.number().int().min(0).max(2000), active: z.boolean().default(true) });
 R.post("/rooms", requirePermission("teaching.rooms"), asyncHandler(async (req, res) => {
   const b = parse(roomBody, req.body);
   if (await prisma.room.findUnique({ where: { code: b.code } })) throw conflict(`Room code ${b.code} already exists`, undefined, "ROOM_EXISTS");
@@ -130,8 +130,16 @@ async function readiness(semesterId: string) {
   for (const nf of need.noFaculty) warnings.push({ code: "NO_FACULTY_ASSIGNED", message: `${nf.classCode} ${nf.subjectCode} (${nf.kind.toLowerCase()}) has no assigned faculty; ${nf.sessions} session(s) will be unscheduled`, link: "/teaching/allocation" });
   const roomTypes = new Set(rooms.map((r) => r.roomType));
   const typeIssues = new Set<string>();
-  for (const r of need.reqs) if (rooms.length && !roomTypes.has(r.roomType)) typeIssues.add(r.roomType);
+  const capIssues = new Set<string>();
+  for (const r of need.reqs) {
+    if (rooms.length && !roomTypes.has(r.roomType)) { typeIssues.add(r.roomType); continue; }
+    const caps = r.requiredCapabilities ?? [];
+    if (rooms.length && caps.length && !rooms.some((m) => m.roomType === r.roomType && (r.classSize === null || m.capacity >= r.classSize) && caps.every((c) => (m.capabilities ?? []).includes(c)))) {
+      capIssues.add(`${r.roomType} [${caps.join(", ")}]`);
+    }
+  }
   for (const t of typeIssues) blockers.push({ code: "NO_ROOM_OF_TYPE", message: `Sessions need a ${t.toLowerCase()} but none is configured`, link: "/timetable/rooms" });
+  for (const c of capIssues) blockers.push({ code: "NO_SUITABLE_LAB", message: `No active ${c.toLowerCase()} with sufficient capacity is configured for scheduled practicals`, link: "/timetable/rooms" });
   return { semesterId, ready: blockers.length === 0, blockers, warnings, counts: { sessions: need.reqs.length, rooms: rooms.length, teachingPeriods: periods.filter((p) => !p.isBreak).length, workingDays: workingDays?.length ?? 0 } };
 }
 R.get("/readiness", requirePermission("teaching.timetable_generate"), asyncHandler(async (req, res) => { res.json(await readiness(parse(z.object({ semesterId: id }), req.query).semesterId)); }));
@@ -165,7 +173,7 @@ R.get("/overview", requireAnyPermission("teaching.view", "teaching.timetable_gen
   let validation = null, scheduled = 0;
   if (cur) { const rows = dbSess(await sessionRows(cur.id)); scheduled = rows.length; validation = await validateTimetable(semesterId, rows, cur.id); }
   const total = rd.counts.sessions;
-  res.json({ semesterId, readiness: rd, published: published ? tview(published) : null, draft: draft ? tview(draft) : null, figures: { requiredSessions: total, scheduledSessions: scheduled, unscheduledSessions: validation ? validation.coverage.missing.reduce((n, m) => n + m.missingSessions, 0) : total, availableFaculty: eligFaculty.length, availableRooms: rooms, hardConflicts: validation?.errors.length ?? 0, warnings: validation?.warnings.filter((w) => w.severity === "WARNING").length ?? 0 } });
+  res.json({ semesterId, readiness: rd, published: published ? tview(published) : null, draft: draft ? tview(draft) : null, figures: { requiredSessions: total, scheduledSessions: scheduled, unscheduledSessions: validation ? validation.coverage.missing.reduce((n, m) => n + m.missingSessions, 0) : total, availableFaculty: eligFaculty.length, availableRooms: rooms, hardConflicts: validation?.errors.length ?? 0, warnings: validation?.warnings.filter((w) => w.severity === "WARNING").length ?? 0, staleFacultyAssignments: validation?.staleFacultyCount ?? 0 } });
 }));
 
 R.get("/timetables", requireAnyPermission("teaching.view", "teaching.timetable_generate"), asyncHandler(async (req, res) => {
@@ -310,7 +318,7 @@ R.post("/timetables/:id/publish", requirePermission("teaching.timetable_publish"
     if (!t || t.status !== "DRAFT") throw conflict(t?.status === "PUBLISHED" ? "This timetable is already published" : "Only a draft can be published", { status: t?.status }, "NOT_A_DRAFT");
     if (rev(t) !== b.rev) throw conflict("The draft was changed after you reviewed it; validate it again", { currentRev: rev(t) }, "STALE_DRAFT");
     const rows = dbSess(await tx.timetableSession.findMany({ where: { timetableId: t.id } }));
-    const v = await validateTimetable(t.semesterId, rows, t.id);
+    const v = await validateTimetable(t.semesterId, rows, t.id, { strictFaculty: true });
     if (v.errors.length) throw unprocessable("The timetable has hard conflicts and cannot be published", v.errors, "TIMETABLE_INVALID");
     const missing = v.coverage.missing.reduce((n, m) => n + m.missingSessions, 0);
     if (missing) throw unprocessable(`${missing} required session(s) are not scheduled. Partial timetables cannot be published (no partial-publication policy is configured).`, v.coverage.missing, "UNSCHEDULED_REMAIN");
