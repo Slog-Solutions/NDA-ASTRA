@@ -13,6 +13,7 @@ export const PERMISSIONS = {
   "cadet.roster_lookup": "Minimal cadet roster lookup (name, Academy No., class) for examination work — no profile or identity data",
   "cadet.view_sensitive": "View unmasked sensitive identity data (e.g. Aadhaar)",
   "cadet.status_change": "Record relegation / resignation / withdrawal",
+  "cadet.portal_manage": "Activate/deactivate cadet portal access (Academy Number + DOB sign-in)",
   "cadet.import": "Bulk import cadets",
   // academic master
   "academic.read": "View academic master data",
@@ -125,7 +126,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
   SUPER_ADMIN: [...ALL_PERMISSIONS],
   /** Academic operations only. NO marks, grading, results, moderation, publication, reports of results, backups or privileged account management. */
   INSTRUCTOR_ADMIN: P(
-    "cadet.create", "cadet.read", "cadet.update", "cadet.status_change", "cadet.import",
+    "cadet.create", "cadet.read", "cadet.update", "cadet.status_change", "cadet.import", "cadet.portal_manage",
     "academic.read", "academic.manage", "subject.read", "subject.manage", "class.allocate",
     "faculty.read", "faculty.manage", "faculty.assign",
     "reports.academic", "reports.export",

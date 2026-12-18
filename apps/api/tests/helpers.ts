@@ -4,6 +4,7 @@ import { createApp } from "../src/app.js";
 import { prisma } from "../src/db.js";
 import { hashPassword } from "../src/security/password.js";
 import { syncRbac } from "../src/services/rbac.js";
+import { generateAccessKey, hashKey } from "../src/modules/resultAccess.js";
 
 if (!/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "")) {
   throw new Error("Refusing to run integration tests against a non-local database");
@@ -38,10 +39,10 @@ export async function login(username: string, password = PW) {
 
 /** Provision a cadet's portal account (admin) and sign in through the cadet portal: Academy Number + DOB. */
 export async function cadetPortalLogin(adminS: { post: (u: string, b?: unknown) => Promise<any> }, cadetId: string, dob = "2006-03-09", unlock = true) {
-  const r = await adminS.post(`/api/v1/cadets/${cadetId}/portal-account`, {});
-  if (r.status !== 201 && r.status !== 409) throw new Error(`portal-account failed ${r.status}`); // 409: already provisioned
   const c = await prisma.cadet.findUniqueOrThrow({ where: { id: cadetId } });
   if (!c.dateOfBirth) await prisma.cadet.update({ where: { id: cadetId }, data: { dateOfBirth: new Date(`${dob}T00:00:00Z`) } });
+  const r = await adminS.post(`/api/v1/cadets/${cadetId}/portal-account`, {});
+  if (r.status !== 201 && r.status !== 409) throw new Error(`portal-account failed ${r.status}`); // 409: already provisioned
   const when = (c.dateOfBirth ?? new Date(`${dob}T00:00:00Z`)).toISOString().slice(0, 10);
   const agent = request.agent(app);
   const res = await agent.post("/api/v1/auth/cadet-login").send({ academyNumber: c.academyNumber, dateOfBirth: when });
@@ -50,12 +51,23 @@ export async function cadetPortalLogin(adminS: { post: (u: string, b?: unknown) 
   const csrf = me.body.csrfToken as string;
   const send = (method: "post" | "put" | "patch" | "delete", url: string, body?: unknown) => (agent as any)[method](url).set("X-CSRF-Token", csrf).send(body ?? {});
   if (unlock) {
-    const k = await adminS.post("/api/v1/result-access/keys", { cadetIds: [cadetId] });
-    if (k.status !== 201) throw new Error(`key issue failed ${k.status}`);
-    const rd = await send("post", "/api/v1/portal/redeem", { key: k.body.issued[0].key });
+    // test shortcut: insert a key directly (the issuing API requires a genuinely published result, covered by its own tests)
+    const key = generateAccessKey();
+    const issuer = await prisma.user.findFirstOrThrow({ where: { username: { startsWith: "itest." } } });
+    await prisma.resultAccessCode.create({ data: { cadetId, codeHash: hashKey(key), issuedById: issuer.id, expiresAt: new Date(Date.now() + 3_600_000) } });
+    const rd = await send("post", "/api/v1/portal/redeem", { key });
     if (rd.status !== 200) throw new Error(`redeem failed ${rd.status}`);
   }
   return { agent, csrf, me: me.body, get: (url: string) => agent.get(url), post: (u: string, b?: unknown) => send("post", u, b), put: (u: string, b?: unknown) => send("put", u, b), patch: (u: string, b?: unknown) => send("patch", u, b), delete: (u: string, b?: unknown) => send("delete", u, b) };
+}
+
+/** Test fixture: a PUBLISHED run + publication containing the given cadets (isolated test DB only). */
+export async function publishedRunFor(cadetIds: string[], classGroupId?: string) {
+  const starter = await prisma.user.findFirstOrThrow({ where: { username: { startsWith: "itest." } } });
+  const run = await prisma.resultCompilationRun.create({ data: { scopeLabel: `ITEST pub ${tag()}`, classGroupId: classGroupId ?? null, state: "PUBLISHED", snapshotHash: "x", snapshot: {}, idempotencyKey: `itest-${tag()}-${Date.now()}`, startedById: starter.id } });
+  const pub = await prisma.resultPublication.create({ data: { runId: run.id, publishedById: starter.id } });
+  for (const id of cadetIds) await prisma.resultPublicationVersion.create({ data: { publicationId: pub.id, cadetId: id, payload: { subjects: [] } } });
+  return { run, pub };
 }
 
 export interface Fixture {

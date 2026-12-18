@@ -298,9 +298,10 @@ describe("portal-bound sign-in and cadet login", () => {
 
 describe("result access keys", () => {
   it("results stay locked until a single-use key is redeemed; wrong/used/revoked/expired keys fail; plaintext is never stored", async () => {
-    const { cadetPortalLogin } = await import("./helpers.js");
+    const { cadetPortalLogin, publishedRunFor } = await import("./helpers.js");
     await prisma.resultAccessAttempt.deleteMany({}); // isolated test database only (guarded by setup-db-guard)
     const f = await makeFixture();
+    const { run } = await publishedRunFor([f.cadets[0]!.id], f.cls.id);
     const adm = await login((await makeUser("RESULT_ADMIN", tag(), "kRA")).username);
     const cad = await cadetPortalLogin(sup, f.cadets[0]!.id, "2006-03-09", false);
     const locked = await cad.get("/api/v1/portal/results");
@@ -308,6 +309,19 @@ describe("result access keys", () => {
     expect(locked.body.error.code).toBe("ACCESS_KEY_REQUIRED");
     expect((await cad.get("/api/v1/portal/profile")).body.resultsUnlocked).toBe(false);
 
+    // eligibility: only cadets with a published result; unpublished/withheld cadets are refused
+    const refused = await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[1]!.id] });
+    expect(refused.status).toBe(422);
+    expect(refused.body.error.code).toBe("NOT_ELIGIBLE");
+    expect((await adm.post("/api/v1/result-access/keys", { runId: run.id, cadetIds: [f.cadets[1]!.id] })).status).toBe(422);
+    const pubs = (await adm.get("/api/v1/result-access/publications")).body.items;
+    expect(pubs.find((p: any) => p.runId === run.id)?.cadetCount).toBe(1);
+    const el = (await adm.get(`/api/v1/result-access/eligible?runId=${run.id}`)).body.items;
+    expect(el.map((e: any) => e.cadetId)).toEqual([f.cadets[0]!.id]);
+    expect(JSON.stringify(el)).not.toMatch(/codeHash|key"/);
+    const whole = await adm.post("/api/v1/result-access/keys", { runId: run.id, validDays: 2 }); // entire eligible scope
+    expect(whole.status).toBe(201);
+    expect(whole.body.issued).toHaveLength(1);
     const issued = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], validDays: 3 })).body.issued[0];
     const row = await prisma.resultAccessCode.findFirstOrThrow({ where: { cadetId: f.cadets[0]!.id, revokedAt: null } });
     expect(JSON.stringify(row)).not.toContain(issued.key.replace(/-/g, ""));
@@ -344,5 +358,46 @@ describe("result access keys", () => {
     for (let i = 0; i < 5; i++) expect((await again.post("/api/v1/portal/redeem", { key: `WRONG-KEY-${i}${i}${i}` })).status).toBe(400);
     expect((await again.post("/api/v1/portal/redeem", { key: good })).status).toBe(429);
     await prisma.resultAccessAttempt.deleteMany({});
+  });
+});
+
+describe("cadet portal activation", () => {
+  it("individual/bulk activation, refusal reasons, deactivation, history, and no duplicate cadets", async () => {
+    const f = await makeFixture();
+    const sa = await login((await makeUser("SUPER_ADMIN", tag(), "paSA")).username);
+    const ia = await login((await makeUser("INSTRUCTOR_ADMIN", tag(), "paIA")).username);
+    const ra = await login((await makeUser("RESULT_ADMIN", tag(), "paRA")).username);
+    const [a, b] = [f.cadets[0]!.id, f.cadets[1]!.id];
+    await prisma.cadet.update({ where: { id: a }, data: { dateOfBirth: new Date("2006-03-09T00:00:00Z") } });
+    await prisma.cadet.update({ where: { id: b }, data: { dateOfBirth: null } });
+    const before = await prisma.cadet.count();
+    expect((await ra.post("/api/v1/cadets/portal/activate", { cadetIds: [a] })).status).toBe(403);
+    const r = await ia.post("/api/v1/cadets/portal/activate", { cadetIds: [a, b] });
+    expect(r.status).toBe(200);
+    expect(r.body.results.find((x: any) => x.cadetId === a).state).toBe("ACTIVATED");
+    const refused = r.body.results.find((x: any) => x.cadetId === b);
+    expect(refused.state).toBe("REFUSED");
+    expect(refused.reason).toMatch(/date of birth/i);
+    expect(await prisma.cadet.count()).toBe(before); // identity stays the existing Cadet record
+    const st = (await sa.get(`/api/v1/cadets/portal/status?q=${(await prisma.cadet.findUniqueOrThrow({ where: { id: a } })).academyNumber}`)).body.items[0];
+    expect(st.state).toBe("ACTIVE");
+    expect((await ia.post("/api/v1/cadets/portal/activate", { cadetIds: [a] })).body.results[0].state).toBe("ALREADY_ACTIVE");
+    // sign in, then deactivate: sessions die, sign-in refused, reactivation works
+    const { cadetPortalLogin } = await import("./helpers.js");
+    const sess = await cadetPortalLogin(sa, a, "2006-03-09", false);
+    expect((await sess.get("/api/v1/portal/profile")).status).toBe(200);
+    expect((await ia.post("/api/v1/cadets/portal/deactivate", { cadetIds: [a], reason: "Left course" })).status).toBe(200);
+    expect((await sess.get("/api/v1/portal/profile")).status).toBe(401);
+    const { default: rq } = await import("supertest");
+    const { app: theApp } = await import("./helpers.js");
+    const acad = (await prisma.cadet.findUniqueOrThrow({ where: { id: a } })).academyNumber;
+    expect((await rq(theApp).post("/api/v1/auth/cadet-login").send({ academyNumber: acad, dateOfBirth: "09-03-2006" })).status).toBe(401);
+    expect((await ia.post("/api/v1/cadets/portal/activate", { cadetIds: [a] })).body.results[0].state).toBe("REACTIVATED");
+    const hist = (await ia.get(`/api/v1/cadets/portal/history/${a}`)).body.items.map((h: any) => h.action);
+    expect(hist).toEqual(expect.arrayContaining(["cadet.portal_account_created", "cadet.portal_deactivated", "cadet.portal_reactivated"]));
+    // the DOB is never stored as a password: the account's hash does not verify the DOB in any format
+    const { verifyPassword } = await import("../src/security/password.js");
+    const u = await prisma.user.findFirstOrThrow({ where: { cadet: { id: a } } });
+    for (const d of ["09-03-2006", "2006-03-09", "09032006"]) expect(await verifyPassword(u.passwordHash, d)).toBe(false);
   });
 });

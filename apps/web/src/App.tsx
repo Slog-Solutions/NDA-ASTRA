@@ -22,6 +22,8 @@ import { ReportsAnalyticsPage } from "./pages/ReportsAnalyticsPage";
 import { DocumentsRegistersPage } from "./pages/DocumentsRegistersPage";
 import { CadetPortalPage } from "./pages/CadetPortalPage";
 import { AdministrationPage } from "./pages/AdministrationPage";
+import { ResultKeysPage } from "./features/resultOps/ResultKeysPage";
+import { CadetPortalAccessPage } from "./features/resultOps/CadetPortalAccessPage";
 import { ResultAuditPage } from "./features/resultOps/ResultAuditPage";
 import { ResultSettingsPage } from "./features/resultOps/ResultSettingsPage";
 import { resolveLandingRoute } from "./lib/rbac";
@@ -296,6 +298,8 @@ export const App: React.FC = () => {
             }
           />
 
+          <Route path="/result-keys" element={<ProtectedRoute requiredPermission="results.issue_access_code"><ResultKeysPage /></ProtectedRoute>} />
+          <Route path="/cadets/portal-access" element={<ProtectedRoute requiredPermission="cadet.portal_manage"><CadetPortalAccessPage /></ProtectedRoute>} />
           <Route path="/result-audit" element={<ProtectedRoute requiredPermission="audit.read_results"><ResultAuditPage /></ProtectedRoute>} />
           <Route path="/result-settings" element={<ProtectedRoute requiredPermission="settings.results"><ResultSettingsPage /></ProtectedRoute>} />
 

@@ -18,7 +18,7 @@ import {
 import { ResultsKpiGrid } from "../components/ResultsKpiGrid";
 import { CompilationOverviewView } from "../components/views/CompilationOverviewView";
 import { CompileResultsView } from "../components/views/CompileResultsView";
-import { GradingPoliciesView } from "../components/views/GradingPoliciesView";
+import { GradingPolicyWorkspace } from "../components/views/GradingPolicyWorkspace";
 import { VerificationReconciliationView } from "../components/views/VerificationReconciliationView";
 import { ResultPublicationView } from "../components/views/ResultPublicationView";
 import { CompilationHistoryView } from "../components/views/CompilationHistoryView";
@@ -143,7 +143,7 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
         />
       )}
 
-      {activeTab === "policies" && <GradingPoliciesView policies={policies} />}
+      {activeTab === "policies" && <GradingPolicyWorkspace />}
 
       {activeTab === "reconciliation" && (
         <VerificationReconciliationView discrepancies={discrepancies} />

@@ -14,7 +14,7 @@ import { sha256 } from "../security/crypto.js";
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no look-alikes (I, L, O, 0, 1)
 const KEY_LENGTH = 12;
 const normalise = (raw: string) => raw.replace(/[\s-]+/g, "").toUpperCase();
-const hashKey = (raw: string) => sha256(`result-access:${normalise(raw)}`);
+export const hashKey = (raw: string) => sha256(`result-access:${normalise(raw)}`);
 
 export function generateAccessKey(): string {
   const bytes = crypto.randomBytes(KEY_LENGTH);
@@ -29,26 +29,91 @@ const statusOf = (c: { usedAt: Date | null; revokedAt: Date | null; expiresAt: D
 // ───────────────────────── Staff: issue / list / revoke ─────────────────────────
 export const resultAccessRouter = Router();
 
-const issueBody = z.object({ cadetIds: z.array(z.string().min(1)).min(1).max(500), validDays: z.number().int().min(1).max(60).default(7) });
+const issueBody = z.object({
+  cadetIds: z.array(z.string().min(1)).max(500).optional(),
+  /** Entire publication scope: every cadet in the current publication of this run. */
+  runId: z.string().min(1).optional(),
+  validDays: z.number().int().min(1).max(60).default(7),
+}).refine((b) => (b.cadetIds?.length ?? 0) > 0 || !!b.runId, { message: "Choose cadets or a published result scope" });
+
+/** Cadets that hold a row in the latest publication of a PUBLISHED run (withheld/unpublished cadets are never in it). */
+async function eligibleForRun(runId: string): Promise<{ cadetId: string }[]> {
+  const run = await prisma.resultCompilationRun.findUnique({ where: { id: runId }, select: { state: true } });
+  if (!run || run.state !== "PUBLISHED") return [];
+  const pub = await prisma.resultPublication.findFirst({ where: { runId }, orderBy: { version: "desc" }, select: { id: true } });
+  if (!pub) return [];
+  return prisma.resultPublicationVersion.findMany({ where: { publicationId: pub.id }, select: { cadetId: true } });
+}
+
+/** Published result scopes a key can be issued for. */
+resultAccessRouter.get(
+  "/publications",
+  requirePermission("results.issue_access_code"),
+  asyncHandler(async (_req, res) => {
+    const runs = await prisma.resultCompilationRun.findMany({ where: { state: "PUBLISHED" }, orderBy: { startedAt: "desc" }, take: 200, select: { id: true, scopeLabel: true, version: true, classGroupId: true, semesterId: true } });
+    const classes = await prisma.classGroup.findMany({ where: { id: { in: runs.map((r) => r.classGroupId).filter((x): x is string => !!x) } }, select: { id: true, code: true, name: true, course: { select: { code: true, name: true } } } });
+    const sems = await prisma.semester.findMany({ where: { id: { in: runs.map((r) => r.semesterId).filter((x): x is string => !!x) } }, select: { id: true, label: true } });
+    const out = [];
+    for (const r of runs) {
+      const pub = await prisma.resultPublication.findFirst({ where: { runId: r.id }, orderBy: { version: "desc" }, select: { id: true, publishedAt: true } });
+      if (!pub) continue;
+      const cls = classes.find((c) => c.id === r.classGroupId);
+      out.push({ runId: r.id, scopeLabel: r.scopeLabel, version: r.version, publishedAt: pub.publishedAt, class: cls ? { code: cls.code, name: cls.name } : null, course: cls?.course ?? null, semester: sems.find((x) => x.id === r.semesterId)?.label ?? null, cadetCount: await prisma.resultPublicationVersion.count({ where: { publicationId: pub.id } }) });
+    }
+    res.json({ items: out });
+  }),
+);
+
+/** Eligible cadets of a published scope with their key and portal-activation state (never key material). */
+resultAccessRouter.get(
+  "/eligible",
+  requirePermission("results.issue_access_code"),
+  asyncHandler(async (req, res) => {
+    const q = parse(z.object({ runId: z.string().min(1), q: z.string().max(80).optional() }), req.query);
+    const ids = (await eligibleForRun(q.runId)).map((e) => e.cadetId);
+    const cadets = await prisma.cadet.findMany({
+      where: { id: { in: ids }, ...(q.q ? { OR: [{ fullName: { contains: q.q, mode: "insensitive" } }, { academyNumber: { contains: q.q, mode: "insensitive" } }] } : {}) },
+      select: { id: true, academyNumber: true, fullName: true, userId: true },
+      orderBy: { academyNumber: "asc" },
+    });
+    const codes = await prisma.resultAccessCode.findMany({ where: { cadetId: { in: cadets.map((c) => c.id) } }, orderBy: { issuedAt: "desc" } });
+    const latest = new Map<string, (typeof codes)[number]>();
+    for (const c of codes) if (!latest.has(c.cadetId)) latest.set(c.cadetId, c);
+    res.json({ items: cadets.map((c) => ({ cadetId: c.id, academyNumber: c.academyNumber, fullName: c.fullName, portalActive: !!c.userId, keyStatus: latest.get(c.id) ? statusOf(latest.get(c.id)!) : "NONE", keyExpiresAt: latest.get(c.id)?.expiresAt ?? null })) });
+  }),
+);
 
 resultAccessRouter.post(
   "/keys",
   requirePermission("results.issue_access_code"),
   asyncHandler(async (req, res) => {
     const b = parse(issueBody, req.body);
-    const ids = [...new Set(b.cadetIds)];
-    const cadets = await prisma.cadet.findMany({ where: { id: { in: ids } }, select: { id: true, academyNumber: true, fullName: true } });
+    let ids = [...new Set(b.cadetIds ?? [])];
+    const eligible = new Set(b.runId ? (await eligibleForRun(b.runId)).map((e) => e.cadetId) : []);
+    if (b.runId && ids.length === 0) ids = [...eligible];
+    if (b.runId) {
+      const bad = ids.filter((i) => !eligible.has(i));
+      if (bad.length) throw new HttpError(422, "NOT_ELIGIBLE", "Keys can only be issued for cadets whose result is published in the selected scope (withheld or unpublished results are excluded)", { cadetIds: bad });
+    } else {
+      // Without a scope, every cadet must hold a published result somewhere.
+      const have = new Set((await prisma.resultPublicationVersion.findMany({ where: { cadetId: { in: ids }, publication: { run: { state: "PUBLISHED" } } }, select: { cadetId: true } })).map((r) => r.cadetId));
+      const bad = ids.filter((i) => !have.has(i));
+      if (bad.length) throw new HttpError(422, "NOT_ELIGIBLE", "Keys can only be issued for cadets whose result is published (withheld or unpublished results are excluded)", { cadetIds: bad });
+    }
+    if (ids.length === 0) throw badRequest("No eligible cadets");
+    if (ids.length > 500) throw badRequest("At most 500 keys can be issued in one request");
+    const cadets = await prisma.cadet.findMany({ where: { id: { in: ids } }, select: { id: true, academyNumber: true, fullName: true, userId: true } });
     if (cadets.length !== ids.length) throw badRequest("One or more cadets were not found");
     const expiresAt = new Date(Date.now() + b.validDays * 86_400_000);
     const issued = await prisma.$transaction(async (tx) => {
-      const out: { cadetId: string; academyNumber: string; fullName: string; key: string; expiresAt: Date }[] = [];
+      const out: { cadetId: string; academyNumber: string; fullName: string; key: string; expiresAt: Date; portalActive: boolean }[] = [];
       for (const c of cadets) {
         // Reissue: any earlier unused key of this cadet stops working.
         const replaced = await tx.resultAccessCode.updateMany({ where: { cadetId: c.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
         const key = generateAccessKey();
         const row = await tx.resultAccessCode.create({ data: { cadetId: c.id, codeHash: hashKey(key), issuedById: req.auth!.userId, expiresAt } });
-        await audit(req, { action: "result_access.issued", entityType: "ResultAccessCode", entityId: row.id, after: { cadetId: c.id, expiresAt, replacedPrevious: replaced.count } }, tx);
-        out.push({ cadetId: c.id, academyNumber: c.academyNumber, fullName: c.fullName, key, expiresAt });
+        await audit(req, { action: "result_access.issued", entityType: "ResultAccessCode", entityId: row.id, after: { cadetId: c.id, expiresAt, replacedPrevious: replaced.count, runId: b.runId ?? null } }, tx);
+        out.push({ cadetId: c.id, academyNumber: c.academyNumber, fullName: c.fullName, key, expiresAt, portalActive: !!c.userId });
       }
       return out;
     });
@@ -60,11 +125,14 @@ resultAccessRouter.get(
   "/keys",
   requirePermission("results.issue_access_code"),
   asyncHandler(async (req, res) => {
-    const q = parse(pageQuery.extend({ cadetId: z.string().optional(), status: z.enum(["ACTIVE", "REDEEMED", "REVOKED", "EXPIRED"]).optional() }), req.query);
+    const q = parse(pageQuery.extend({ cadetId: z.string().optional(), q: z.string().max(80).optional(), status: z.enum(["ACTIVE", "REDEEMED", "REVOKED", "EXPIRED"]).optional() }), req.query);
     const rows = await prisma.resultAccessCode.findMany({ where: q.cadetId ? { cadetId: q.cadetId } : {}, orderBy: { issuedAt: "desc" }, take: 2000 });
     const cadets = await prisma.cadet.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.cadetId))] } }, select: { id: true, academyNumber: true, fullName: true } });
     const by = new Map(cadets.map((c) => [c.id, c]));
-    const all = rows.map((r) => ({ id: r.id, cadetId: r.cadetId, academyNumber: by.get(r.cadetId)?.academyNumber ?? null, fullName: by.get(r.cadetId)?.fullName ?? null, issuedAt: r.issuedAt, expiresAt: r.expiresAt, usedAt: r.usedAt, revokedAt: r.revokedAt, status: statusOf(r) })).filter((r) => !q.status || r.status === q.status);
+    const issuers = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.issuedById))] } }, select: { id: true, username: true } });
+    const who = new Map(issuers.map((u) => [u.id, u.username]));
+    const needle = q.q?.toLowerCase();
+    const all = rows.map((r) => ({ id: r.id, issuedBy: who.get(r.issuedById) ?? null, cadetId: r.cadetId, academyNumber: by.get(r.cadetId)?.academyNumber ?? null, fullName: by.get(r.cadetId)?.fullName ?? null, issuedAt: r.issuedAt, expiresAt: r.expiresAt, usedAt: r.usedAt, revokedAt: r.revokedAt, status: statusOf(r) })).filter((r) => !q.status || r.status === q.status).filter((r) => !needle || `${r.academyNumber} ${r.fullName}`.toLowerCase().includes(needle));
     res.json(paged(all.slice((q.page - 1) * q.pageSize, q.page * q.pageSize), all.length, q.page, q.pageSize));
   }),
 );

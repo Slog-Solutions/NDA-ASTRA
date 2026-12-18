@@ -14,6 +14,7 @@ import {
   FileText,
   Settings,
   ScrollText,
+  KeyRound,
   SlidersHorizontal,
   ChevronDown,
   ChevronRight,
@@ -62,6 +63,7 @@ const standardNavItems: NavItem[] = [
       { id: "add-cadet", label: "Add New Cadet", path: "/cadets?action=new" },
       { id: "bulk-upload", label: "Bulk Upload", path: "/cadets?action=import" },
       { id: "cadet-classes", label: "Cadet Classes & Squadrons", path: "/cadets?tab=classes" },
+      { id: "portal-access", label: "Portal Access", path: "/cadets/portal-access" },
     ],
   },
   {
@@ -180,6 +182,13 @@ const standardNavItems: NavItem[] = [
     ],
   },
   {
+    id: "result-keys",
+    label: "Result Access Keys",
+    path: "/result-keys",
+    icon: KeyRound,
+    anyPermissions: ["results.issue_access_code"],
+  },
+  {
     id: "result-audit",
     label: "Result Audit",
     path: "/result-audit",
@@ -271,7 +280,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const workspace: "SUPER_ADMIN" | "INSTRUCTOR_ADMIN" | "RESULT_ADMIN" | null = roles.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : roles.includes("INSTRUCTOR_ADMIN") ? "INSTRUCTOR_ADMIN" : roles.includes("RESULT_ADMIN") ? "RESULT_ADMIN" : null;
   const WORKSPACE_ITEMS: Record<"INSTRUCTOR_ADMIN" | "RESULT_ADMIN", string[]> = {
     INSTRUCTOR_ADMIN: ["dashboard", "cadets", "academics", "faculty", "reports"],
-    RESULT_ADMIN: ["dashboard", "examinations", "marks", "results", "moderation", "reports", "documents", "result-audit", "result-settings"],
+    RESULT_ADMIN: ["dashboard", "examinations", "marks", "results", "moderation", "result-keys", "reports", "documents", "result-audit", "result-settings"],
   };
   const WORKSPACE_LABELS: Record<string, Record<string, string>> = {
     INSTRUCTOR_ADMIN: { reports: "Academic Reports" },
@@ -289,6 +298,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     moderation: ["results.review", "results.moderate"],
     reports: ["reports.view", "reports.academic"],
     documents: ["documents.generate"],
+    "result-keys": ["results.issue_access_code"],
     "result-audit": ["audit.read_results"],
     "result-settings": ["settings.results"],
     admin: ["users.read", "roles.manage", "sessions.manage", "audit.read", "backups.read", "settings.manage", "integrations.manage"],
@@ -297,6 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const SUB_ANY_PERMISSIONS: Record<string, string[]> = {
     "add-cadet": ["cadet.create"],
     "bulk-upload": ["cadet.import"],
+    "portal-access": ["cadet.portal_manage"],
     "accounts": ["users.read"],
     "reports-cadets": ["reports.view"], "reports-squadron": ["reports.view"], "reports-course": ["reports.view"], "reports-torch": ["reports.view"],
   };
@@ -304,7 +315,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems = isCadet
     ? cadetNavItems
     : standardNavItems
-        .filter((i) => workspace === null ? !i.id.startsWith("result-") : workspace === "SUPER_ADMIN" ? !i.id.startsWith("result-") : WORKSPACE_ITEMS[workspace].includes(i.id))
+        .filter((i) => workspace === null ? !i.id.startsWith("result-") : workspace === "SUPER_ADMIN" ? !["result-audit", "result-settings"].includes(i.id) : WORKSPACE_ITEMS[workspace].includes(i.id))
         .filter((i) => !NAV_ANY_PERMISSIONS[i.id] || NAV_ANY_PERMISSIONS[i.id]!.some((p) => permissions.includes(p)))
         .map((i) => (i.subItems ? { ...i, subItems: visibleSubs(i) } : i))
         .map((i) => ({ ...i, label: (workspace && WORKSPACE_LABELS[workspace]?.[i.id]) || i.label, path: i.id === "dashboard" ? landing : i.path }));

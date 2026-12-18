@@ -225,25 +225,102 @@ portalRouter.get(
   }),
 );
 
-/** Admin provisioning of the cadet's portal login (identity beyond Academy No. + DOB: password + forced change). */
+/**
+ * Cadet portal activation. The existing Cadet record is the identity: activation links a restricted CADET account
+ * (unusable random password, never derived from DOB) so the cadet can sign in with Academy Number + DOB. No duplicate cadets.
+ */
 export const portalAdminRouter = Router();
+
+type Why = "NO_DOB" | "NOT_ACTIVE_CADET" | null;
+const unavailableReason = (c: { dateOfBirth: Date | null; status: string }): Why => (!c.dateOfBirth ? "NO_DOB" : c.status !== "ACTIVE" ? "NOT_ACTIVE_CADET" : null);
+const WHY_TEXT: Record<string, string> = { NO_DOB: "No date of birth is recorded for this cadet, so the Academy Number + DOB sign-in cannot be verified. Add the DOB in the Cadet Registry first.", NOT_ACTIVE_CADET: "Only cadets with ACTIVE status can be given portal access." };
+
+async function activateCadet(req: import("express").Request, cadetId: string): Promise<{ state: "ACTIVATED" | "REACTIVATED" | "ALREADY_ACTIVE" | "REFUSED"; reason?: string }> {
+  return prisma.$transaction(async (tx) => {
+    const cadet = await tx.cadet.findUnique({ where: { id: cadetId }, include: { user: true } });
+    if (!cadet) throw notFound("Cadet not found");
+    const why = unavailableReason(cadet);
+    if (why) return { state: "REFUSED" as const, reason: WHY_TEXT[why] };
+    if (cadet.user) {
+      if (cadet.user.status === "DISABLED") {
+        await tx.user.update({ where: { id: cadet.user.id }, data: { status: "ACTIVE" } });
+        await audit(req, { action: "cadet.portal_reactivated", entityType: "Cadet", entityId: cadet.id }, tx);
+        return { state: "REACTIVATED" as const };
+      }
+      return { state: "ALREADY_ACTIVE" as const };
+    }
+    const role = await tx.role.findUniqueOrThrow({ where: { code: "CADET" } });
+    const u = await tx.user.create({ data: { username: cadet.academyNumber.toLowerCase(), displayName: cadet.fullName, passwordHash: await hashPassword(generateTemporaryPassword()), mustChangePassword: false, status: "ACTIVE", roleAssignments: { create: [{ roleId: role.id, createdById: req.auth!.userId }] } } });
+    await tx.cadet.update({ where: { id: cadet.id }, data: { userId: u.id } });
+    await audit(req, { action: "cadet.portal_account_created", entityType: "Cadet", entityId: cadet.id, after: { username: u.username } }, tx);
+    return { state: "ACTIVATED" as const };
+  });
+}
+
 portalAdminRouter.post(
   "/:id/portal-account",
-  requirePermission("users.manage", "cadet.update"),
+  requirePermission("cadet.portal_manage"),
   asyncHandler(async (req, res) => {
-    // Cadets sign in with Academy Number + date of birth (POST /auth/cadet-login). The account carries an unusable random
-    // password, so there is no staff-form credential and nothing derived from the DOB is stored.
-    const temp = generateTemporaryPassword();
-    const out = await prisma.$transaction(async (tx) => {
-      const cadet = await tx.cadet.findUnique({ where: { id: req.params.id! } });
-      if (!cadet) throw notFound("Cadet not found");
-      if (cadet.userId) throw conflict("Cadet already has a portal account (use reset credentials)");
-      const role = await tx.role.findUniqueOrThrow({ where: { code: "CADET" } });
-      const u = await tx.user.create({ data: { username: cadet.academyNumber.toLowerCase(), displayName: cadet.fullName, passwordHash: await hashPassword(temp), mustChangePassword: false, status: "ACTIVE", roleAssignments: { create: [{ roleId: role.id, createdById: req.auth!.userId }] } } });
-      await tx.cadet.update({ where: { id: cadet.id }, data: { userId: u.id } });
-      await audit(req, { action: "cadet.portal_account_created", entityType: "Cadet", entityId: cadet.id, after: { username: u.username } }, tx);
-      return u;
+    const r = await activateCadet(req, req.params.id!);
+    if (r.state === "REFUSED") throw new HttpError(422, "PORTAL_UNAVAILABLE", r.reason!);
+    if (r.state === "ALREADY_ACTIVE") throw conflict("Cadet already has portal access");
+    const c = await prisma.cadet.findUniqueOrThrow({ where: { id: req.params.id! }, select: { academyNumber: true } });
+    res.status(201).json({ username: c.academyNumber.toLowerCase(), signIn: "Academy Number + date of birth at the Cadet portal" });
+  }),
+);
+
+portalAdminRouter.post(
+  "/portal/activate",
+  requirePermission("cadet.portal_manage"),
+  asyncHandler(async (req, res) => {
+    const { cadetIds } = parse(z.object({ cadetIds: z.array(z.string().min(1)).min(1).max(500) }), req.body);
+    const results = [];
+    for (const id of [...new Set(cadetIds)]) {
+      try { results.push({ cadetId: id, ...(await activateCadet(req, id)) }); } catch (e) { results.push({ cadetId: id, state: "REFUSED", reason: (e as Error).message }); }
+    }
+    res.json({ results, activated: results.filter((r) => r.state === "ACTIVATED" || r.state === "REACTIVATED").length });
+  }),
+);
+
+portalAdminRouter.post(
+  "/portal/deactivate",
+  requirePermission("cadet.portal_manage"),
+  asyncHandler(async (req, res) => {
+    const { cadetIds, reason } = parse(z.object({ cadetIds: z.array(z.string().min(1)).min(1).max(500), reason: z.string().trim().min(3).max(300) }), req.body);
+    let n = 0;
+    await prisma.$transaction(async (tx) => {
+      const cadets = await tx.cadet.findMany({ where: { id: { in: cadetIds }, userId: { not: null } }, select: { id: true, userId: true } });
+      for (const c of cadets) {
+        await tx.user.update({ where: { id: c.userId! }, data: { status: "DISABLED" } });
+        await tx.session.updateMany({ where: { userId: c.userId!, revokedAt: null }, data: { revokedAt: new Date(), revokeReason: "portal_deactivated" } });
+        await audit(req, { action: "cadet.portal_deactivated", entityType: "Cadet", entityId: c.id, reason }, tx);
+        n++;
+      }
     });
-    res.status(201).json({ username: out.username, signIn: "Academy Number + date of birth at the Cadet portal" });
+    res.json({ deactivated: n });
+  }),
+);
+
+/** Activation status for the registry (paged, searchable) with a plain-language reason when access is unavailable. */
+portalAdminRouter.get(
+  "/portal/status",
+  requirePermission("cadet.portal_manage"),
+  asyncHandler(async (req, res) => {
+    const q = parse(z.object({ q: z.string().max(80).optional(), state: z.enum(["ACTIVE", "DISABLED", "NOT_ACTIVATED"]).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(50) }), req.query);
+    const where: any = { AND: [q.q ? { OR: [{ fullName: { contains: q.q, mode: "insensitive" } }, { academyNumber: { contains: q.q, mode: "insensitive" } }] } : {}, q.state === "NOT_ACTIVATED" ? { userId: null } : q.state === "ACTIVE" ? { user: { status: { not: "DISABLED" } } } : q.state === "DISABLED" ? { user: { status: "DISABLED" } } : {}] };
+    const [rows, total] = await Promise.all([
+      prisma.cadet.findMany({ where, orderBy: { academyNumber: "asc" }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, select: { id: true, academyNumber: true, fullName: true, status: true, dateOfBirth: true, user: { select: { status: true, lastLoginAt: true } } } }),
+      prisma.cadet.count({ where }),
+    ]);
+    res.json({ total, page: q.page, pageSize: q.pageSize, items: rows.map((c) => { const why = unavailableReason(c); return { cadetId: c.id, academyNumber: c.academyNumber, fullName: c.fullName, cadetStatus: c.status, state: !c.user ? "NOT_ACTIVATED" : c.user.status === "DISABLED" ? "DISABLED" : "ACTIVE", lastLoginAt: c.user?.lastLoginAt ?? null, canActivate: !why, unavailableReason: why ? WHY_TEXT[why] : null }; }) });
+  }),
+);
+
+portalAdminRouter.get(
+  "/portal/history/:id",
+  requirePermission("cadet.portal_manage"),
+  asyncHandler(async (req, res) => {
+    const items = await prisma.auditEvent.findMany({ where: { entityType: "Cadet", entityId: req.params.id!, action: { startsWith: "cadet.portal_" } }, orderBy: { at: "desc" }, take: 100, select: { id: true, at: true, action: true, actorUsername: true, reason: true } });
+    res.json({ items });
   }),
 );
