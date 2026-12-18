@@ -1,18 +1,9 @@
 export type ReportCategory =
-  | "ACADEMIC_PERFORMANCE"
-  | "CADET_PERFORMANCE"
-  | "SUBJECT_PERFORMANCE"
-  | "SQUADRON_PERFORMANCE"
-  | "COURSE_PERFORMANCE"
-  | "SEMESTER_PERFORMANCE"
-  | "MERIT_LISTS"
-  | "ABSENTEE_RECORDS"
-  | "FAILURE_REPORTS"
-  | "LOW_CGPA"
-  | "WITHHELD_RESULTS"
-  | "SUBMISSION_COMPLETENESS"
-  | "RECONCILIATION"
-  | "ACADEMIC_HISTORY";
+  | "ACADEMIC"
+  | "DEMOGRAPHIC"
+  | "PERFORMANCE"
+  | "EXCEPTION"
+  | string;
 
 export type ExportFormat = "PDF" | "EXCEL" | "WORD" | "HTML" | "CSV";
 
@@ -25,6 +16,8 @@ export interface ReportDefinition {
   supportedFormats: ExportFormat[];
   isPolicyBlocked?: boolean;
   blockedReason?: string;
+  needsRun?: boolean;
+  needs?: string[];
 }
 
 export interface ReportFilterState {
@@ -32,6 +25,7 @@ export interface ReportFilterState {
   course: string;
   stream: string;
   semester: string;
+  classGroup: string;
   squadron: string;
 }
 

@@ -81,6 +81,8 @@ export const ReportsAnalyticsPage: React.FC = () => {
     setSelectedRunId,
     threshold,
     setThreshold,
+    selectedCadetId: viewerCadetId,
+    setSelectedCadetId: setViewerCadetId,
     previewData,
     previewLoading,
     previewError,
@@ -88,11 +90,42 @@ export const ReportsAnalyticsPage: React.FC = () => {
     filters,
     masterOptions,
     handleFilterChange,
+    clearFilters,
+    retryPreview,
     handleExport,
     activeReport,
     toastMessage,
     showToast,
   } = useReports();
+
+  const scopeLabels = useMemo(() => {
+    const out: string[] = [];
+    if (filters.academicYear) {
+      const y = masterOptions.years.find((x) => x.id === filters.academicYear);
+      if (y) out.push(`Year: ${y.label}`);
+    }
+    if (filters.stream) {
+      const s = masterOptions.streams.find((x) => x.id === filters.stream);
+      if (s) out.push(`Stream: ${s.name}`);
+    }
+    if (filters.course) {
+      const c = masterOptions.courses.find((x) => x.id === filters.course);
+      if (c) out.push(`Course: ${c.code}`);
+    }
+    if (filters.semester) {
+      const sm = masterOptions.semesters.find((x) => x.id === filters.semester);
+      if (sm) out.push(`Semester: ${sm.label}`);
+    }
+    if (filters.classGroup) {
+      const cl = masterOptions.classes.find((x) => x.id === filters.classGroup);
+      if (cl) out.push(`Class: ${cl.code}`);
+    }
+    if (filters.squadron) {
+      const sq = masterOptions.squadrons.find((x) => x.id === filters.squadron);
+      if (sq) out.push(`Squadron: ${sq.name}`);
+    }
+    return out;
+  }, [filters, masterOptions]);
 
   // Dedicated workspace states for focused report tabs
   const [cadets, setCadets] = useState<{ id: string; academyNumber: string; fullName: string }[]>([]);
@@ -151,6 +184,12 @@ export const ReportsAnalyticsPage: React.FC = () => {
     fetchReportPreview(activeFocusedCode, {
       runId: selectedRunId || undefined,
       cadetId: activeTab === "cadet-performance" ? selectedCadetId || undefined : undefined,
+      courseId: filters.course || undefined,
+      squadronId: filters.squadron || undefined,
+      classGroupId: filters.classGroup || undefined,
+      streamId: filters.stream || undefined,
+      academicYearId: filters.academicYear || undefined,
+      semesterId: filters.semester || undefined,
     })
       .then((res) => {
         if (!cancelled) setWsPreview(res);
@@ -167,7 +206,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeFocusedCode, activeTab, selectedRunId, selectedCadetId]);
+  }, [activeFocusedCode, activeTab, selectedRunId, selectedCadetId, filters]);
 
   const handleFocusedExport = async (format: ExportFormat) => {
     if (!activeFocusedCode) return;
@@ -176,6 +215,12 @@ export const ReportsAnalyticsPage: React.FC = () => {
       await exportReportFile(activeFocusedCode, format, {
         runId: selectedRunId || undefined,
         cadetId: activeTab === "cadet-performance" ? selectedCadetId || undefined : undefined,
+        courseId: filters.course || undefined,
+        squadronId: filters.squadron || undefined,
+        classGroupId: filters.classGroup || undefined,
+        streamId: filters.stream || undefined,
+        academicYearId: filters.academicYear || undefined,
+        semesterId: filters.semester || undefined,
       });
       showToast(`${format} report downloaded.`);
     } catch (err) {
@@ -250,7 +295,12 @@ export const ReportsAnalyticsPage: React.FC = () => {
         ariaLabel="Reports and analytics sections"
       />
 
-      <ReportFilterBar filters={filters} options={masterOptions} onFilterChange={handleFilterChange} />
+      <ReportFilterBar
+        filters={filters}
+        options={masterOptions}
+        onFilterChange={handleFilterChange}
+        onClearFilters={clearFilters}
+      />
 
       {/* TAB 1: REPORT CENTRE */}
       {activeTab === "centre" && (
@@ -264,9 +314,15 @@ export const ReportsAnalyticsPage: React.FC = () => {
           onSelectRunId={setSelectedRunId}
           threshold={threshold}
           onThresholdChange={setThreshold}
+          cadets={masterOptions.cadets}
+          selectedCadetId={viewerCadetId}
+          onSelectCadetId={setViewerCadetId}
+          scopeLabels={scopeLabels}
           previewData={previewData}
           previewLoading={previewLoading}
           previewError={previewError}
+          onRetry={retryPreview}
+          onClearFilters={clearFilters}
         />
       )}
 
