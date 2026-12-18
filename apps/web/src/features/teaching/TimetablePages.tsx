@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarClock, Download, Printer, Wand2 } from "lucide-react";
+import { CalendarClock, Download, Printer, Wand2, ShieldCheck, RefreshCw, Trash2, Send, X, Info } from "lucide-react";
 import { Overlay } from "../../components/NdaUi";
 import { ApiException } from "../../lib/api";
-import { TeachingFrame, useConfig, api, errorMessage, Notice, Loading, Stat, primary, ghost, input, card, th, td, listFaculty, roomTypes, type Config, type Period, type Room, type FacultyRow } from "./kit";
-import { TimetableGrid, ViewBar, filterSessions, useViewState, type TtSession, type TtPeriod } from "./TimetableGrid";
+import { subjectColour, TeachingFrame, useConfig, api, errorMessage, Notice, Loading, Stat, primary, ghost, input, card, th, td, listFaculty, roomTypes, type Config, type Period, type Room, type FacultyRow } from "./kit";
+import { TimetableGrid, MasterOverview, ViewBar, ViewContext, DayTabs, useNarrow, resolveRef, filterSessions, useViewState, type TtSession, type TtPeriod } from "./TimetableGrid";
+import { useClassInfo, useUnavailability } from "./useClassInfo";
 
 type Msg = { kind: "ok" | "err" | "warn"; text: string } | null;
 const MsgBar: React.FC<{ m: Msg; clear: () => void }> = ({ m, clear }) => (m ? <Notice kind={m.kind} onClose={clear}>{m.text}</Notice> : null);
@@ -252,8 +253,17 @@ export const EditorPage: React.FC = () => {
   const [subPick, setSubPick] = useState<Record<string, string>>({});
   const [policy, setPolicy] = useState<{ configured: boolean; authority: string | null } | null>(null);
   const [authText, setAuthText] = useState("");
+  const nav = useNavigate();
+  const classes = useClassInfo();
+  const [validating, setValidating] = useState(false);
+  const [dayFocus, setDayFocus] = useState(1);
+  const [ask, setAsk] = useState<null | "regen" | "discard">(null);
+  const [published, setPublished] = useState<{ version: number } | null>(null);
+  const [form, setForm] = useState<{ day: number; start: number; periods: number; room: string; faculty: string; locked: boolean } | null>(null);
+  useEffect(() => { setProblems([]); }, [sel?.id, view.mode, view.ref]);
+  useEffect(() => { setForm(sel ? { day: sel.dayOfWeek, start: sel.startPeriod, periods: sel.periods, room: sel.roomId ?? "", faculty: sel.facultyId, locked: sel.locked } : null); }, [sel]);
 
-  const load = useCallback(async () => { if (!cfg.semesterId) return; try { const d = await currentDraft(cfg.semesterId); setTt(d); setSel(null); if (d) setVal({ ...(await api<Validation>(`/api/v1/timetable/timetables/${d.id}/validate`, "POST")) }); else setVal(null); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } }, [cfg.semesterId]);
+  const load = useCallback(async () => { if (!cfg.semesterId) return; try { const d = await currentDraft(cfg.semesterId); setTt(d); setSel(null); if (d) { setValidating(true); try { setVal({ ...(await api<Validation>(`/api/v1/timetable/timetables/${d.id}/validate`, "POST")) }); } finally { setValidating(false); } } else setVal(null); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } }, [cfg.semesterId]);
   useEffect(() => { setTt(undefined); void load(); }, [load]);
   useEffect(() => { listFaculty().then(setFaculty).catch(() => undefined); api<{ items: typeof elig }>("/api/v1/teaching/eligibility").then((r) => setElig(r.items.filter((e) => e.active))).catch(() => undefined); }, []);
 
@@ -265,7 +275,7 @@ export const EditorPage: React.FC = () => {
   };
   const saveAuthority = async () => { try { const r2 = await api<{ configured: boolean; authority: string | null }>("/api/v1/timetable/exam-overlap-policy", "PUT", { authority: authText.trim() || null, reason: "Recorded from the timetable editor" }); setPolicy(r2); setAuthText(""); setMsg({ kind: "ok", text: r2.configured ? "Authority recorded: overlaps with published examinations are now reported as warnings." : "Authority removed: overlaps with published examinations block publication." }); await load(); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } };
   const conflictIds = useMemo(() => new Set((val?.errors ?? []).flatMap((e) => e.sessionIds ?? [])), [val]);
-  const refreshAfterEdit = async (rev: number) => { if (!tt) return; const d = await api<TtFull>(`/api/v1/timetable/timetables/${tt.id}`); setTt({ ...d, rev }); setVal(await api<Validation>(`/api/v1/timetable/timetables/${tt.id}/validate`, "POST")); setSel((s) => d.sessions.find((x) => x.id === s?.id) ?? null); };
+  const refreshAfterEdit = async (rev: number) => { if (!tt) return; const d = await api<TtFull>(`/api/v1/timetable/timetables/${tt.id}`); setTt({ ...d, rev }); setValidating(true); try { setVal(await api<Validation>(`/api/v1/timetable/timetables/${tt.id}/validate`, "POST")); } finally { setValidating(false); } setSel((s) => d.sessions.find((x) => x.id === s?.id) ?? null); };
   const edit = async (sessionId: string, patch: Record<string, unknown>, okText?: string) => {
     if (!tt) return; setProblems([]); setMsg(null);
     try { const r = await api<{ rev: number }>(`/api/v1/timetable/timetables/${tt.id}/sessions/${sessionId}`, "PATCH", { rev: tt.rev, ...patch }); await refreshAfterEdit(r.rev); if (okText) setMsg({ kind: "ok", text: okText }); }
@@ -276,13 +286,13 @@ export const EditorPage: React.FC = () => {
     }
   };
   const remove = async (s: TtSession) => { if (!tt || !window.confirm(`Remove ${s.subjectCode} (${s.classCode}) from the draft?`)) return; try { const r = await api<{ rev: number }>(`/api/v1/timetable/timetables/${tt.id}/sessions/${s.id}?rev=${tt.rev}`, "DELETE"); await refreshAfterEdit(r.rev); setMsg({ kind: "ok", text: "Session removed from the draft" }); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } };
-  const regen = async () => { if (!tt) return; setBusy(true); try { await api("/api/v1/timetable/timetables/generate", "POST", { semesterId: cfg.semesterId, draftId: tt.id, rev: tt.rev }); setMsg({ kind: "ok", text: "Unfixed sessions regenerated; fixed sessions were kept." }); await load(); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } finally { setBusy(false); } };
+  const regen = async () => { if (!tt) return; setProblems([]); setBusy(true); try { await api("/api/v1/timetable/timetables/generate", "POST", { semesterId: cfg.semesterId, draftId: tt.id, rev: tt.rev }); setMsg({ kind: "ok", text: "Unfixed sessions regenerated; fixed sessions were kept." }); await load(); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } finally { setBusy(false); } };
   const doPublish = async () => {
     if (!tt) return; setBusy(true);
-    try { await api(`/api/v1/timetable/timetables/${tt.id}/publish`, "POST", { rev: tt.rev, ...(note ? { note } : {}) }); setPublish(false); setMsg({ kind: "ok", text: "Timetable published. Cadets of the affected classes can now see it." }); await load(); }
+    try { await api(`/api/v1/timetable/timetables/${tt.id}/publish`, "POST", { rev: tt.rev, ...(note ? { note } : {}) }); setPublish(false); setPublished({ version: tt.version }); setMsg(null); await load(); }
     catch (e) { setPublish(false); if (e instanceof ApiException && Array.isArray(e.details)) setProblems((e.details as Warn[]).filter((d) => d.message)); setMsg({ kind: "err", text: errorMessage(e) }); } finally { setBusy(false); }
   };
-  const discard = async () => { if (!tt || !window.confirm("Discard this draft? Published timetables are not affected.")) return; try { await api(`/api/v1/timetable/timetables/${tt.id}/discard`, "POST"); setMsg({ kind: "ok", text: "Draft discarded" }); await load(); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } };
+  const discard = async () => { if (!tt) return; try { await api(`/api/v1/timetable/timetables/${tt.id}/discard`, "POST"); setMsg({ kind: "ok", text: "Draft discarded" }); await load(); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } };
   const submitAdd = async () => {
     if (!tt || !add) return; const m = val!.coverage.missing.find((x) => `${x.classCode}|${x.subjectCode}|${x.kind}` === `${add.classCode}|${add.subjectCode}|${add.kind}`);
     const ids = await api<{ classes: { id: string; code: string }[]; subjects: { id: string; code: string }[]; requirements: { classGroupId: string; subjectId: string; theoryPeriods: number; practicalPeriods: number }[] }>(`/api/v1/teaching/requirements?semesterId=${cfg.semesterId}`);
@@ -292,41 +302,81 @@ export const EditorPage: React.FC = () => {
   };
 
   const days = tt?.workingDays ?? [];
+  const narrow = useNarrow();
+  const dayShown = days.includes(dayFocus) ? dayFocus : days[0] ?? 1;
+  const gridDays = narrow ? [dayShown] : days;
   const shown = tt ? filterSessions(tt.sessions, view) : [];
   const facName = new Map(faculty.map((f) => [f.id, f.fullName]));
   const facOptions = (s: TtSession) => { const ids = elig.filter((e) => e.subjectId === s.subjectId && (s.kind === "THEORY" ? e.canTheory : e.canPractical)).map((e) => e.facultyId); return [...new Set([s.facultyId, ...ids])]; };
   const periodNos = (tt?.periods ?? []).filter((p) => !p.isBreak).map((p) => p.number);
   const rooms = cfg.config?.rooms.filter((r) => r.active) ?? [];
+  const unav = useUnavailability(tt && view.mode === "faculty" ? resolveRef(tt.sessions, view) : null, days, periodNos);
+  const focusSession = (id: string | undefined) => { const s = tt?.sessions.find((x) => x.id === id); if (!s) return; setView({ mode: "class", ref: s.classGroupId }); setSel(s); setDayFocus(s.dayOfWeek); };
+  const staleVal = !!tt && !!val && val.rev !== tt.rev;
+  const warnCount = val?.warnings.filter((w) => w.severity === "WARNING").length ?? 0;
+  const vState = validating ? { t: "Validating…", c: "bg-sky-50 border-sky-300 text-sky-900" } : !val ? { t: "Not validated", c: "bg-stone-100 border-stone-300 text-stone-700" } : staleVal ? { t: "Stale — validate again", c: "bg-amber-50 border-amber-400 text-amber-900" } : val.errors.length || val.coverage.missing.length ? { t: `Blocking issues (${val.errors.length + val.coverage.missing.length})`, c: "bg-red-50 border-red-300 text-red-800" } : warnCount ? { t: `Valid · ${warnCount} warning(s)`, c: "bg-amber-50 border-amber-300 text-amber-900" } : { t: "Validated — no conflicts", c: "bg-emerald-50 border-emerald-300 text-emerald-800" };
+  const fixedN = tt?.sessions.filter((s) => s.locked).length ?? 0;
+  const apply = () => {
+    if (!sel || !form) return; const patch: Record<string, unknown> = {};
+    if (form.day !== sel.dayOfWeek) patch.dayOfWeek = form.day; if (form.start !== sel.startPeriod) patch.startPeriod = form.start; if (form.periods !== sel.periods) patch.periods = form.periods;
+    if ((form.room || null) !== sel.roomId) patch.roomId = form.room || null; if (form.faculty !== sel.facultyId) patch.facultyId = form.faculty; if (form.locked !== sel.locked) patch.locked = form.locked;
+    if (!Object.keys(patch).length) { setMsg({ kind: "warn", text: "Nothing was changed." }); return; }
+    void edit(sel.id, patch, "Session updated and revalidated");
+  };
+  const formDirty = !!sel && !!form && (form.day !== sel.dayOfWeek || form.start !== sel.startPeriod || form.periods !== sel.periods || (form.room || null) !== sel.roomId || form.faculty !== sel.facultyId || form.locked !== sel.locked);
+  const lab = "block text-[11.5px] font-semibold text-[#6B5B51] mb-1";
+  const pubDone = published;
 
   return (
     <TeachingFrame module="timetable" crumb="Timetable Editor" title="Timetable Editor" subtitle="Review and adjust the draft. Every change is validated by the server before it is accepted" semesters={semProps(cfg)}
-      actions={tt ? <><button type="button" className={ghost} disabled={busy} onClick={() => void load()}>Revalidate</button><button type="button" className={ghost} disabled={busy} onClick={() => void regen()}>Regenerate unfixed</button><button type="button" className={ghost} disabled={busy} onClick={() => void discard()}>Discard draft</button><button type="button" className={primary} disabled={busy || !val || val.errors.length > 0 || val.coverage.missing.length > 0} onClick={() => setPublish(true)} title={val && (val.errors.length || val.coverage.missing.length) ? "Resolve conflicts and unscheduled sessions first" : undefined}>Publish timetable</button></> : undefined}>
+      actions={tt ? <><button type="button" className={`${ghost} !border-[#C5A059]`} disabled={busy || validating} onClick={() => void load()}><ShieldCheck className="w-4 h-4" />{validating ? "Validating…" : "Validate"}</button><button type="button" className={ghost} disabled={busy} onClick={() => setAsk("regen")}><RefreshCw className="w-4 h-4" />Regenerate unfixed</button><button type="button" className={`${ghost} !text-red-800 !border-red-300`} disabled={busy} onClick={() => setAsk("discard")}><Trash2 className="w-4 h-4" />Discard draft</button><button type="button" className={primary} disabled={busy || !val || staleVal || val.errors.length > 0 || val.coverage.missing.length > 0} onClick={() => setPublish(true)} title={!val ? "Validate first" : staleVal ? "Validate again first" : val.errors.length || val.coverage.missing.length ? "Resolve blocking issues first" : undefined}><Send className="w-4 h-4" />Publish timetable</button></> : undefined}>
       <MsgBar m={msg} clear={() => setMsg(null)} />
-      {problems.length > 0 && <Notice kind="err" onClose={() => setProblems([])}><ul className="list-disc ml-5">{problems.map((p, i) => <li key={i}>{p.message}</li>)}</ul></Notice>}
+      {pubDone && (
+        <section className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-[13px] text-emerald-900" role="status" aria-label="Published">
+          <strong>Timetable v{pubDone.version} is published.</strong> Cadets of the affected classes can now see it. View it as:
+          <span className="ml-2 inline-flex flex-wrap gap-2 align-middle">
+            {(["class", "faculty", "room"] as const).map((m) => <button key={m} type="button" className={ghost} onClick={() => { sessionStorage.setItem("nda_tt_published_view_v2", JSON.stringify({ mode: m, ref: "" })); nav("/timetable/published"); }}>Published {m} timetable</button>)}
+            <Link className={ghost} to="/timetable/history">Publication history</Link></span>
+        </section>)}
+      {problems.length > 0 && !sel && <Notice kind="err" onClose={() => setProblems([])}><ul className="list-disc ml-5">{problems.map((p, i) => <li key={i}>{p.message}</li>)}</ul></Notice>}
       {tt === undefined ? <Loading /> : tt === null ? <Notice kind="info">There is no draft for this semester. <Link className="underline" to="/timetable/generate">Generate one</Link> — or open <Link className="underline" to="/timetable/published">Published Timetables</Link> to start a controlled revision.</Notice> : (
         <>
-          <div className="flex flex-wrap gap-3"><Stat label="Draft" value={`v${tt.version}`} sub={tt.revisionNote ? `revision: ${tt.revisionNote}` : undefined} /><Stat label="Sessions" value={tt.sessions.length} /><Stat label="Unscheduled" value={val?.coverage.missing.reduce((n, m) => n + m.missingSessions, 0) ?? "—"} tone={val?.coverage.missing.length ? "warn" : "good"} /><Stat label="Hard conflicts" value={val?.errors.length ?? "—"} tone={val?.errors.length ? "bad" : "good"} /><Stat label="Warnings" value={val?.warnings.filter((w) => w.severity === "WARNING").length ?? "—"} tone={val?.warnings.some((w) => w.severity === "WARNING") ? "warn" : "good"} /></div>
-          <ViewBar sessions={tt.sessions} value={view} onChange={setView} extra={<span className="text-[12px] text-[#6B5B51]">Drag a session onto another slot, or select it and use the form on the right.</span>} />
-          <div className="grid grid-cols-1 2xl:grid-cols-[1fr_340px] gap-4">
-            <TimetableGrid sessions={shown} periods={tt.periods} days={days} dayNames={tt.dayNames} mode={view.mode} selectedId={sel?.id} conflictIds={conflictIds} onSelect={setSel} onDropSession={(id, d, p) => { const s = tt.sessions.find((x) => x.id === id); if (s) void edit(id, { dayOfWeek: d, startPeriod: p }, `${s.subjectCode} moved`); }} />
-            <aside aria-label="Session details" className={`space-y-3 fixed top-0 right-0 bottom-0 z-40 w-[360px] max-w-full overflow-y-auto bg-[#FAF6EE] p-3 shadow-2xl border-l border-[#E8DEC8] 2xl:static 2xl:z-auto 2xl:w-auto 2xl:overflow-visible 2xl:shadow-none 2xl:border-0 2xl:bg-transparent 2xl:p-0 ${sel ? "" : "hidden 2xl:block"}`}>
-              <section className={`${card} p-3 space-y-2`}>
-                <div className="flex items-center justify-between"><h2 className="font-serif font-bold text-[#3D0D19]">{sel ? "Edit session" : "Select a session"}</h2>{sel && <button type="button" className={`${ghost} 2xl:hidden`} onClick={() => setSel(null)} aria-label="Hide details panel">Hide panel</button>}</div>
-                {!sel ? <p className="text-[12.5px] text-[#6B5B51]">Select a session in the grid to change its day, period, room, instructor or fixed status.</p> : (
-                  <>
-                    <p className="text-[13px]"><strong>{sel.subjectCode}</strong> {sel.subjectName} · {sel.kind === "PRACTICAL" ? "Practical" : "Theory"} · class {sel.classCode}</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="block"><span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Day</span><select aria-label="Day" className={`${input} w-full`} value={sel.dayOfWeek} onChange={(e) => void edit(sel.id, { dayOfWeek: Number(e.target.value) })}>{days.map((d) => <option key={d} value={d}>{tt.dayNames[d]}</option>)}</select></label>
-                      <label className="block"><span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Start period</span><select aria-label="Start period" className={`${input} w-full`} value={sel.startPeriod} onChange={(e) => void edit(sel.id, { startPeriod: Number(e.target.value) })}>{periodNos.map((p) => <option key={p} value={p}>{tt.periods.find((x) => x.number === p)?.label} ({tt.periods.find((x) => x.number === p)?.startTime})</option>)}</select></label>
-                      <label className="block"><span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Duration (periods)</span><select aria-label="Duration" className={`${input} w-full`} value={sel.periods} onChange={(e) => void edit(sel.id, { periods: Number(e.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-                      <label className="block"><span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Room</span><select aria-label="Room" className={`${input} w-full`} value={sel.roomId ?? ""} onChange={(e) => void edit(sel.id, { roomId: e.target.value || null })}><option value="">No room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.code} ({r.roomType.toLowerCase()}, {r.capacity})</option>)}</select></label>
-                    </div>
-                    <label className="block"><span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Instructor (eligible only)</span><select aria-label="Instructor" className={`${input} w-full`} value={sel.facultyId} onChange={(e) => void edit(sel.id, { facultyId: e.target.value })}>{facOptions(sel).map((id) => <option key={id} value={id}>{facName.get(id) ?? sel.facultyName}</option>)}</select></label>
-                    <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={sel.locked} onChange={(e) => void edit(sel.id, { locked: e.target.checked }, e.target.checked ? "Session fixed — regeneration will keep it" : "Session unfixed")} />Fixed (kept when regenerating)</label>
-                    <button type="button" className={ghost} onClick={() => void remove(sel)}>Remove from draft</button>
-                  </>)}
-              </section>
-            </aside>
+          <section className={`${card} px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2`} aria-label="Draft summary">
+            <span className="px-2 py-0.5 rounded-full text-[12px] font-bold bg-[#FFF4D6] border border-[#C5A059] text-[#6B4A00]" title={tt.revisionNote ? `Revision: ${tt.revisionNote}` : undefined}>Draft V{tt.version}</span>
+            {([["Sessions placed", val ? `${val.coverage.scheduled} / ${val.coverage.required}` : String(tt.sessions.length), ""], ["Coverage", val && val.coverage.required ? `${Math.round((val.coverage.scheduled / val.coverage.required) * 100)}%` : "—", val?.coverage.missing.length ? "text-amber-700" : "text-emerald-700"], ["Unresolved", val ? String(val.coverage.missing.reduce((n, m) => n + m.missingSessions, 0)) : "—", val?.coverage.missing.length ? "text-amber-700" : ""], ["Hard conflicts", val ? String(val.errors.length) : "—", val?.errors.length ? "text-red-700" : "text-emerald-700"], ["Warnings", val ? String(warnCount) : "—", warnCount ? "text-amber-700" : ""], ["Fixed sessions", String(fixedN), ""]] as [string, string, string][]).map(([k, v, c]) => <div key={k} className="leading-tight"><div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#8C7A6B]">{k}</div><div className={`text-[17px] font-serif font-bold tabular-nums ${c || "text-[#3D0D19]"}`}>{v}</div></div>)}
+            <span className={`ml-auto px-2.5 py-1 rounded-full text-[12px] font-semibold border ${vState.c}`} role="status" aria-label="Validation status">{vState.t}</span>
+          </section>
+          {val && val.coverage.required > 0 && val.coverage.scheduled === val.coverage.required && val.errors.length > 0 && <Notice kind="warn">All sessions are placed, but {val.errors.length} hard conflict(s) still block publication — placement alone does not prove the timetable is valid.</Notice>}
+          <ViewBar sessions={tt.sessions} value={view} onChange={setView} classes={classes} extra={<span className="text-[12px] text-[#6B5B51]">Select a session to edit it, or drag it onto another slot.</span>} />
+          {narrow && days.length > 1 && view.mode !== "master" && <DayTabs days={days} dayNames={tt.dayNames} value={dayShown} onChange={setDayFocus} />}
+          <ViewContext view={view} all={tt.sessions} periods={tt.periods} days={days} classes={classes} rooms={cfg.config?.rooms ?? []} meta={{ academicYear: cfg.semester?.academicYear.label, semester: cfg.semester?.label, version: tt.version, status: tt.status }} unavailable={view.mode === "faculty" ? unav : undefined} />
+          <div className={`grid gap-4 ${sel ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
+            <div className="min-w-0">
+              {view.mode === "master"
+                ? <MasterOverview sessions={tt.sessions} periods={tt.periods} days={days} dayNames={tt.dayNames} classes={classes} selectedId={sel?.id} conflictIds={conflictIds} onSelect={setSel} />
+                : <TimetableGrid sessions={shown} periods={tt.periods} days={gridDays} dayNames={tt.dayNames} mode={view.mode} selectedId={sel?.id} conflictIds={conflictIds} unavailable={view.mode === "faculty" ? unav.cells : undefined} onSelect={setSel} onDropSession={(id, d, p) => { const s = tt.sessions.find((x) => x.id === id); if (s) void edit(id, { dayOfWeek: d, startPeriod: p }, `${s.subjectCode} moved`); }} />}
+            </div>
+            {sel && form && (
+              <aside aria-label="Session details" className="space-y-3 fixed top-0 right-0 bottom-0 z-40 w-[360px] max-w-full overflow-y-auto bg-[#FAF6EE] p-3 shadow-2xl border-l border-[#E8DEC8] xl:static xl:z-auto xl:w-auto xl:overflow-visible xl:shadow-none xl:border-0 xl:bg-transparent xl:p-0">
+                <section className={`${card} p-3 space-y-3`}>
+                  <div className="flex items-center justify-between"><h2 className="font-serif font-bold text-lg text-[#3D0D19]">Edit session</h2><button type="button" className="p-1 rounded hover:bg-[#F3E9D6]" onClick={() => setSel(null)} aria-label="Close panel"><X className="w-5 h-5" /></button></div>
+                  <div className="rounded-lg px-3 py-2 text-[13px]" style={{ background: subjectColour(sel.subjectCode)[0], borderLeft: `4px solid ${subjectColour(sel.subjectCode)[1]}` }}>
+                    <div className="font-bold">{sel.subjectCode} · {sel.subjectName}</div>
+                    <div className="text-[12px]">Class {sel.classCode} · {sel.kind === "PRACTICAL" ? "Practical" : "Theory"} · {sel.periods} period(s) · {tt.dayNames[sel.dayOfWeek]} {sel.startTime}–{sel.endTime}</div>
+                    <div className="text-[12px] text-[#6B5B51]">{sel.facultyName} · {sel.roomCode ?? "no room"}</div></div>
+                  {problems.length > 0 && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 text-red-800 p-2 text-[12.5px]"><strong>Refused by the server:</strong><ul className="list-disc ml-4">{problems.slice(0, 4).map((p, i) => <li key={i}>{p.message}</li>)}</ul></div>}
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block"><span className={lab}>Day</span><select aria-label="Day" className={`${input} w-full`} value={form.day} onChange={(e) => setForm({ ...form, day: Number(e.target.value) })}>{days.map((d) => <option key={d} value={d}>{tt.dayNames[d]}</option>)}</select></label>
+                    <label className="block"><span className={lab}>Start period</span><select aria-label="Start period" className={`${input} w-full`} value={form.start} onChange={(e) => setForm({ ...form, start: Number(e.target.value) })}>{periodNos.map((p) => <option key={p} value={p}>{tt.periods.find((x) => x.number === p)?.label} ({tt.periods.find((x) => x.number === p)?.startTime})</option>)}</select></label>
+                    <label className="block"><span className={lab}>Duration (periods)</span><select aria-label="Duration" className={`${input} w-full`} value={form.periods} onChange={(e) => setForm({ ...form, periods: Number(e.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+                    <label className="block"><span className={lab}>Room</span><select aria-label="Room" className={`${input} w-full`} value={form.room} onChange={(e) => setForm({ ...form, room: e.target.value })}><option value="">No room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.code} ({r.roomType.toLowerCase()}, {r.capacity})</option>)}</select></label>
+                  </div>
+                  <label className="block"><span className={lab}>Instructor (eligible only)</span><select aria-label="Instructor" className={`${input} w-full`} value={form.faculty} onChange={(e) => setForm({ ...form, faculty: e.target.value })}>{facOptions(sel).map((id) => <option key={id} value={id}>{facName.get(id) ?? sel.facultyName}</option>)}</select></label>
+                  <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={form.locked} onChange={(e) => setForm({ ...form, locked: e.target.checked })} />Fix session<span title="A fixed session is kept in place when the unfixed sessions are regenerated" className="inline-flex"><Info className="w-4 h-4 text-[#8C7A6B]" /></span></label>
+                  <p className="text-[11.5px] text-[#8C7A6B]">The server enforces class, instructor and room collisions, eligibility, availability, working days, breaks, duration, room type and capacity. Subject-specific laboratory suitability is not yet part of the backend rules.</p>
+                  <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={!formDirty} onClick={apply}>Apply change</button><button type="button" className={ghost} onClick={() => { setProblems([]); setForm({ day: sel.dayOfWeek, start: sel.startPeriod, periods: sel.periods, room: sel.roomId ?? "", faculty: sel.facultyId, locked: sel.locked }); }}>Cancel</button><button type="button" className={`${ghost} ml-auto !text-red-800`} onClick={() => void remove(sel)}>Remove</button></div>
+                </section>
+              </aside>)}
           </div>
           {(val?.coverage.missing.length ?? 0) > 0 && (
                 <section className={`${card} p-3`} aria-label="Unscheduled"><h2 className="font-serif font-bold text-[#3D0D19] mb-1">Unscheduled ({val!.coverage.missing.length})</h2>
@@ -344,7 +394,7 @@ export const EditorPage: React.FC = () => {
                 {val.errors.map((e, i) => {
                   const sid = e.sessionIds?.[0]; const ses = tt.sessions.find((x) => x.id === sid); const key = `${sid}|${e.date}`;
                   return (
-                    <li key={`e${i}`} className="text-red-800">● {e.message}
+                    <li key={`e${i}`} className="text-red-800">● {e.message}{sid && ses && <button type="button" className="ml-2 underline text-[12px] font-semibold" onClick={() => focusSession(sid)}>Show session</button>}
                       {e.date && sid && ses && (e.code === "EXAM_CLASH" || e.code === "FACULTY_DATED_UNAVAILABLE" || e.code === "SUBSTITUTE_INVALID") && (
                         <span className="ml-2 inline-flex flex-wrap items-center gap-1 align-middle">
                           <button type="button" className={ghost} disabled={busy || excReason.trim().length < 5} title="Enter a reason above first" onClick={() => void recordExc([{ sessionId: sid, date: e.date!, action: "CANCEL", reason: excReason.trim() }], `Session cancelled on ${e.date}`)}>Cancel on {e.date}</button>
@@ -362,11 +412,23 @@ export const EditorPage: React.FC = () => {
             </section>
           )}
         </>)}
-      {publish && tt && (
-        <Overlay title="Publish timetable" subtitle={`Version ${tt.version}`} onClose={() => setPublish(false)}>
-          <div className="space-y-3 text-[13px]"><p>Publishing makes this timetable visible to the cadets of the affected classes. Any previously published version is kept in history, not overwritten.</p>
+      {publish && tt && val && (() => {
+        const facts: [string, string][] = [["Academic year", cfg.semester?.academicYear.label ?? "—"], ["Semester", cfg.semester?.label ?? "—"], ["Draft version", `v${tt.version}`], ["Class groups", String(new Set(tt.sessions.map((s) => s.classGroupId)).size)], ["Instructors", String(new Set(tt.sessions.map((s) => s.facultyId)).size)], ["Scheduled sessions", `${val.coverage.scheduled} of ${val.coverage.required}`], ["Coverage", val.coverage.required ? `${Math.round((val.coverage.scheduled / val.coverage.required) * 100)}%` : "—"], ["Blocking errors", String(val.errors.length)], ["Remaining warnings", String(warnCount)]];
+        return (
+        <Overlay title="Publish timetable" subtitle={`Draft version ${tt.version} → published`} onClose={() => setPublish(false)}>
+          <div className="space-y-3 text-[13px]">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5">{facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-[#6B5B51]">{k}</dt><dd className="font-semibold text-right">{v}</dd></div>)}</dl>
+            <p>Publishing makes this timetable visible to the cadets and instructors of the affected classes. A previously published version is kept in history, not overwritten, and later changes need a controlled revision. Publishing is recorded in the audit log.</p>
+            {warnCount > 0 && <Notice kind="warn">{warnCount} non-blocking warning(s) remain; they do not prevent publication.</Notice>}
             <label className="block"><span className="block text-[11.5px] font-semibold text-[#6B5B51] mb-1">Note (required when replacing a published version)</span><input className={`${input} w-full`} value={note} onChange={(e) => setNote(e.target.value)} /></label>
             <div className="flex justify-end gap-2"><button type="button" className={ghost} onClick={() => setPublish(false)}>Cancel</button><button type="button" className={primary} disabled={busy} onClick={() => void doPublish()}>{busy ? "Publishing…" : "Publish now"}</button></div></div>
+        </Overlay>); })()}
+      {ask && tt && (
+        <Overlay title={ask === "regen" ? "Regenerate unfixed sessions?" : "Discard this draft?"} subtitle="Regeneration is not publication" onClose={() => setAsk(null)}>
+          <div className="space-y-3 text-[13px]">
+            {ask === "regen" ? <p>Sessions you marked <strong>fixed</strong> ({fixedN}) stay exactly where they are. All other sessions — including any manual moves you did not fix — may be rescheduled by the engine. Published versions are not affected and nothing is published.</p> : <p>The draft (v{tt.version}) and every manual change in it will be discarded. Published timetables are not affected.</p>}
+            <div className="flex justify-end gap-2"><button type="button" className={ghost} onClick={() => setAsk(null)}>Cancel</button><button type="button" className={ask === "discard" ? `${primary} !bg-red-700` : primary} onClick={() => { const a = ask; setAsk(null); void (a === "regen" ? regen() : discard()); }}>{ask === "regen" ? "Regenerate unfixed" : "Discard draft"}</button></div>
+          </div>
         </Overlay>)}
       {add && tt && (
         <Overlay title={`Place ${add.classCode} ${add.subjectCode} (${add.kind.toLowerCase()})`} onClose={() => setAdd(null)}>
@@ -391,6 +453,12 @@ export const PublishedPage: React.FC = () => {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [daily, setDaily] = useState<{ holiday: string | null; weekday: string; working: boolean; sessions: TtSession[] } | null>(null);
   const [revise, setRevise] = useState(false);
+  const classes = useClassInfo();
+  const narrow = useNarrow();
+  const [dayFocus, setDayFocus] = useState(1);
+  const pDays = tt?.workingDays ?? [];
+  const pPeriodNos = (tt?.periods ?? []).filter((p) => !p.isBreak).map((p) => p.number);
+  const unav = useUnavailability(tt && view.mode === "faculty" ? resolveRef(tt.sessions, view) : null, pDays, pPeriodNos);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState<Msg>(null);
   useEffect(() => { if (!cfg.semesterId) return; setTt(undefined); api<{ timetable: TtFull | null }>(`/api/v1/timetable/published?semesterId=${cfg.semesterId}`).then((r) => setTt(r.timetable)).catch((e) => setMsg({ kind: "err", text: errorMessage(e) })); }, [cfg.semesterId]);
@@ -405,8 +473,14 @@ export const PublishedPage: React.FC = () => {
         <>
           <div className="flex flex-wrap gap-3"><Stat label="Published version" value={`v${tt.version}`} /><Stat label="Published on" value={tt.publishedAt ? new Date(tt.publishedAt).toLocaleDateString() : "—"} /><Stat label="Sessions" value={tt.sessions.length} />{tt.revisionNote && <Stat label="Revision note" value={<span className="text-[13px] font-sans font-medium">{tt.revisionNote}</span>} />}</div>
           <div className="flex flex-wrap items-center gap-3 print:hidden"><div role="group" aria-label="Weekly or daily" className="flex"><button type="button" aria-pressed={mode === "weekly"} className={mode === "weekly" ? primary : ghost} onClick={() => setMode("weekly")}>Weekly</button><button type="button" aria-pressed={mode === "daily"} className={`ml-1 ${mode === "daily" ? primary : ghost}`} onClick={() => setMode("daily")}><CalendarClock className="w-4 h-4" />Daily</button></div>
-            {mode === "weekly" ? <ViewBar sessions={tt.sessions} value={view} onChange={setView} /> : <input type="date" aria-label="Date" className={input} value={date} onChange={(e) => setDate(e.target.value)} />}</div>
-          {mode === "weekly" ? <TimetableGrid sessions={filterSessions(tt.sessions, view)} periods={tt.periods} days={tt.workingDays ?? []} dayNames={tt.dayNames} mode={view.mode} /> : !daily ? <Loading /> : (
+            {mode === "weekly" ? <ViewBar sessions={tt.sessions} value={view} onChange={setView} classes={classes} /> : <input type="date" aria-label="Date" className={input} value={date} onChange={(e) => setDate(e.target.value)} />}</div>
+          {mode === "weekly" ? (
+            <>
+              <ViewContext view={view} all={tt.sessions} periods={tt.periods} days={pDays} classes={classes} rooms={cfg.config?.rooms ?? []} meta={{ academicYear: cfg.semester?.academicYear.label, semester: cfg.semester?.label, version: tt.version, status: "PUBLISHED" }} unavailable={view.mode === "faculty" ? unav : undefined} />
+              {narrow && pDays.length > 1 && view.mode !== "master" && <DayTabs days={pDays} dayNames={tt.dayNames} value={pDays.includes(dayFocus) ? dayFocus : pDays[0]!} onChange={setDayFocus} />}
+              {view.mode === "master" ? <><MasterOverview sessions={tt.sessions} periods={tt.periods} days={pDays} dayNames={tt.dayNames} classes={classes} /><p className="text-[11.5px] text-[#8C7A6B]">The PDF/Excel export of the master overview lists every class; for a readable printed timetable export a single class, instructor or room.</p></>
+                : <TimetableGrid sessions={filterSessions(tt.sessions, view)} periods={tt.periods} days={narrow ? [pDays.includes(dayFocus) ? dayFocus : pDays[0]!] : pDays} dayNames={tt.dayNames} mode={view.mode} unavailable={view.mode === "faculty" ? unav.cells : undefined} />}
+            </>) : !daily ? <Loading /> : (
             <section className={`${card} p-4`}><h2 className="font-serif font-bold text-[#3D0D19]">{daily.weekday}, {date}</h2>
               {daily.holiday ? <p className="text-[13px] mt-2">Holiday: <strong>{daily.holiday}</strong> — no classes.</p> : !daily.working ? <p className="text-[13px] mt-2">Not a working day.</p> : (
                 <ul className="mt-2 space-y-1.5 text-[13px]">{daily.sessions.sort((a, b) => a.startPeriod - b.startPeriod).map((s) => <li key={s.id} className="flex gap-3 border-b border-[#F0E6D8] pb-1"><span className="font-mono w-28">{s.startTime}–{s.endTime}</span><span><strong>{s.subjectCode}</strong> {s.subjectName} ({s.kind.toLowerCase()}) — {s.classCode}, {s.facultyName}, {s.roomCode ?? "no room"}</span></li>)}{daily.sessions.length === 0 && <li>No sessions.</li>}</ul>)}</section>)}
