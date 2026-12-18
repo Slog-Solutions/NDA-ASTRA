@@ -3,7 +3,7 @@
 Classes: **A** commercially committed (proposal SLOG/NDA-PUNE/CP/2026/01) · **B** supplementary client requirement · **C** owner-directed enhancement · **D** pending institutional policy · **E** external integration / hardware / deployment dependency.
 Status vocabulary: *Implemented and tested* (automated tests) · *Implemented, not fully verified* · *Awaiting owner UAT* · *Blocked by official policy* · *Blocked by external interface/hardware* · *Not implemented*. A database model, placeholder page, disabled button or mock workflow is **never** counted as implemented. Statuses below are the state at the date of the last edit; the per-requirement trace is `REQUIREMENTS_TRACEABILITY.md`.
 
-_Last updated: 2026-12-18 (Phase A — role architecture). Browser UAT evidence for the new roles has not been produced yet._
+_Last updated: 2026-12-18 (role architecture + role dashboards). Isolated-account browser checks (Playwright, 1920×1080, no external requests) done for Super/Instructor/Result Admin dashboards and navigation; live `instructoradmin`/`resultadmin` accounts await first login. See `docs/development/CHECKPOINT.md`._
 
 ## A. Commercial modules (12)
 | # | Module | Backend | Frontend | Overall status / main gaps |
@@ -33,7 +33,7 @@ _Last updated: 2026-12-18 (Phase A — role architecture). Browser UAT evidence 
 ## C. Owner-directed enhancements
 | Enhancement | Status |
 |---|---|
-| Three-admin architecture (SUPER_ADMIN / INSTRUCTOR_ADMIN / RESULT_ADMIN) | **Phase A: backend roles, default matrix, migration tooling, safeguards implemented and tested (see below). Existing database NOT yet migrated — awaiting owner account mapping. Role-specific dashboards/navigation: Not implemented (frontend)** |
+| Three-admin architecture (SUPER_ADMIN / INSTRUCTOR_ADMIN / RESULT_ADMIN) | **Implemented and tested (API); browser-checked on isolated accounts. `nda_erms` migrated 2026-12-18 (admin = SUPER_ADMIN; instructoradmin, resultadmin created). Result Admin scoped audit/settings screens: Not implemented. Live-account verification: awaiting owner first login** |
 | Automatic faculty allocation | Not implemented (Phase C) |
 | Teaching timetable generation | Not implemented (Phase D) |
 | Complete cadet portal (profile, subjects, timetable, schedule, results, security) | Partly (results/profile only); remainder Not implemented (Phase F) |
