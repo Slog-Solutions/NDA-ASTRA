@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { RESULT_AUDIT_ENTITY_TYPES } from "../services/auditScope.js";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { asyncHandler, forbidden, parse } from "../http.js";
@@ -123,8 +124,9 @@ dashboardMetricsRouter.get(
   asyncHandler(async (req, res) => {
     const q = parse(z.object({ limit: z.coerce.number().int().min(1).max(50).default(15) }), req.query);
     // audit readers see everything; everyone else sees only their own actions
-    const where = req.auth!.permissions.has("audit.read") ? {} : { actorId: req.auth!.userId };
+    const perms = req.auth!.permissions;
+    const where: any = perms.has("audit.read") ? {} : perms.has("audit.read_results") ? { entityType: { in: [...RESULT_AUDIT_ENTITY_TYPES] } } : { actorId: req.auth!.userId };
     const rows = await prisma.auditEvent.findMany({ where, orderBy: { at: "desc" }, take: q.limit, select: { id: true, at: true, action: true, entityType: true, entityId: true, actorUsername: true, reason: true } });
-    res.json({ scope: Object.keys(where).length ? "own" : "all", items: rows });
+    res.json({ scope: where.actorId ? "own" : where.entityType ? "results" : "all", items: rows });
   }),
 );

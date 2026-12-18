@@ -556,7 +556,7 @@ marksRouter.get(
 
 marksRouter.get(
   "/audit/verify",
-  requirePermission("audit.read"),
+  requireAnyPermission("audit.read", "audit.read_results"),
   asyncHandler(async (req, res) => {
     const { scopeKey } = parse(z.object({ scopeKey: z.string().min(1) }), req.query);
     res.json(await verifyMarksChain(scopeKey));

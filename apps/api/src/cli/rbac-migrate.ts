@@ -10,7 +10,7 @@
 import { prisma } from "../db.js";
 import { syncRbac } from "../services/rbac.js";
 import { activeSuperAdmins, assertRoleCombination } from "../services/roleGuard.js";
-import { applyRoleMigration, grantRoleToUser, planRoleMigration } from "../services/rbacMigration.js";
+import { applyRoleMigration, grantRoleToUser, planRoleMigration, revokeRoleFromUser } from "../services/rbacMigration.js";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
@@ -19,6 +19,7 @@ const apply = flag("apply") && flag("yes");
 if (flag("apply") && !flag("yes")) { console.error("--apply also needs --yes (explicit confirmation)"); process.exit(1); }
 
 const grants = multi("grant").map((g) => { const [u, r] = g.split(":"); if (!u || !r) throw new Error(`--grant expects <username>:<ROLE>, got "${g}"`); return { username: u, role: r.toUpperCase() }; });
+const revokes = multi("revoke").map((g) => { const [u, r] = g.split(":"); if (!u || !r) throw new Error(`--revoke expects <username>:<ROLE>, got "${g}"`); return { username: u, role: r.toUpperCase() }; });
 const roles = multi("role").length ? multi("role").map((r) => r.toUpperCase()) : ["RESULT_ADMIN"];
 
 console.log(apply ? "MODE: APPLY\n" : "MODE: DRY RUN (nothing will be changed; add --apply --yes to apply)\n");
@@ -33,6 +34,10 @@ for (const g of grants) {
   try { assertRoleCombination([...held, g.role]); } catch (e) { problem = ` — REFUSED: ${(e as any).details?.problems?.join("; ")}`; process.exitCode = 1; }
   console.log(`  GRANT ${g.role} → ${u.username} (currently: ${held.join(", ") || "none"})${problem}`);
   if (apply && !problem) console.log("    ", JSON.stringify(await grantRoleToUser(g.username, g.role)));
+}
+for (const g of revokes) {
+  console.log(`  REVOKE ${g.role} from ${g.username} (assignment is ended, not deleted; history kept)`);
+  if (apply) { try { console.log("    ", JSON.stringify(await revokeRoleFromUser(g.username, g.role))); } catch (e) { console.log(`     NOT REVOKED: ${(e as Error).message}`); process.exitCode = 1; } }
 }
 for (const r of roles) {
   const plan = await planRoleMigration(r);

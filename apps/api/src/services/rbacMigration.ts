@@ -3,7 +3,7 @@ import { prisma } from "../db.js";
 import { conflict } from "../http.js";
 import { audit } from "./audit.js";
 import { revokeAllUserSessions } from "../security/session.js";
-import { activeSuperAdmins, assertRoleCombination } from "./roleGuard.js";
+import { activeSuperAdmins, assertNotLastSuperAdmin, assertRoleCombination } from "./roleGuard.js";
 
 export interface RolePlan {
   role: string;
@@ -77,4 +77,24 @@ export async function grantRoleToUser(username: string, roleCode: string, opts: 
   });
   await revokeAllUserSessions(user.id, "roles_changed");
   return { username: user.username, roles: [...held, roleCode], changed: true };
+}
+
+/**
+ * Ends (revokes, never deletes) one active role assignment. History stays in UserRoleAssignment (`revokedAt`) and the
+ * audit trail. Refuses to leave an account without any role, and — through the Super-Admin guard — to remove the last Super Admin.
+ */
+export async function revokeRoleFromUser(username: string, roleCode: string, opts: { reason?: string } = {}) {
+  const user = await prisma.user.findFirst({ where: { username: { equals: username, mode: "insensitive" } }, include: { roleAssignments: { where: { revokedAt: null }, include: { role: true } } } });
+  if (!user) throw conflict(`User ${username} does not exist`, undefined, "USER_UNKNOWN");
+  const held = user.roleAssignments.map((a) => a.role.code);
+  if (!held.includes(roleCode)) return { username: user.username, roles: held, changed: false };
+  if (held.length === 1) throw conflict("Refusing to leave the account without any role; grant the replacement role first", undefined, "WOULD_LEAVE_NO_ROLE");
+  if (roleCode === "SUPER_ADMIN") await assertNotLastSuperAdmin(user.id);
+  const remaining = held.filter((c) => c !== roleCode);
+  await prisma.$transaction(async (tx) => {
+    await tx.userRoleAssignment.updateMany({ where: { userId: user.id, revokedAt: null, role: { code: roleCode } }, data: { revokedAt: new Date() } });
+    await audit(null, { action: "rbac.role_revoked", entityType: "User", entityId: user.id, before: held, after: remaining, reason: opts.reason ?? "Controlled RBAC migration (explicit owner mapping)" }, tx);
+  });
+  await revokeAllUserSessions(user.id, "roles_changed");
+  return { username: user.username, roles: remaining, changed: true };
 }

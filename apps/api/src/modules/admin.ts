@@ -8,6 +8,7 @@ import { audit } from "../services/audit.js";
 import { generateTemporaryPassword, hashPassword } from "../security/password.js";
 import { revokeAllUserSessions, revokeSession } from "../security/session.js";
 import { ipInCidr } from "../security/network.js";
+import { RESULT_AUDIT_ENTITY_TYPES, isResultSetting } from "../services/auditScope.js";
 import { assertNotLastSuperAdmin, assertRoleCombination } from "../services/roleGuard.js";
 
 export const adminRouter = Router();
@@ -245,12 +246,14 @@ adminRouter.put(
 // ── Audit log ───────────────────────────────────────────────────────────
 adminRouter.get(
   "/audit-events",
-  requirePermission("audit.read"),
+  requireAnyPermission("audit.read", "audit.read_results"),
   asyncHandler(async (req, res) => {
     const q = parse(pageQuery.extend({ action: z.string().optional(), entityType: z.string().optional(), entityId: z.string().optional(), actorId: z.string().optional() }), req.query);
     const where: any = {};
+    const scopedOnly = !req.auth!.permissions.has("audit.read");
+    if (scopedOnly) where.entityType = { in: [...RESULT_AUDIT_ENTITY_TYPES] };
     if (q.action) where.action = { startsWith: q.action };
-    if (q.entityType) where.entityType = q.entityType;
+    if (q.entityType) where.entityType = scopedOnly ? ((RESULT_AUDIT_ENTITY_TYPES as readonly string[]).includes(q.entityType) ? q.entityType : "__none__") : q.entityType;
     if (q.entityId) where.entityId = q.entityId;
     if (q.actorId) where.actorId = q.actorId;
     if (q.q) where.OR = [{ actorUsername: { contains: q.q, mode: "insensitive" } }, { action: { contains: q.q, mode: "insensitive" } }, { reason: { contains: q.q, mode: "insensitive" } }];
@@ -302,14 +305,18 @@ adminRouter.delete(
 // ── System settings & status ────────────────────────────────────────────
 adminRouter.get(
   "/settings",
-  requirePermission("settings.manage"),
-  asyncHandler(async (_req, res) => res.json({ items: await prisma.systemSetting.findMany({ orderBy: { key: "asc" } }) })),
+  requireAnyPermission("settings.manage", "settings.results"),
+  asyncHandler(async (req, res) => {
+    const all = await prisma.systemSetting.findMany({ orderBy: { key: "asc" } });
+    res.json({ items: req.auth!.permissions.has("settings.manage") ? all : all.filter((s) => isResultSetting(s.key)) });
+  }),
 );
 
 adminRouter.put(
   "/settings/:key",
-  requirePermission("settings.manage"),
+  requireAnyPermission("settings.manage", "settings.results"),
   asyncHandler(async (req, res) => {
+    if (!req.auth!.permissions.has("settings.manage") && !isResultSetting(req.params.key!)) throw forbidden("This setting needs the general settings.manage permission");
     const { value } = parse(z.object({ value: z.union([z.boolean(), z.number(), z.string(), z.null(), z.array(z.string()), z.record(z.string(), z.string())]) }), req.body);
     const s = await prisma.$transaction(async (tx) => {
       const before = await tx.systemSetting.findUnique({ where: { key: req.params.key! } });

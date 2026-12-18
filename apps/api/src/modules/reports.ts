@@ -3,7 +3,7 @@ import type { Request } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { asyncHandler, forbidden, HttpError, notFound, parse, badRequest } from "../http.js";
-import { requirePermission } from "../middleware/index.js";
+import { requireAnyPermission, requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { assertCadetInScope, assertRunInScope, cadetScopeWhere } from "../policies/cadetScope.js";
 import { FORMATS, MIME, render, type Column, type Format, type TableDoc } from "../documents/render.js";
@@ -31,6 +31,8 @@ interface ReportDef {
   code: string;
   title: string;
   group: "academic" | "performance" | "demographic" | "exception";
+  /** academic-operations report (registration, allocation, workload, timetables): visible to reports.academic holders */
+  ops?: boolean;
   needsRun?: boolean;
   needs?: (keyof Filters)[];
   /** reason the report cannot be produced until NDA decides policy */
@@ -89,17 +91,17 @@ async function subjectRows(runId: string) {
 }
 
 export const REPORTS: ReportDef[] = [
-  { code: "cadet-list", title: "Cadet list", group: "academic", columns: cadetCols,
+  { ops: true, code: "cadet-list", title: "Cadet list", group: "academic", columns: cadetCols,
     build: async (f, req) => ({ rows: (await cadetsWith(f, req)).map(cadetRow) }) },
-  { code: "demographics-state", title: "State-wise cadets", group: "demographic", columns: [{ key: "state", label: "State" }, { key: "cadets", label: "Cadets" }],
+  { ops: true, code: "demographics-state", title: "State-wise cadets", group: "demographic", columns: [{ key: "state", label: "State" }, { key: "cadets", label: "Cadets" }],
     build: async (f, req) => ({ rows: groupCount((await cadetsWith(f, req)).map(cadetRow), "state", "state") }) },
-  { code: "demographics-school", title: "School-wise cadets", group: "demographic", columns: [{ key: "school", label: "School", width: 30 }, { key: "cadets", label: "Cadets" }],
+  { ops: true, code: "demographics-school", title: "School-wise cadets", group: "demographic", columns: [{ key: "school", label: "School", width: 30 }, { key: "cadets", label: "Cadets" }],
     build: async (f, req) => ({ rows: groupCount((await cadetsWith(f, req)).map(cadetRow), "school", "school") }) },
-  { code: "demographics-country", title: "Foreign-country-wise cadets", group: "demographic", columns: [{ key: "country", label: "Country" }, { key: "cadets", label: "Cadets" }],
+  { ops: true, code: "demographics-country", title: "Foreign-country-wise cadets", group: "demographic", columns: [{ key: "country", label: "Country" }, { key: "cadets", label: "Cadets" }],
     build: async (f, req) => ({ rows: groupCount((await cadetsWith(f, req)).map(cadetRow), "country", "country") }) },
-  { code: "hindi-studied", title: "Cadets who studied Hindi", group: "demographic", columns: cadetCols,
+  { ops: true, code: "hindi-studied", title: "Cadets who studied Hindi", group: "demographic", columns: cadetCols,
     build: async (f, req) => ({ rows: (await cadetsWith(f, req)).map(cadetRow).filter((r) => r.hindiStudied === true) }) },
-  { code: "relegated", title: "Relegated cadets", group: "exception",
+  { ops: true, code: "relegated", title: "Relegated cadets", group: "exception",
     columns: [...cadetCols.slice(0, 2), { key: "since", label: "Effective" }, { key: "reason", label: "Reason", width: 30 }],
     build: async (f, req) => {
       const scope = await cadetScopeWhere(req.auth!);
@@ -196,17 +198,21 @@ export const REPORTS: ReportDef[] = [
   { code: "torch-list", title: "Torch list", group: "performance", blocked: "Torch List policy not supplied by NDA (pending decision #10)", columns: [], build: async () => ({ rows: [] }) },
 ];
 
+/** reports.view = every report; reports.academic = academic-operations reports only (never marks/result reports). */
+const visibleReports = (req: Request) => (req.auth!.permissions.has("reports.view") ? REPORTS : req.auth!.permissions.has("reports.academic") ? REPORTS.filter((r) => r.ops) : []);
+
 reportsRouter.get(
   "/",
-  requirePermission("reports.view"),
-  (_req, res) => res.json({ items: REPORTS.map((r) => ({ code: r.code, title: r.title, group: r.group, needsRun: !!r.needsRun, needs: r.needs ?? [], blocked: r.blocked ?? null, formats: FORMATS })) }),
+  requireAnyPermission("reports.view", "reports.academic"),
+  (req, res) => res.json({ items: visibleReports(req).map((r) => ({ code: r.code, title: r.title, group: r.group, needsRun: !!r.needsRun, needs: r.needs ?? [], blocked: r.blocked ?? null, formats: FORMATS })) }),
 );
 
 reportsRouter.get(
   "/:code",
-  requirePermission("reports.view"),
+  requireAnyPermission("reports.view", "reports.academic"),
   asyncHandler(async (req, res) => {
     const def = REPORTS.find((r) => r.code === req.params.code);
+    if (def && !visibleReports(req).includes(def)) throw forbidden("This report needs the reports.view permission");
     if (!def) throw notFound("Unknown report");
     if (def.blocked) throw new HttpError(501, "POLICY_BLOCKED", `Policy Configuration Required: ${def.blocked}`);
     const f = parse(filtersSchema, req.query);

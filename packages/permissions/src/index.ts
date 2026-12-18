@@ -58,6 +58,7 @@ export const PERMISSIONS = {
   "lists.generate": "Generate policy-driven lists",
   // reports / documents
   "reports.view": "View reports",
+  "reports.academic": "View academic-operations reports (cadet registration, allocation, faculty workload, timetables) — never examination, marks or result reports",
   "reports.export": "Export reports",
   "documents.generate": "Generate official documents",
   "documents.upload": "Upload annexures and documents",
@@ -70,10 +71,12 @@ export const PERMISSIONS = {
   "roles.assign": "Assign roles to users",
   "roles.manage": "Edit role-permission matrix",
   "sessions.manage": "View and revoke sessions",
-  "audit.read": "View audit events",
+  "audit.read": "View all audit events (system-wide, including security and account activity)",
+  "audit.read_results": "View audit events for examinations, marks, grading, moderation and results only",
   "backups.read": "View backup status",
   "backups.execute": "Run backups",
   "settings.manage": "Manage system settings",
+  "settings.results": "Manage result-processing settings only (marks, absentee, compilation, moderation switches)",
   "integrations.manage": "Manage integrations",
   "network.manage": "Manage trusted network rules",
   "system.diagnostics": "View system diagnostics",
@@ -122,7 +125,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
     "cadet.create", "cadet.read", "cadet.update", "cadet.status_change", "cadet.import",
     "academic.read", "academic.manage", "subject.read", "subject.manage", "class.allocate",
     "faculty.read", "faculty.manage", "faculty.assign",
-    "examination.read",
+    "examination.read", "reports.academic", "reports.export",
   ),
   /** Examination and result processing. Academic masters are read-only reference data (no create/edit of cadets, faculty, subjects, curricula, classes). */
   RESULT_ADMIN: P(
@@ -132,8 +135,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
     "grading.read", "grading.configure",
     "results.compile", "results.review", "results.publish", "results.read_unpublished",
     "results.amend", "results.issue_access_code", "moderation.configure", "moderation.propose", "advisory.read", "lists.configure", "lists.generate",
-    "reports.view", "reports.export", "reports.view_sensitive", "documents.generate", "documents.upload", "documents.download",
-    "audit.read", "settings.manage",
+    "reports.view", "reports.export", "documents.generate", "documents.upload", "documents.download",
+    "audit.read_results", "settings.results",
   ),
   EXAM_ADMIN: P(
     "cadet.read", "academic.read", "academic.manage", "subject.read", "subject.manage", "class.allocate",

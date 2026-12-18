@@ -20,12 +20,16 @@ beforeAll(async () => {
 describe("default role matrix (what a fresh install gets)", () => {
   it("SUPER_ADMIN holds every permission", () => expect(new Set(D.SUPER_ADMIN)).toEqual(new Set(ALL_PERMISSIONS)));
   it("INSTRUCTOR_ADMIN has academic operations and no marks / grading / results / moderation / publication / backup / account powers", () => {
-    expect(hasAny("INSTRUCTOR_ADMIN", /^(marks|grading|results|moderation|advisory|lists|reports|documents|backups|users|roles|sessions|settings|audit|integrations|network|system)\./)).toEqual([]);
+    expect(hasAny("INSTRUCTOR_ADMIN", /^(marks|grading|results|moderation|advisory|lists|documents|backups|users|roles|sessions|settings|audit|integrations|network|system)\./)).toEqual([]);
     for (const p of ["academic.manage", "subject.manage", "cadet.create", "cadet.update", "class.allocate", "faculty.manage", "faculty.assign"]) expect(D.INSTRUCTOR_ADMIN).toContain(p);
     expect(D.INSTRUCTOR_ADMIN).not.toContain("cadet.view_sensitive");
+    expect(D.INSTRUCTOR_ADMIN).toContain("reports.academic");
+    expect(D.INSTRUCTOR_ADMIN).not.toContain("reports.view");
   });
   it("RESULT_ADMIN keeps examination/result processing but has no academic-master, cadet, faculty, allocation or account powers", () => {
-    expect(hasAny("RESULT_ADMIN", /^(academic\.manage|subject\.manage|cadet\.(create|update|import|status_change|view_sensitive)|faculty\.(manage|assign)|class\.allocate|users\.|roles\.|sessions\.|backups\.)/)).toEqual([]);
+    expect(hasAny("RESULT_ADMIN", /^(academic\.manage|subject\.manage|cadet\.(create|update|import|status_change|view_sensitive)|faculty\.(manage|assign)|class\.allocate|users\.|roles\.|sessions\.|backups\.|settings\.manage|audit\.read$|reports\.academic)/)).toEqual([]);
+    expect(D.RESULT_ADMIN).toEqual(expect.arrayContaining(["audit.read_results", "settings.results"]));
+    expect(Object.entries(D).filter(([, v]) => v.includes("cadet.view_sensitive")).map(([k]) => k)).toEqual(["SUPER_ADMIN"]);
     for (const p of ["examination.manage", "examination.schedule", "marks.enter_admin", "marks.lock", "grading.configure", "results.compile", "results.publish", "results.issue_access_code", "academic.read", "cadet.read"]) expect(D.RESULT_ADMIN).toContain(p);
   });
   it("EXAM_ADMIN keeps the manual-allocation capability required by the client scope; instructors keep marks entry only for assigned work", () => {
@@ -127,5 +131,72 @@ describe("controlled RBAC migration (dry run, apply, session revocation, idempot
     await expect(grantRoleToUser(user.username, "INSTRUCTOR_ADMIN")).rejects.toMatchObject({ code: "INCOMPATIBLE_ROLES" });
     expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash).toBe(before);
     expect(await prisma.auditEvent.count({ where: { action: "rbac.role_granted", entityId: user.id } })).toBe(1);
+  });
+});
+
+describe("scoped audit, settings and reports (new default Result Admin / Instructor Admin)", () => {
+  let ra: S;
+  beforeAll(async () => {
+    const code = `ITEST_NRA_${fx.t}`.slice(0, 30);
+    const role = await prisma.role.create({ data: { code, name: "ITEST new result admin", isSystem: false } });
+    const perms = await prisma.permission.findMany({ where: { code: { in: D.RESULT_ADMIN! } } });
+    await prisma.rolePermission.createMany({ data: perms.map((p) => ({ roleId: role.id, permissionId: p.id })) });
+    const u = await prisma.user.create({ data: { username: `itest.nra.${fx.t}`, displayName: "ITEST new RA", passwordHash: (await prisma.user.findFirstOrThrow({ where: { username: { startsWith: "itest." } } })).passwordHash, isDemo: true, roleAssignments: { create: [{ roleId: role.id }] } } });
+    ra = await login(u.username);
+    await prisma.auditEvent.createMany({ data: [
+      { action: "itest.scope.marks", entityType: "MarksLock", entityId: fx.t, actorUsername: "itest" },
+      { action: "itest.scope.user", entityType: "User", entityId: fx.t, actorUsername: "itest" },
+    ] });
+  });
+  it("Result Admin sees result-related audit events only; security events, backups and general settings are refused", async () => {
+    const r = await ra.get(`/api/v1/admin/audit-events?q=itest.scope&pageSize=50`);
+    expect(r.status).toBe(200);
+    const actions = r.body.items.map((e: any) => e.action);
+    expect(actions).toContain("itest.scope.marks");
+    expect(actions).not.toContain("itest.scope.user");
+    expect((await ra.get("/api/v1/admin/audit-events?entityType=User&pageSize=5")).body.items).toEqual([]);
+    expect((await sup.get(`/api/v1/admin/audit-events?q=itest.scope&pageSize=50`)).body.items.map((e: any) => e.action)).toEqual(expect.arrayContaining(["itest.scope.marks", "itest.scope.user"]));
+    for (const u of ["/api/v1/admin/security-events", "/api/v1/admin/backups", "/api/v1/admin/users", "/api/v1/admin/sessions"]) expect([u, (await ra.get(u)).status]).toEqual([u, 403]);
+    const settings = await ra.get("/api/v1/admin/settings");
+    expect(settings.status).toBe(200);
+    expect(settings.body.items.every((s: any) => /^(marks|absentee|compilation|results|moderation)\./.test(s.key))).toBe(true);
+    expect(settings.body.items.some((s: any) => s.key === "backup.interval_hours")).toBe(false);
+    expect((await ra.put("/api/v1/admin/settings/backup.interval_hours", { value: 24 })).status).toBe(403);
+    expect((await ra.put("/api/v1/admin/settings/institution.timezone", { value: "Asia/Kolkata" })).status).toBe(403);
+    const cur = settings.body.items.find((s: any) => s.key === "marks.unlock.requires_approval_ref");
+    expect((await ra.put("/api/v1/admin/settings/marks.unlock.requires_approval_ref", { value: cur.value })).status).toBe(200);
+  });
+  it("Result Admin cannot manage academic masters, cadets, faculty or allocations", async () => {
+    for (const [m, u, b] of [["post", "/api/v1/masters/departments", { code: "X1", name: "x" }], ["post", "/api/v1/cadets", {}], ["post", "/api/v1/faculty", {}], ["post", `/api/v1/cadets/${fx.cadets[0]!.id}/allocate`, { classGroupId: fx.cls.id, academicYearId: "x", reason: "attempt" }]] as const)
+      expect([u, (await (ra as any)[m](u, b)).status]).toEqual([u, 403]);
+    expect((await ra.get("/api/v1/masters/departments")).status).toBe(200); // read-only reference data
+  });
+  it("Instructor Admin gets academic reports only; Super/Instructor/Exam Admin may reallocate, Result Admin may not", async () => {
+    const list = await ia.get("/api/v1/reports");
+    expect(list.status).toBe(200);
+    expect(list.body.items.map((r: any) => r.code)).toEqual(expect.arrayContaining(["cadet-list"]));
+    expect(list.body.items.map((r: any) => r.code)).not.toContain("merit");
+    expect((await ia.get("/api/v1/reports/cadet-list")).status).toBe(200);
+    for (const c of ["merit", "failures", "absentees", "subject-wise", "withheld"]) expect([c, (await ia.get(`/api/v1/reports/${c}`)).status]).toEqual([c, 403]);
+    const ea = await login((await makeUser("EXAM_ADMIN", fx.t, "rbEA")).username);
+    const cg = await prisma.classGroup.findUniqueOrThrow({ where: { id: fx.cls.id }, include: { semester: true } });
+    const mk = (n: string) => prisma.classGroup.create({ data: { code: `RBR${n}-${fx.t}`, name: `ITEST realloc ${n}`, courseId: cg.courseId, semesterId: cg.semesterId, isDemo: true } });
+    const targets = [await mk("1"), await mk("2"), await mk("3")];
+    const body = (classGroupId: string) => ({ classGroupId, academicYearId: cg.semester!.academicYearId, reason: "itest reallocation" });
+    for (const [i, who] of [sup, ia, ea].entries()) expect((await who.post(`/api/v1/cadets/${fx.cadets[0]!.id}/allocate`, body(targets[i]!.id))).status).toBeLessThan(300);
+    expect((await ra.post(`/api/v1/cadets/${fx.cadets[0]!.id}/allocate`, body(fx.cls.id))).status).toBe(403);
+  });
+});
+
+describe("role revocation keeps history", () => {
+  it("revokes (not deletes) one assignment after another role is held; refuses to leave an account roleless", async () => {
+    const { revokeRoleFromUser } = await import("../src/services/rbacMigration.js");
+    const u = await makeUser("RESULT_ADMIN", fx.t, "rbRev");
+    await expect(revokeRoleFromUser(u.username, "RESULT_ADMIN")).rejects.toMatchObject({ code: "WOULD_LEAVE_NO_ROLE" });
+    await grantRoleToUser(u.username, "SUPER_ADMIN");
+    expect((await revokeRoleFromUser(u.username, "RESULT_ADMIN")).roles).toEqual(["SUPER_ADMIN"]);
+    const rows = await prisma.userRoleAssignment.findMany({ where: { userId: u.id }, include: { role: true } });
+    expect(rows.map((r) => [r.role.code, r.revokedAt !== null]).sort()).toEqual([["RESULT_ADMIN", true], ["SUPER_ADMIN", false]]);
+    expect(await prisma.auditEvent.count({ where: { action: "rbac.role_revoked", entityId: u.id } })).toBe(1);
   });
 });
