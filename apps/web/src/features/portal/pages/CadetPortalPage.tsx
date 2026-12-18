@@ -120,16 +120,15 @@ const KeyGate: React.FC<{ onUnlocked: () => void; title?: string }> = ({
           <div>
             <h2 className="font-serif font-bold text-base text-[#FAF6EE]">{title}</h2>
             <p className="text-[11.5px] text-[#E8D9C2]">
-              Protected academic record &bull; Single-use key verification
+              Protected academic record &bull; Result Access Key verification
             </p>
           </div>
         </div>
 
         <div className="p-6 space-y-4">
           <p className="text-xs text-[#5C4533] dark:text-[#C5B3A3] leading-relaxed">
-            Published grades, SGPA, and CGPA are protected until verified. Enter the single-use
-            Result Access Key issued to you by the Examination Branch to unlock your results for this
-            session.
+            Published grades, SGPA, and CGPA are protected until verified. Enter the Result Access
+            Key issued to you by the Examination Branch to unlock your results for this session.
           </p>
 
           {err && (
@@ -183,7 +182,7 @@ const KeyGate: React.FC<{ onUnlocked: () => void; title?: string }> = ({
 
           <p className="text-[11px] text-[#7A6451] dark:text-[#B8A99A] flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#7A1526] dark:text-[#E9C25A] shrink-0" />
-            Keys are single-use and session-bound. Contact the Examination Branch if your key has expired.
+            Your Result Access Key remains valid across sessions until revoked or replaced by an authorized administrator (subject to final NDA credential policy).
           </p>
         </div>
       </form>

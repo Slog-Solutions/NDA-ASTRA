@@ -5,8 +5,8 @@ import { apiRequest, errorMessage } from "../../lib/api";
 
 interface Pub { runId: string; scopeLabel: string; version: number; publishedAt: string; class: { code: string; name: string } | null; course: { code: string; name: string } | null; semester: string | null; cadetCount: number }
 interface Eligible { cadetId: string; academyNumber: string; fullName: string; portalActive: boolean; keyStatus: string; keyExpiresAt: string | null }
-interface KeyRow { id: string; cadetId: string; academyNumber: string | null; fullName: string | null; issuedBy: string | null; issuedAt: string; expiresAt: string; usedAt: string | null; revokedAt: string | null; status: string }
-interface Issued { cadetId: string; academyNumber: string; fullName: string; key: string; expiresAt: string; portalActive: boolean }
+interface KeyRow { id: string; cadetId: string; academyNumber: string | null; fullName: string | null; issuedBy: string | null; issuedAt: string; expiresAt: string | null; usedAt: string | null; revokedAt: string | null; status: string }
+interface Issued { cadetId: string; academyNumber: string; fullName: string; key: string; expiresAt: string | null; portalActive: boolean }
 
 const btn = "h-9 px-3 rounded-lg text-sm font-semibold disabled:opacity-50";
 const primary = `${btn} bg-[#761C2C] text-white hover:bg-[#8A2134]`;
@@ -20,7 +20,8 @@ export const ResultKeysPage: React.FC = () => {
   const [q, setQ] = useState("");
   const [eligible, setEligible] = useState<Eligible[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [validDays, setValidDays] = useState(7);
+  const [expiryMode, setExpiryMode] = useState<"PERMANENT" | "LIMITED">("PERMANENT");
+  const [validDays, setValidDays] = useState(30);
   const [issued, setIssued] = useState<Issued[] | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,7 +53,8 @@ export const ResultKeysPage: React.FC = () => {
   const issue = async (body: { cadetIds?: string[]; runId?: string }) => {
     setBusy(true); setMsg(null);
     try {
-      const r = await apiRequest<{ issued: Issued[] }>("/api/v1/result-access/keys", { method: "POST", body: JSON.stringify({ ...body, validDays }) });
+      const payload = expiryMode === "LIMITED" ? { ...body, validDays } : body;
+      const r = await apiRequest<{ issued: Issued[] }>("/api/v1/result-access/keys", { method: "POST", body: JSON.stringify(payload) });
       setIssued(r.issued); setSelected(new Set()); setConfirmAll(false);
       await loadEligible();
     } catch (e) { setMsg({ kind: "err", text: errorMessage(e, "Keys could not be issued") }); } finally { setBusy(false); }
@@ -64,24 +66,25 @@ export const ResultKeysPage: React.FC = () => {
 
   const pub = pubs?.find((p) => p.runId === runId);
   const allChecked = eligible.length > 0 && eligible.every((e) => selected.has(e.cadetId));
-  const sheet = useMemo(() => (issued ?? []).map((i) => `${i.academyNumber}\t${i.fullName}\t${i.key}\t${new Date(i.expiresAt).toLocaleDateString()}`).join("\n"), [issued]);
+  const fmtExp = (d: string | null) => (d ? new Date(d).toLocaleDateString() : "Permanent (no expiry)");
+  const sheet = useMemo(() => (issued ?? []).map((i) => `${i.academyNumber}\t${i.fullName}\t${i.key}\t${fmtExp(i.expiresAt)}`).join("\n"), [issued]);
   const downloadCsv = () => {
-    const csv = ["Academy Number,Name,Access Key,Expires", ...(issued ?? []).map((i) => `"${i.academyNumber}","${i.fullName.replace(/"/g, '""')}",${i.key},${new Date(i.expiresAt).toISOString().slice(0, 10)}`)].join("\r\n");
+    const csv = ["Academy Number,Name,Access Key,Validity", ...(issued ?? []).map((i) => `"${i.academyNumber}","${i.fullName.replace(/"/g, '""')}",${i.key},"${i.expiresAt ? new Date(i.expiresAt).toISOString().slice(0, 10) : "Permanent"}"`)].join("\r\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "result-access-keys.csv"; a.click(); URL.revokeObjectURL(a.href);
   };
 
   return (
     <NdaPageShell crumbs={["Result Access Keys"]}>
-      <NdaHero icon={<KeyRound className="w-6 h-6 text-[#F0BE48]" />} title="Result Access Keys" subtitle="Issue single-use keys that let cadets view their published results" />
+      <NdaHero icon={<KeyRound className="w-6 h-6 text-[#F0BE48]" />} title="Result Access Keys" subtitle="Issue permanent, reusable Result Access Keys for cadets (valid until revoked or replaced; optional expiry subject to NDA policy)" />
       {msg && <div role={msg.kind === "err" ? "alert" : "status"} className={`mb-3 rounded-lg border p-3 text-sm ${msg.kind === "err" ? "border-red-300 bg-red-50 text-red-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`}>{msg.text}</div>}
 
       {issued && (
         <section aria-label="Newly issued keys" className="mb-4 rounded-xl border-2 border-[#C5A059] bg-[#FFF9EA] p-4 print:border-0">
           <h2 className="font-serif font-bold text-[#3D2C28]">New keys — shown once</h2>
-          <p className="text-xs text-[#7C6E65] mb-2">Copy, print or download now. Keys are stored only as hashes and cannot be displayed again; to replace a lost key, issue a new one.</p>
+          <p className="text-xs text-[#7C6E65] mb-2">Copy, print or download now. Keys are stored only as hashes and cannot be displayed again; to replace a lost or compromised key, reissue a new one.</p>
           {issued.some((i) => !i.portalActive) && <p className="text-xs text-amber-800 mb-2">Some of these cadets have no activated portal access yet (Cadet Registry → Portal Access); a key alone does not let them sign in.</p>}
-          <div className="overflow-x-auto max-h-72"><table className="w-full text-sm"><thead><tr className="text-left text-[12px] text-[#6E5B4E]"><th className="py-1 pr-3">Academy No.</th><th className="pr-3">Name</th><th className="pr-3">Key</th><th>Expires</th></tr></thead><tbody>
-            {issued.map((i) => <tr key={i.cadetId} className="border-t border-[#EADFC8]"><td className="py-1 pr-3 font-mono">{i.academyNumber}</td><td className="pr-3">{i.fullName}</td><td className="pr-3 font-mono font-bold tracking-wider">{i.key}</td><td>{new Date(i.expiresAt).toLocaleDateString()}</td></tr>)}
+          <div className="overflow-x-auto max-h-72"><table className="w-full text-sm"><thead><tr className="text-left text-[12px] text-[#6E5B4E]"><th className="py-1 pr-3">Academy No.</th><th className="pr-3">Name</th><th className="pr-3">Key</th><th>Validity</th></tr></thead><tbody>
+            {issued.map((i) => <tr key={i.cadetId} className="border-t border-[#EADFC8]"><td className="py-1 pr-3 font-mono">{i.academyNumber}</td><td className="pr-3">{i.fullName}</td><td className="pr-3 font-mono font-bold tracking-wider">{i.key}</td><td>{fmtExp(i.expiresAt)}</td></tr>)}
           </tbody></table></div>
           <div className="flex gap-2 mt-3 print:hidden">
             <button type="button" className={ghost} onClick={() => void navigator.clipboard?.writeText(sheet)}><Copy className="inline w-4 h-4 mr-1" />Copy</button>
@@ -108,9 +111,17 @@ export const ResultKeysPage: React.FC = () => {
                   </select>
                 </label>
                 <div className="text-xs text-[#6E5B4E]">{pub?.course ? `Course ${pub.course.code}` : ""} {pub?.semester ? `· ${pub.semester}` : ""} {pub?.class ? `· Class ${pub.class.code}` : ""} · {pub?.cadetCount ?? 0} cadets · published {pub ? new Date(pub.publishedAt).toLocaleDateString() : ""}</div>
-                <label className="text-sm">Valid for (days)
-                  <input type="number" min={1} max={60} value={validDays} onChange={(e) => setValidDays(Math.max(1, Math.min(60, Number(e.target.value) || 1)))} className="block h-9 mt-1 w-24 rounded-lg border border-[#D9CBB8] px-2" />
+                <label className="text-sm">Key validity policy
+                  <select aria-label="Key validity policy" value={expiryMode} onChange={(e) => setExpiryMode(e.target.value as "PERMANENT" | "LIMITED")} className="block h-9 mt-1 rounded-lg border border-[#D9CBB8] bg-white px-2">
+                    <option value="PERMANENT">Permanent (until revoked/replaced)</option>
+                    <option value="LIMITED">Time-limited (optional NDA policy)</option>
+                  </select>
                 </label>
+                {expiryMode === "LIMITED" && (
+                  <label className="text-sm">Valid for (days)
+                    <input type="number" min={1} max={365} value={validDays} onChange={(e) => setValidDays(Math.max(1, Math.min(365, Number(e.target.value) || 1)))} className="block h-9 mt-1 w-24 rounded-lg border border-[#D9CBB8] px-2" />
+                  </label>
+                )}
                 <input aria-label="Search cadets" placeholder="Search name or Academy No." value={q} onChange={(e) => setQ(e.target.value)} className="h-9 rounded-lg border border-[#D9CBB8] px-3 text-sm w-64" />
               </div>
               <div className="flex gap-2">
@@ -119,7 +130,7 @@ export const ResultKeysPage: React.FC = () => {
               </div>
               {confirmAll && (
                 <div role="alertdialog" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
-                  Issue a new key to <strong>every</strong> eligible cadet of “{pub?.scopeLabel}”? Any unused key they already hold will stop working.
+                  Issue a new key to <strong>every</strong> eligible cadet of “{pub?.scopeLabel}”? Any active key they already hold will be replaced.
                   <div className="mt-2 flex gap-2"><button type="button" className={primary} disabled={busy} onClick={() => void issue({ runId })}>Yes, issue to all</button><button type="button" className={ghost} onClick={() => setConfirmAll(false)}>Cancel</button></div>
                 </div>
               )}
@@ -153,13 +164,13 @@ export const ResultKeysPage: React.FC = () => {
           </div>
           <div className="overflow-x-auto rounded-xl border border-[#E8DDCE] bg-white">
             <table className="w-full text-sm">
-              <thead className="bg-[#F6EFE4] text-left text-[12px] uppercase tracking-wide text-[#6E5B4E]"><tr><th className="px-3 py-2">Cadet</th><th className="px-3 py-2">Issued</th><th className="px-3 py-2">By</th><th className="px-3 py-2">Expires</th><th className="px-3 py-2">Redeemed</th><th className="px-3 py-2">Status</th><th className="px-3 py-2"></th></tr></thead>
+              <thead className="bg-[#F6EFE4] text-left text-[12px] uppercase tracking-wide text-[#6E5B4E]"><tr><th className="px-3 py-2">Cadet</th><th className="px-3 py-2">Issued</th><th className="px-3 py-2">By</th><th className="px-3 py-2">Validity</th><th className="px-3 py-2">Last Verified</th><th className="px-3 py-2">Status</th><th className="px-3 py-2"></th></tr></thead>
               <tbody>
                 {history.map((h) => (
                   <tr key={h.id} className="border-t border-[#EFE6D8]">
                     <td className="px-3 py-2"><span className="font-mono">{h.academyNumber}</span> {h.fullName}</td>
                     <td className="px-3 py-2">{new Date(h.issuedAt).toLocaleString()}</td><td className="px-3 py-2">{h.issuedBy ?? "—"}</td>
-                    <td className="px-3 py-2">{new Date(h.expiresAt).toLocaleDateString()}</td><td className="px-3 py-2">{h.usedAt ? new Date(h.usedAt).toLocaleString() : "—"}</td>
+                    <td className="px-3 py-2">{fmtExp(h.expiresAt)}</td><td className="px-3 py-2">{h.usedAt ? new Date(h.usedAt).toLocaleString() : "—"}</td>
                     <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${STATUS_TONE[h.status] ?? ""}`}>{h.status}</span></td>
                     <td className="px-3 py-2 text-right">{h.status === "ACTIVE" && <button type="button" className={ghost} onClick={() => void revoke(h.id)}>Revoke</button>}</td>
                   </tr>
