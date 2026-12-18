@@ -9,12 +9,17 @@ import { UpcomingExaminations } from "../components/UpcomingExaminations";
 import { RecentActivities } from "../components/RecentActivities";
 import { DashboardSkeleton } from "../components/DashboardSkeleton";
 import { useDashboardOverview } from "../hooks/useDashboardOverview";
+import { RoleWorkspaces } from "../components/RoleOpsPanels";
+import { useAuth } from "../../../context/AuthContext";
 
 interface DashboardPageProps {
   roleTitle?: string;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
+  const { permissions } = useAuth();
+  const canSeeResults = permissions.includes("results.review") || permissions.includes("results.compile") || permissions.includes("reports.view");
+  const canSeeExams = permissions.includes("examination.read");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -110,10 +115,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
               {/* NDA Sudan Block Welcome & Heritage Banner */}
               <WelcomeBanner />
 
+              {/* Role workspace: derived from the user's permissions */}
+              <RoleWorkspaces />
+
               {/* Four Academic KPI Metric Cards */}
               <DashboardKpiGrid kpis={data?.kpis} />
 
               {/* Middle Section: Performance Overview + Result Compilation Status */}
+              {canSeeResults && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
                 <div className="lg:col-span-7 xl:col-span-8">
                   <PerformanceOverview runs={data?.performance} unavailableReason={data?.unavailable.performance} />
@@ -122,10 +131,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ roleTitle }) => {
                   <CompilationStatus data={data?.compilationStatus ?? undefined} unavailableReason={data?.unavailable.compilation} />
                 </div>
               </div>
+              )}
 
               {/* Lower Section: Upcoming Examinations + Recent Activities Timeline */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
-                <div className="lg:col-span-7 xl:col-span-8">
+                <div className={canSeeExams ? "lg:col-span-7 xl:col-span-8" : "hidden"}>
                   <UpcomingExaminations exams={data?.upcomingExams} unavailableReason={data?.unavailable.upcoming} />
                 </div>
                 <div className="lg:col-span-5 xl:col-span-4">

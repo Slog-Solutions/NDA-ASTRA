@@ -258,15 +258,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
     marks: ["marks.read"],
     results: ["results.review", "results.compile", "grading.read"],
     moderation: ["results.review", "results.moderate"],
-    reports: ["reports.view"],
+    reports: ["reports.view", "reports.academic"],
     documents: ["documents.generate"],
     admin: ["users.read", "roles.manage", "sessions.manage", "audit.read", "backups.read", "settings.manage", "integrations.manage"],
   };
+  /* Individual entries that need a specific permission: hidden when it is missing (the backend enforces the same rule). */
+  const SUB_ANY_PERMISSIONS: Record<string, string[]> = {
+    "add-cadet": ["cadet.create"],
+    "bulk-upload": ["cadet.import"],
+    "accounts": ["users.read"],
+    "reports-cadets": ["reports.view"], "reports-squadron": ["reports.view"], "reports-course": ["reports.view"], "reports-torch": ["reports.view"],
+  };
+  const visibleSubs = (i: NavItem) => (i.subItems ?? []).filter((s) => !SUB_ANY_PERMISSIONS[s.id] || SUB_ANY_PERMISSIONS[s.id]!.some((p) => permissions.includes(p)));
   const navItems = isCadet
     ? cadetNavItems
-    : standardNavItems.filter(
-        (i) => !NAV_ANY_PERMISSIONS[i.id] || NAV_ANY_PERMISSIONS[i.id]!.some((p) => permissions.includes(p))
-      );
+    : standardNavItems
+        .filter((i) => !NAV_ANY_PERMISSIONS[i.id] || NAV_ANY_PERMISSIONS[i.id]!.some((p) => permissions.includes(p)))
+        .map((i) => (i.subItems ? { ...i, subItems: visibleSubs(i) } : i));
 
   /* Academic years come from the real master; none are invented. The choice is remembered, and is informational:
      pages scope their own data with their own filters. */

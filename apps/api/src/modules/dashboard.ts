@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { asyncHandler, parse } from "../http.js";
+import { cadetScopeWhere } from "../policies/cadetScope.js";
 
 export const dashboardRouter = Router();
 
@@ -138,11 +139,14 @@ dashboardRouter.get(
     }
 
     const results: { category: string; title: string; subtitle: string; link: string }[] = [];
+    const can = (p: string) => req.auth!.permissions.has(p);
+    const cadetScope = can("cadet.read") ? ((await cadetScopeWhere(req.auth!)) ?? {}) : null;
 
     try {
       // 1. Search Cadets
-      const cadets = await prisma.cadet.findMany({
+      const cadets = cadetScope === null ? [] : await prisma.cadet.findMany({
         where: {
+          AND: [cadetScope],
           OR: [
             { academyNumber: { contains: query, mode: "insensitive" } },
             { fullName: { contains: query, mode: "insensitive" } },
@@ -161,7 +165,7 @@ dashboardRouter.get(
       }
 
       // 2. Search Subjects
-      const subjects = await prisma.subject.findMany({
+      const subjects = !can("subject.read") ? [] : await prisma.subject.findMany({
         where: {
           OR: [
             { code: { contains: query, mode: "insensitive" } },
@@ -181,7 +185,7 @@ dashboardRouter.get(
       }
 
       // 3. Search Streams / Courses
-      const streams = await prisma.academicStream.findMany({
+      const streams = !can("academic.read") ? [] : await prisma.academicStream.findMany({
         where: {
           OR: [
             { code: { contains: query, mode: "insensitive" } },

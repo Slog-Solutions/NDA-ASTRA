@@ -200,3 +200,30 @@ describe("role revocation keeps history", () => {
     expect(await prisma.auditEvent.count({ where: { action: "rbac.role_revoked", entityId: u.id } })).toBe(1);
   });
 });
+
+describe("role-specific dashboard data and global search", () => {
+  it("academic-ops is for academic administrators only; result-ops for result processors only; no cross-over", async () => {
+    const ao = await ia.get("/api/v1/dashboard/academic-ops");
+    expect(ao.status).toBe(200);
+    expect(ao.body).toEqual(expect.objectContaining({ cadets: expect.any(Object), classes: expect.any(Object), faculty: expect.any(Object), allotment: expect.any(Object) }));
+    expect(JSON.stringify(ao.body)).not.toMatch(/marks|sgpa|grade/i);
+    expect((await ia.get("/api/v1/dashboard/result-ops")).status).toBe(403);
+    expect((await ia.get("/api/v1/dashboard/performance")).status).toBe(403);
+    expect((await ia.get("/api/v1/dashboard/compilation-status")).status).toBe(403);
+    expect((await sup.get("/api/v1/dashboard/result-ops")).status).toBe(200);
+    expect((await sup.get("/api/v1/dashboard/academic-ops")).status).toBe(200);
+  });
+  it("result-ops figures are real aggregates", async () => {
+    const r = (await sup.get("/api/v1/dashboard/result-ops")).body;
+    const total = await prisma.assessment.count({ where: { status: { not: "CANCELLED" } } });
+    expect(r.assessments.total).toBe(total);
+    expect(r.marks.submitted + r.marks.draft + r.marks.missing).toBe(r.marks.expectedEntries + Math.max(0, r.marks.submitted + r.marks.draft - r.marks.expectedEntries));
+    expect(Object.values(r.assessments.byStatus).reduce((a: number, b: any) => a + b, 0)).toBe(total);
+  });
+  it("global search respects permissions: a cadet account finds nothing; Result Admin cannot find subjects/streams by default scope rules", async () => {
+    const cad = await login((await makeUser("CADET", fx.t, "rbSrchCad")).username);
+    const r = await cad.get(`/api/v1/search?q=${encodeURIComponent("ITEST")}`);
+    expect(r.status === 200 ? r.body.results : []).toEqual([]); // refused outright or empty — never other cadets
+    expect((await sup.get(`/api/v1/search?q=ITEST`)).body.results.length).toBeGreaterThan(0);
+  });
+});

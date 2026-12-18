@@ -320,6 +320,22 @@ export const App: React.FC = () => {
             }
           />
           <Route
+            path="/dashboard/super"
+            element={
+              <ProtectedRoute>
+                <DashboardPage roleTitle="Super Administration Dashboard" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/dashboard/academic"
+            element={
+              <ProtectedRoute>
+                <DashboardPage roleTitle="Academic Administration Dashboard" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/dashboard/results"
             element={
               <ProtectedRoute>

@@ -109,7 +109,7 @@ dashboardMetricsRouter.get(
       scopeFilter = { OR: asg.length ? asg.map((a) => ({ subjectId: a.subjectId, classGroupId: a.classGroupId })) : [{ id: "__none__" }] };
     }
     const [schedules, deadlines] = await Promise.all([
-      prisma.examinationSchedule.findMany({ where: { endsAt: { gte: now } }, orderBy: { startsAt: "asc" }, take: q.limit, include: { examType: { select: { name: true } } } }),
+      prisma.examinationSchedule.findMany({ where: { endsAt: { gte: now }, ...(req.auth!.permissions.has("examination.manage") || req.auth!.permissions.has("examination.schedule") ? {} : { published: true }) }, orderBy: { startsAt: "asc" }, take: q.limit, include: { examType: { select: { name: true } } } }),
       prisma.assessment.findMany({
         where: { ...scopeFilter, status: "OPEN", entryClosesAt: { gte: now } }, orderBy: { entryClosesAt: "asc" }, take: q.limit,
         select: { id: true, title: true, entryClosesAt: true, subject: { select: { code: true } }, classGroup: { select: { code: true } } },
@@ -128,5 +128,76 @@ dashboardMetricsRouter.get(
     const where: any = perms.has("audit.read") ? {} : perms.has("audit.read_results") ? { entityType: { in: [...RESULT_AUDIT_ENTITY_TYPES] } } : { actorId: req.auth!.userId };
     const rows = await prisma.auditEvent.findMany({ where, orderBy: { at: "desc" }, take: q.limit, select: { id: true, at: true, action: true, entityType: true, entityId: true, actorUsername: true, reason: true } });
     res.json({ scope: where.actorId ? "own" : where.entityType ? "results" : "all", items: rows });
+  }),
+);
+
+/** Instructor Admin workspace: academic operations only (never marks, grades or results). */
+dashboardMetricsRouter.get(
+  "/academic-ops",
+  asyncHandler(async (req, res) => {
+    const can = (p: string) => req.auth!.permissions.has(p);
+    if (!can("academic.manage") && !can("class.allocate")) throw forbidden();
+    const [cadetTotal, cadetActive, unallocated, classes, facultyActive, facultyWithoutAssignment, subjectsActive, subjectsUnmapped, draftCurricula, rulesByStatus, lastRun] = await Promise.all([
+      prisma.cadet.count(),
+      prisma.cadet.count({ where: { status: "ACTIVE" } }),
+      prisma.cadet.count({ where: { status: "ACTIVE", allocations: { none: { toDate: null } } } }),
+      prisma.classGroup.findMany({ where: { active: true }, select: { id: true, code: true, name: true, _count: { select: { allocations: { where: { toDate: null } } } } }, orderBy: { code: "asc" }, take: 50 }),
+      prisma.faculty.count({ where: { active: true } }),
+      prisma.faculty.count({ where: { active: true, subjects: { none: { endedAt: null } } } }),
+      prisma.subject.count({ where: { active: true } }),
+      prisma.subject.count({ where: { active: true, curricula: { none: {} } } }),
+      prisma.curriculumVersion.count({ where: { status: "DRAFT" } }),
+      prisma.allotmentRule.groupBy({ by: ["status"], _count: { _all: true } }),
+      prisma.allotmentRun.findFirst({ orderBy: { createdAt: "desc" }, select: { id: true, state: true, createdAt: true } }),
+    ]);
+    res.json({
+      cadets: { total: cadetTotal, active: cadetActive, unallocated },
+      classes: { active: classes.length, occupancy: classes.map((c) => ({ id: c.id, code: c.code, name: c.name, cadets: c._count.allocations })) },
+      faculty: { active: facultyActive, withoutSubjectAssignment: facultyWithoutAssignment },
+      subjects: { active: subjectsActive, withoutCurriculum: subjectsUnmapped },
+      curricula: { drafts: draftCurricula },
+      allotment: { rulesByStatus: Object.fromEntries(rulesByStatus.map((r) => [r.status, r._count._all])), lastRun },
+    });
+  }),
+);
+
+/** Result Admin workspace: examination and result processing only (no academic-master figures). */
+dashboardMetricsRouter.get(
+  "/result-ops",
+  asyncHandler(async (req, res) => {
+    const can = (p: string) => req.auth!.permissions.has(p);
+    if (!can("marks.read_all") || !(can("results.compile") || can("examination.manage"))) throw forbidden();
+    const now = new Date();
+    const [assessments, roster, entries, activeLocks, runs, openModeration, withheld, codes, policies] = await Promise.all([
+      prisma.assessment.findMany({ where: { status: { not: "CANCELLED" } }, select: { id: true, status: true, classGroupId: true } }),
+      prisma.cadetClassAllocation.groupBy({ by: ["classGroupId"], where: { toDate: null, cadet: { status: "ACTIVE" } }, _count: { _all: true } }),
+      prisma.marksEntry.groupBy({ by: ["assessmentId", "status"], where: { attempt: 1 }, _count: { _all: true } }),
+      prisma.marksLock.count({ where: { active: true } }),
+      prisma.resultCompilationRun.groupBy({ by: ["state"], _count: { _all: true } }),
+      prisma.moderationRequest.count({ where: { status: { in: ["REQUESTED", "UNDER_REVIEW"] } } }),
+      prisma.resultWithholdingReason.count({ where: { releasedAt: null } }),
+      prisma.resultAccessCode.findMany({ select: { usedAt: true, revokedAt: true, expiresAt: true } }),
+      prisma.policyVersion.groupBy({ by: ["status"], _count: { _all: true } }),
+    ]);
+    const rosterBy = new Map(roster.map((r) => [r.classGroupId, r._count._all]));
+    const byAssess = new Map<string, { DRAFT: number; SUBMITTED: number }>();
+    for (const e of entries) { const m = byAssess.get(e.assessmentId) ?? { DRAFT: 0, SUBMITTED: 0 }; if (e.status === "DRAFT") m.DRAFT += e._count._all; else m.SUBMITTED += e._count._all; byAssess.set(e.assessmentId, m); }
+    let expected = 0, draft = 0, submitted = 0, fullySubmitted = 0;
+    for (const a of assessments) {
+      const need = rosterBy.get(a.classGroupId) ?? 0, got = byAssess.get(a.id) ?? { DRAFT: 0, SUBMITTED: 0 };
+      expected += need; draft += got.DRAFT; submitted += got.SUBMITTED;
+      if (need > 0 && got.SUBMITTED >= need) fullySubmitted++;
+    }
+    const byStatus: Record<string, number> = {};
+    for (const a of assessments) byStatus[a.status] = (byStatus[a.status] ?? 0) + 1;
+    res.json({
+      assessments: { total: assessments.length, byStatus, fullySubmitted, pending: assessments.length - fullySubmitted },
+      marks: { expectedEntries: expected, draft, submitted, missing: Math.max(0, expected - draft - submitted) },
+      activeLocks,
+      compilation: { byState: Object.fromEntries(runs.map((r) => [r.state, r._count._all])), openModeration },
+      withheldResults: withheld,
+      accessKeys: { active: codes.filter((c) => !c.usedAt && !c.revokedAt && c.expiresAt > now).length, redeemed: codes.filter((c) => c.usedAt).length, revoked: codes.filter((c) => c.revokedAt).length, expired: codes.filter((c) => !c.usedAt && !c.revokedAt && c.expiresAt <= now).length },
+      policies: Object.fromEntries(policies.map((p) => [p.status, p._count._all])),
+    });
   }),
 );

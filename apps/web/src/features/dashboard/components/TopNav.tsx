@@ -125,7 +125,11 @@ export const TopNav: React.FC<TopNavProps> = ({
 
   const displayName = user?.displayName || user?.username || "";
   const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
-  const displayRole = user?.roles?.[0] === "RESULT_ADMIN"
+  const displayRole = user?.roles?.[0] === "SUPER_ADMIN"
+    ? "Super Admin"
+    : user?.roles?.[0] === "INSTRUCTOR_ADMIN"
+    ? "Instructor Admin"
+    : user?.roles?.[0] === "RESULT_ADMIN"
     ? "Result Admin"
     : user?.roles?.[0] === "EXAM_ADMIN"
     ? "Exam Admin"

@@ -513,7 +513,7 @@ export const SubjectsWorkspace: React.FC<Props> = (p) => {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {p.canManage && <button type="button" onClick={() => setForm({ subject: null })} className={primaryBtn}><Plus className="w-4 h-4" strokeWidth={2.4} />Add Subject</button>}
-            <button type="button" onClick={p.onImport} className={ghostBtn}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Import</button>
+            {p.canManage && <button type="button" onClick={p.onImport} className={ghostBtn}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Import</button>}
             <button type="button" onClick={exportCsv} disabled={p.subjects.length === 0} className={ghostBtn} title={selected.size ? "Export selected rows" : "Export rows on this page"}><Download className="w-3.5 h-3.5 text-[#7A1526]" />Export</button>
           </div>
         </div>

@@ -1,4 +1,6 @@
 export type RoleCode =
+  | "SUPER_ADMIN"
+  | "INSTRUCTOR_ADMIN"
   | "RESULT_ADMIN"
   | "EXAM_ADMIN"
   | "INSTRUCTOR"
@@ -10,6 +12,8 @@ export type RoleCode =
   | "CADET";
 
 export const ROLE_LANDING_ROUTES: Record<RoleCode, string> = {
+  SUPER_ADMIN: "/dashboard/super",
+  INSTRUCTOR_ADMIN: "/dashboard/academic",
   RESULT_ADMIN: "/dashboard/results",
   EXAM_ADMIN: "/dashboard/examinations",
   INSTRUCTOR: "/dashboard/marks",
@@ -22,6 +26,8 @@ export const ROLE_LANDING_ROUTES: Record<RoleCode, string> = {
 };
 
 export const ROLE_HIERARCHY: RoleCode[] = [
+  "SUPER_ADMIN",
+  "INSTRUCTOR_ADMIN",
   "TECH_ADMIN",
   "PRINCIPAL",
   "DCCI",

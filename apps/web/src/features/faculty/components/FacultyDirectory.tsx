@@ -222,7 +222,7 @@ export const FacultyDirectory: React.FC<Props> = (props) => {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {props.canManage && <button type="button" className={primaryBtn} onClick={() => snap && setForm({ row: null })} disabled={!snap}><Plus className="w-4 h-4" strokeWidth={2.4} />Add Instructor</button>}
-            <button type="button" className={ghostBtn} onClick={() => setImportOpen(true)}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Import</button>
+            {props.canManage && <button type="button" className={ghostBtn} onClick={() => setImportOpen(true)}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Import</button>}
             <button type="button" className={ghostBtn} onClick={exportCsv} disabled={rows.length === 0} title={selected.size ? "Export selected rows" : "Export all rows matching the filters"}><Download className="w-3.5 h-3.5 text-[#7A1526]" />Export</button>
           </div>
         </div>

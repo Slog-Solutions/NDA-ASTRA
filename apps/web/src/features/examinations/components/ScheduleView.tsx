@@ -185,7 +185,7 @@ export const ScheduleView: React.FC<ViewProps> = ({ snap, loading, error, onRetr
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {canSchedule && <button type="button" className={primaryBtn} disabled={!snap} onClick={() => setForm({ row: null })}><Plus className="w-4 h-4" strokeWidth={2.4} />Schedule Exam</button>}
-            <button type="button" className={ghostBtn} onClick={() => setImportOpen(true)}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Import</button>
+            {canSchedule && <button type="button" className={ghostBtn} onClick={() => setImportOpen(true)}><Upload className="w-3.5 h-3.5 text-[#7A1526]" />Import</button>}
             <button type="button" className={ghostBtn} onClick={exportCsv} disabled={rows.length === 0}><Download className="w-3.5 h-3.5 text-[#7A1526]" />Export</button>
           </div>
         </div>
