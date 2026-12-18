@@ -100,6 +100,39 @@ const standardNavItems: NavItem[] = [
     ],
   },
   {
+    id: "teaching",
+    label: "Faculty Planning",
+    path: "/teaching/allocation",
+    icon: Users,
+    hasSubmenu: true,
+    subItems: [
+      { id: "faculty-registry", label: "Faculty Registry", path: "/faculty" },
+      { id: "eligibility", label: "Eligibility", path: "/teaching/eligibility" },
+      { id: "workload", label: "Workload", path: "/teaching/workload" },
+      { id: "availability", label: "Availability", path: "/teaching/availability" },
+      { id: "teaching-requirements", label: "Teaching Requirements", path: "/teaching/requirements" },
+      { id: "auto-allocation", label: "Automatic Allocation", path: "/teaching/allocation" },
+      { id: "allocation-history", label: "Allocation History", path: "/teaching/history" },
+    ],
+  },
+  {
+    id: "timetable",
+    label: "Timetable Management",
+    path: "/timetable",
+    icon: CalendarDays,
+    hasSubmenu: true,
+    subItems: [
+      { id: "tt-overview", label: "Overview", path: "/timetable" },
+      { id: "tt-calendar", label: "Academic Calendar", path: "/timetable/calendar" },
+      { id: "tt-periods", label: "Teaching Periods", path: "/timetable/periods" },
+      { id: "tt-rooms", label: "Rooms & Laboratories", path: "/timetable/rooms" },
+      { id: "tt-generate", label: "Generate Timetable", path: "/timetable/generate" },
+      { id: "tt-editor", label: "Timetable Editor", path: "/timetable/editor" },
+      { id: "tt-published", label: "Published Timetables", path: "/timetable/published" },
+      { id: "tt-history", label: "History & Conflicts", path: "/timetable/history" },
+    ],
+  },
+  {
     id: "examinations",
     label: "Examinations",
     path: "/examinations/schedules",
@@ -279,7 +312,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   /* The primary workspace decides which module groups exist at all (hidden = not part of that portal, even if a permission would allow it). */
   const workspace: "SUPER_ADMIN" | "INSTRUCTOR_ADMIN" | "RESULT_ADMIN" | null = roles.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : roles.includes("INSTRUCTOR_ADMIN") ? "INSTRUCTOR_ADMIN" : roles.includes("RESULT_ADMIN") ? "RESULT_ADMIN" : null;
   const WORKSPACE_ITEMS: Record<"INSTRUCTOR_ADMIN" | "RESULT_ADMIN", string[]> = {
-    INSTRUCTOR_ADMIN: ["dashboard", "cadets", "academics", "faculty", "reports"],
+    INSTRUCTOR_ADMIN: ["dashboard", "cadets", "academics", "faculty", "teaching", "timetable", "reports"],
     RESULT_ADMIN: ["dashboard", "examinations", "marks", "results", "moderation", "result-keys", "reports", "documents", "result-audit", "result-settings"],
   };
   const WORKSPACE_LABELS: Record<string, Record<string, string>> = {
@@ -292,6 +325,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     cadets: ["cadet.read"],
     academics: ["academic.read"],
     faculty: ["faculty.read"],
+    teaching: ["teaching.eligibility", "teaching.workload", "teaching.availability", "teaching.requirements", "teaching.allocate"],
+    timetable: ["teaching.view"],
     examinations: ["examination.read"],
     marks: ["marks.read"],
     results: ["results.review", "results.compile", "grading.read"],
@@ -308,6 +343,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     "add-cadet": ["cadet.create"],
     "bulk-upload": ["cadet.import"],
     "portal-access": ["cadet.portal_manage"],
+    "eligibility": ["teaching.eligibility"], "workload": ["teaching.workload"], "availability": ["teaching.availability"], "teaching-requirements": ["teaching.requirements"], "auto-allocation": ["teaching.allocate"], "allocation-history": ["teaching.allocate"], "faculty-registry": ["faculty.read"],
+    "tt-calendar": ["teaching.calendar"], "tt-periods": ["teaching.calendar"], "tt-rooms": ["teaching.rooms"], "tt-generate": ["teaching.timetable_generate"], "tt-editor": ["teaching.timetable_edit"],
     "accounts": ["users.read"],
     "reports-cadets": ["reports.view"], "reports-squadron": ["reports.view"], "reports-course": ["reports.view"], "reports-torch": ["reports.view"],
   };

@@ -24,6 +24,9 @@ import { CadetPortalPage } from "./pages/CadetPortalPage";
 import { AdministrationPage } from "./pages/AdministrationPage";
 import { ResultKeysPage } from "./features/resultOps/ResultKeysPage";
 import { CadetPortalAccessPage } from "./features/resultOps/CadetPortalAccessPage";
+import { EligibilityPage, WorkloadPage, AvailabilityPage, RequirementsPage } from "./features/teaching/PlanningPages";
+import { AllocationPage, AllocationHistoryPage } from "./features/teaching/AllocationPages";
+import { TimetableOverviewPage, CalendarPage, PeriodsPage, RoomsPage, GeneratePage, EditorPage, PublishedPage, HistoryPage } from "./features/teaching/TimetablePages";
 import { ResultAuditPage } from "./features/resultOps/ResultAuditPage";
 import { ResultSettingsPage } from "./features/resultOps/ResultSettingsPage";
 import { resolveLandingRoute } from "./lib/rbac";
@@ -298,6 +301,20 @@ export const App: React.FC = () => {
             }
           />
 
+          <Route path="/teaching/eligibility" element={<ProtectedRoute requiredPermission="teaching.eligibility"><EligibilityPage /></ProtectedRoute>} />
+          <Route path="/teaching/workload" element={<ProtectedRoute requiredPermission="teaching.workload"><WorkloadPage /></ProtectedRoute>} />
+          <Route path="/teaching/availability" element={<ProtectedRoute requiredPermission="teaching.availability"><AvailabilityPage /></ProtectedRoute>} />
+          <Route path="/teaching/requirements" element={<ProtectedRoute requiredPermission="teaching.requirements"><RequirementsPage /></ProtectedRoute>} />
+          <Route path="/teaching/allocation" element={<ProtectedRoute requiredPermission="teaching.allocate"><AllocationPage /></ProtectedRoute>} />
+          <Route path="/teaching/history" element={<ProtectedRoute requiredPermission="teaching.allocate"><AllocationHistoryPage /></ProtectedRoute>} />
+          <Route path="/timetable" element={<ProtectedRoute requiredPermission="teaching.view"><TimetableOverviewPage /></ProtectedRoute>} />
+          <Route path="/timetable/calendar" element={<ProtectedRoute requiredPermission="teaching.calendar"><CalendarPage /></ProtectedRoute>} />
+          <Route path="/timetable/periods" element={<ProtectedRoute requiredPermission="teaching.calendar"><PeriodsPage /></ProtectedRoute>} />
+          <Route path="/timetable/rooms" element={<ProtectedRoute requiredPermission="teaching.rooms"><RoomsPage /></ProtectedRoute>} />
+          <Route path="/timetable/generate" element={<ProtectedRoute requiredPermission="teaching.timetable_generate"><GeneratePage /></ProtectedRoute>} />
+          <Route path="/timetable/editor" element={<ProtectedRoute requiredPermission="teaching.timetable_edit"><EditorPage /></ProtectedRoute>} />
+          <Route path="/timetable/published" element={<ProtectedRoute requiredPermission="teaching.view"><PublishedPage /></ProtectedRoute>} />
+          <Route path="/timetable/history" element={<ProtectedRoute requiredPermission="teaching.view"><HistoryPage /></ProtectedRoute>} />
           <Route path="/result-keys" element={<ProtectedRoute requiredPermission="results.issue_access_code"><ResultKeysPage /></ProtectedRoute>} />
           <Route path="/cadets/portal-access" element={<ProtectedRoute requiredPermission="cadet.portal_manage"><CadetPortalAccessPage /></ProtectedRoute>} />
           <Route path="/result-audit" element={<ProtectedRoute requiredPermission="audit.read_results"><ResultAuditPage /></ProtectedRoute>} />

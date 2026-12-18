@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { apiRequest, errorMessage } from "../../../lib/api";
+import { MySubjects, MyTimetable, MyExams, HomeAcademics } from "./CadetAcademic";
 import { Award, User, LogOut, AlertCircle, Loader2, Info, Home, BookOpen, CalendarClock, CalendarDays, History, KeyRound, Menu } from "lucide-react";
 
 interface PortalSubjectResult {
@@ -187,11 +188,11 @@ export const CadetPortalPage: React.FC = () => {
           </div>
         );
       case "subjects":
-        return <Unavailable title="My Subjects" text="Your subject list will appear here once the Academic Branch publishes it for your class." />;
+        return <MySubjects />;
       case "timetable":
-        return <Unavailable title="My Timetable" text="Your class timetable will appear here once it is published." />;
+        return <MyTimetable />;
       case "schedule":
-        return <Unavailable title="Examination Schedule" text="Your examination schedule will appear here once the Examination Branch publishes it." />;
+        return <MyExams />;
       case "results":
         return resultsBody(current, "No examination results have been published for you yet, or your result is held pending administrative release.");
       case "history":
@@ -212,6 +213,7 @@ export const CadetPortalPage: React.FC = () => {
                 <span className="text-2xl font-serif font-bold text-[#7A1526]">{unlocked ? (results?.cgpa != null ? results.cgpa.toFixed(2) : "Pending") : "Locked"}</span>
               </div>
             </div>
+            <HomeAcademics />
             {!unlocked && <KeyGate onUnlocked={() => void load()} />}
           </div>
         );
