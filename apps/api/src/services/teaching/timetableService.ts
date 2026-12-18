@@ -107,7 +107,13 @@ export async function validateTimetable(semesterId: string, sessions: DbSession[
   const foreign = await foreignOccupancy(semesterId);
   const placed = [...placedOf(sessions, idm.toEngine), ...foreign.placed];
   const conflicts = validate([...idm.reqs, ...foreign.reqs], placed, ctx).filter((c) => c.sessionIds.some((i) => !i.startsWith("pub:")));
-  const errors: Warn[] = conflicts.map((c) => ({ code: c.code, severity: "ERROR", message: c.message + (c.sessionIds.some((i) => i.startsWith("pub:")) ? " (conflicts with another published timetable)" : ""), sessionIds: c.sessionIds.filter((i) => !i.startsWith("pub:")).map((i) => idm.fromEngine.get(i)!).filter(Boolean) }));
+  // Engine messages carry raw ids; show class codes, teacher names and room codes (and day names) instead.
+  const names = new Map<string, string>();
+  for (const c of await prisma.classGroup.findMany({ where: { semesterId }, select: { id: true, code: true } })) names.set(c.id, c.code);
+  for (const f of await prisma.faculty.findMany({ select: { id: true, fullName: true } })) names.set(f.id, f.fullName);
+  for (const r of await prisma.room.findMany({ select: { id: true, code: true } })) names.set(r.id, r.code);
+  const human = (m: string) => { let o = m; for (const id of m.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? []) o = o.split(id).join(names.get(id) ?? "(unknown)"); return o.replace(/\bday (\d)\b/g, (_x, d) => DAY_NAMES[Number(d)] ?? `day ${d}`); };
+  const errors: Warn[] = conflicts.map((c) => ({ code: c.code, severity: "ERROR", message: human(c.message) + (c.sessionIds.some((i) => i.startsWith("pub:")) ? " (conflicts with another published timetable)" : ""), sessionIds: c.sessionIds.filter((i) => !i.startsWith("pub:")).map((i) => idm.fromEngine.get(i)!).filter(Boolean) }));
   const warnings: Warn[] = [];
   if (!workingDays) errors.push({ code: "NO_WORKING_DAYS", severity: "ERROR", message: "Working days are not configured", link: "/timetable/calendar" });
   if (!periods.some((p) => !p.isBreak)) errors.push({ code: "NO_PERIODS", severity: "ERROR", message: "No teaching periods are configured", link: "/timetable/periods" });

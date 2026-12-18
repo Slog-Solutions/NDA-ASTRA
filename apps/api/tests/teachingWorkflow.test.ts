@@ -20,6 +20,7 @@ const A = (r: { status: number; body: any }, s: number) => { if (r.status !== s)
 
 beforeAll(async () => {
   await bootRbac();
+  await prisma.holiday.deleteMany({ where: { date: new Date("2031-01-27") } }); // test-owned date in the isolated test database
   const iau = await makeUser("INSTRUCTOR_ADMIN", t, "ia"); const sau = await makeUser("SUPER_ADMIN", t, "sa"); const rau = await makeUser("RESULT_ADMIN", t, "ra");
   ia = await login(iau.username); sa = await login(sau.username); ra = await login(rau.username);
   const year = await prisma.academicYear.create({ data: { label: `TT-${t}`, startDate: new Date("2031-01-01"), endDate: new Date("2031-12-31"), isDemo: true } });
@@ -37,6 +38,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  await prisma.holiday.deleteMany({ where: { date: new Date("2031-01-27") } });
   // keep later runs/other suites unaffected: nothing of ours stays PUBLISHED or in force
   await prisma.timetable.updateMany({ where: { semesterId }, data: { status: "DISCARDED" } });
   await prisma.facultySubjectAssignment.updateMany({ where: { classGroupId: { in: classes.map((c) => c.id) }, endedAt: null }, data: { endedAt: new Date() } });
