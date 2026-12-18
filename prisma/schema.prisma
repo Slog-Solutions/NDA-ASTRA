@@ -213,6 +213,8 @@ model Session {
   userAgent    String?
   /// Set when a cadet session redeems a single-use result access key; published results are disclosed only after this.
   resultsUnlockedAt DateTime?
+  /// the access key that unlocked this session; revoking/expiring it locks results again
+  resultsUnlockKeyId String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1403,9 +1405,19 @@ model ResultAccessCode {
   codeHash   String   @unique
   issuedById String
   issuedAt   DateTime @default(now())
-  expiresAt  DateTime
+  /// null only for PERMANENT keys (valid until revoked or replaced)
+  expiresAt  DateTime?
+  /// SINGLE_USE (legacy: consumed by first successful verification) | REUSABLE (time-limited, repeatable) | PERMANENT (repeatable, no expiry)
+  mode       String   @default("SINGLE_USE")
+  /// SINGLE_USE: the consumption time. Reusable modes: the first successful verification.
   usedAt     DateTime?
+  lastVerifiedAt DateTime?
+  useCount   Int      @default(0)
   revokedAt  DateTime?
+  revokedById String?
+  revokedReason String?
+  /// the key that replaced this one (explicit reissue)
+  supersededById String?
 
   @@index([cadetId])
 }

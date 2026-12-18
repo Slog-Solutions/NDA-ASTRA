@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../db.js";
+import { unlocked } from "./resultAccess.js";
 import { asyncHandler, forbidden, notFound } from "../http.js";
 import { candidatePairs } from "./teachingPlan.js";
 import { DAY_NAMES, getWorkingDays } from "../services/teaching/data.js";
@@ -80,8 +81,7 @@ portalAcademicRouter.get("/examinations", asyncHandler(async (req, res) => {
 /** One call for the cadet dashboard: class, today's classes, next examinations. Results stay behind the access key. */
 portalAcademicRouter.get("/academics", asyncHandler(async (req, res) => {
   const { cadet, classGroup } = await context(req.auth!.userId);
-  const sess = await prisma.session.findUnique({ where: { id: req.auth!.sessionId }, select: { resultsUnlockedAt: true } });
   const published = await prisma.resultPublicationVersion.count({ where: { cadetId: cadet.id } });
   const exams = classGroup ? await prisma.examinationSchedule.findMany({ where: { published: true, endsAt: { gte: new Date() }, OR: [{ classGroupId: classGroup.id }, { classGroupId: null, semesterId: classGroup.semesterId }] }, orderBy: { startsAt: "asc" }, take: 5, include: { subject: { select: { code: true, name: true } } } }) : [];
-  res.json({ cadet: { fullName: cadet.fullName, academyNumber: cadet.academyNumber }, class: classGroup && { code: classGroup.code, name: classGroup.name, semester: classGroup.semester?.label ?? null }, upcomingExaminations: exams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, startsAt: e.startsAt, endsAt: e.endsAt, venue: e.venue })), results: { published: published > 0, unlocked: !!sess?.resultsUnlockedAt } });
+  res.json({ cadet: { fullName: cadet.fullName, academyNumber: cadet.academyNumber }, class: classGroup && { code: classGroup.code, name: classGroup.name, semester: classGroup.semester?.label ?? null }, upcomingExaminations: exams.map((e) => ({ id: e.id, title: e.title, subject: e.subject, startsAt: e.startsAt, endsAt: e.endsAt, venue: e.venue })), results: { published: published > 0, unlocked: await unlocked(req.auth!.sessionId) } });
 }));

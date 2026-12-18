@@ -10,7 +10,7 @@ import { requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { sha256 } from "../security/crypto.js";
 import { assertCadetInScope } from "../policies/cadetScope.js";
-import { redeemAccessKey } from "./resultAccess.js";
+import { redeemAccessKey, unlocked } from "./resultAccess.js";
 import { generateTemporaryPassword, hashPassword } from "../security/password.js";
 
 // ───────────────────────── Photos ─────────────────────────
@@ -174,7 +174,6 @@ const ownCadet = async (userId: string) => {
   if (!cadet) throw notFound("No cadet record is linked to this account");
   return cadet;
 };
-const unlocked = async (sessionId: string) => !!(await prisma.session.findUnique({ where: { id: sessionId }, select: { resultsUnlockedAt: true } }))?.resultsUnlockedAt;
 
 /** Own profile only: identity fields the cadet may see, never Aadhaar, family or contact data. */
 portalRouter.get(
@@ -185,13 +184,14 @@ portalRouter.get(
   }),
 );
 
-/** Redeem a single-use result access key issued by the Result Admin; results stay locked until this succeeds. */
+/** Verify the result access key issued by the Result Admin (single-use legacy, time-limited reusable or permanent); results stay locked until this succeeds. */
 portalRouter.post(
   "/redeem",
   asyncHandler(async (req, res) => {
     const { key } = parse(z.object({ key: z.string().trim().min(6).max(40) }), req.body);
     const c = await ownCadet(req.auth!.userId);
-    await redeemAccessKey({ cadetId: c.id, academyNumber: c.academyNumber, userId: req.auth!.userId, sessionId: req.auth!.sessionId, ip: req.ip, key });
+    const k = await redeemAccessKey({ cadetId: c.id, academyNumber: c.academyNumber, userId: req.auth!.userId, sessionId: req.auth!.sessionId, ip: req.ip, key });
+    await audit(req, { action: "result_access.verified", entityType: "ResultAccessCode", entityId: k.keyId, after: { cadetId: c.id, mode: k.mode } }); // never the key itself
     res.json({ ok: true });
   }),
 );

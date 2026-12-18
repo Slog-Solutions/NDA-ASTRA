@@ -322,7 +322,7 @@ describe("result access keys", () => {
     const whole = await adm.post("/api/v1/result-access/keys", { runId: run.id, validDays: 2 }); // entire eligible scope
     expect(whole.status).toBe(201);
     expect(whole.body.issued).toHaveLength(1);
-    const issued = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], validDays: 3 })).body.issued[0];
+    const issued = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], validDays: 3, replaceExisting: true, reason: "ITEST replacement" })).body.issued[0];
     const row = await prisma.resultAccessCode.findFirstOrThrow({ where: { cadetId: f.cadets[0]!.id, revokedAt: null } });
     expect(JSON.stringify(row)).not.toContain(issued.key.replace(/-/g, ""));
     expect((await cad.post("/api/v1/portal/redeem", { key: "AAAA-BBBB-CCCC" })).body.error.code).toBe("INVALID_ACCESS_KEY");
@@ -336,13 +336,13 @@ describe("result access keys", () => {
     expect((await again.get("/api/v1/portal/results")).status).toBe(403);
 
     // reissue withdraws the earlier unused key; revoke and expiry also fail
-    const k1 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0].key;
-    const k2 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0];
+    const k1 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], replaceExisting: true, reason: "ITEST replacement" })).body.issued[0].key;
+    const k2 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], replaceExisting: true, reason: "ITEST replacement" })).body.issued[0];
     expect((await again.post("/api/v1/portal/redeem", { key: k1 })).status).toBe(400);
     const id2 = (await prisma.resultAccessCode.findFirstOrThrow({ where: { cadetId: f.cadets[0]!.id, usedAt: null, revokedAt: null } })).id;
     expect((await adm.post(`/api/v1/result-access/keys/${id2}/revoke`)).status).toBe(200);
     expect((await again.post("/api/v1/portal/redeem", { key: k2.key })).status).toBe(400);
-    const k3 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0].key;
+    const k3 = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], replaceExisting: true, reason: "ITEST replacement" })).body.issued[0].key;
     await prisma.resultAccessCode.updateMany({ where: { cadetId: f.cadets[0]!.id, usedAt: null, revokedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
     expect((await again.post("/api/v1/portal/redeem", { key: k3 })).status).toBe(400);
 
@@ -354,7 +354,7 @@ describe("result access keys", () => {
 
     // guessing is throttled: repeated failures lock further attempts even for a correct key
     await prisma.resultAccessAttempt.deleteMany({});
-    const good = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id] })).body.issued[0].key;
+    const good = (await adm.post("/api/v1/result-access/keys", { cadetIds: [f.cadets[0]!.id], replaceExisting: true, reason: "ITEST replacement" })).body.issued[0].key;
     for (let i = 0; i < 5; i++) expect((await again.post("/api/v1/portal/redeem", { key: `WRONG-KEY-${i}${i}${i}` })).status).toBe(400);
     expect((await again.post("/api/v1/portal/redeem", { key: good })).status).toBe(429);
     await prisma.resultAccessAttempt.deleteMany({});

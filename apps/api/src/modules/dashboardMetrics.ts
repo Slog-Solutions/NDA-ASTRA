@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { isKeyUsable } from "./resultAccess.js";
 import { RESULT_AUDIT_ENTITY_TYPES } from "../services/auditScope.js";
 import { z } from "zod";
 import { prisma } from "../db.js";
@@ -176,7 +177,7 @@ dashboardMetricsRouter.get(
       prisma.resultCompilationRun.groupBy({ by: ["state"], _count: { _all: true } }),
       prisma.moderationRequest.count({ where: { status: { in: ["REQUESTED", "UNDER_REVIEW"] } } }),
       prisma.resultWithholdingReason.count({ where: { releasedAt: null } }),
-      prisma.resultAccessCode.findMany({ select: { usedAt: true, revokedAt: true, expiresAt: true } }),
+      prisma.resultAccessCode.findMany({ select: { usedAt: true, revokedAt: true, expiresAt: true, mode: true } }),
       prisma.policyVersion.groupBy({ by: ["status"], _count: { _all: true } }),
     ]);
     const rosterBy = new Map(roster.map((r) => [r.classGroupId, r._count._all]));
@@ -196,7 +197,7 @@ dashboardMetricsRouter.get(
       activeLocks,
       compilation: { byState: Object.fromEntries(runs.map((r) => [r.state, r._count._all])), openModeration },
       withheldResults: withheld,
-      accessKeys: { active: codes.filter((c) => !c.usedAt && !c.revokedAt && c.expiresAt > now).length, redeemed: codes.filter((c) => c.usedAt).length, revoked: codes.filter((c) => c.revokedAt).length, expired: codes.filter((c) => !c.usedAt && !c.revokedAt && c.expiresAt <= now).length },
+      accessKeys: { active: codes.filter((c) => isKeyUsable(c, now)).length, redeemed: codes.filter((c) => c.mode === "SINGLE_USE" && c.usedAt).length, revoked: codes.filter((c) => c.revokedAt).length, expired: codes.filter((c) => !c.revokedAt && !(c.mode === "SINGLE_USE" && c.usedAt) && !!c.expiresAt && c.expiresAt <= now).length },
       policies: Object.fromEntries(policies.map((p) => [p.status, p._count._all])),
     });
   }),

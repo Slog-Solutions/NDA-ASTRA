@@ -237,11 +237,10 @@ const ResultGradeSheet: React.FC<{
           </span>
         </div>
         <span
-          className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
-            r.superseded
-              ? "bg-amber-100 text-amber-900 border-amber-200"
-              : "bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]"
-          }`}
+          className={`px-3 py-1 rounded-full text-[11px] font-bold border ${r.superseded
+            ? "bg-amber-100 text-amber-900 border-amber-200"
+            : "bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]"
+            }`}
         >
           {r.superseded ? "SUPERSEDED" : "PUBLISHED"}
         </span>
@@ -290,8 +289,8 @@ const ResultGradeSheet: React.FC<{
                   {sub.percent !== null && sub.percent !== undefined
                     ? `${sub.percent}%`
                     : sub.totalMarks !== null && sub.totalMarks !== undefined
-                    ? `${sub.totalMarks}${sub.maxMarks ? ` / ${sub.maxMarks}` : ""}`
-                    : "—"}
+                      ? `${sub.totalMarks}${sub.maxMarks ? ` / ${sub.maxMarks}` : ""}`
+                      : "—"}
                 </td>
                 <td className="py-3 px-4 text-center">
                   <span className="inline-flex items-center justify-center min-w-9 px-2 py-0.5 rounded bg-[#FAF6EE] dark:bg-[#2A201C] border border-[#E8DDCE] dark:border-[#3A2C26] font-mono font-bold text-[#7A1526] dark:text-[#E9C25A]">
@@ -571,11 +570,10 @@ export const CadetPortalPage: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 text-center">
                             <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${
-                                r.superseded
-                                  ? "bg-amber-100 text-amber-900 border-amber-200"
-                                  : "bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]"
-                              }`}
+                              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${r.superseded
+                                ? "bg-amber-100 text-amber-900 border-amber-200"
+                                : "bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]"
+                                }`}
                             >
                               {r.superseded ? "SUPERSEDED" : "PUBLISHED"}
                             </span>
