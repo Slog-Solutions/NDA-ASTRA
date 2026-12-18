@@ -17,6 +17,26 @@ export async function getExtraDays(): Promise<ExtraDay[]> {
   return Array.isArray(s?.value) ? (s!.value as unknown as ExtraDay[]) : [];
 }
 
+/**
+ * Per-date exceptions to a timetable's weekly pattern (a session cancelled on one date, or taught by a named substitute on one date).
+ * Stored in SystemSetting (no schema change) keyed by timetable; the weekly pattern itself is never altered.
+ */
+export interface TtException { date: string; classGroupId: string; subjectId: string; kind: string; dayOfWeek: number; startPeriod: number; action: "CANCEL" | "SUBSTITUTE"; substituteFacultyId: string | null; reason: string; byId: string; at: string }
+export const EXC_KEY = (timetableId: string) => `teaching.exceptions.${timetableId}`;
+export const OVERLAP_AUTHORITY_KEY = "teaching.exam_overlap_authority";
+export async function getExceptions(timetableId: string): Promise<TtException[]> {
+  const s = await prisma.systemSetting.findUnique({ where: { key: EXC_KEY(timetableId) } });
+  return Array.isArray(s?.value) ? (s!.value as unknown as TtException[]) : [];
+}
+export async function setExceptions(timetableId: string, list: TtException[], userId: string | null) {
+  await prisma.systemSetting.upsert({ where: { key: EXC_KEY(timetableId) }, update: { value: list as never, updatedById: userId }, create: { key: EXC_KEY(timetableId), value: list as never, description: "Per-date timetable exceptions (cancellations / substitutions)", updatedById: userId } });
+}
+export const excKey = (e: { date: string; classGroupId: string; subjectId: string; kind: string; dayOfWeek: number; startPeriod: number }) => `${e.date}|${e.classGroupId}|${e.subjectId}|${e.kind}|${e.dayOfWeek}|${e.startPeriod}`;
+export async function getOverlapAuthority(): Promise<string | null> {
+  const v = (await prisma.systemSetting.findUnique({ where: { key: OVERLAP_AUTHORITY_KEY } }))?.value;
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
 export async function loadContext(): Promise<{ ctx: TimetableContext; periods: PeriodRow[]; workingDays: number[] | null }> {
   const periods = await prisma.teachingPeriod.findMany({ orderBy: { number: "asc" } });
   const workingDays = await getWorkingDays();
@@ -101,7 +121,7 @@ export const placedOf = (sessions: DbSession[], toEngine: Map<string, string>): 
 export interface Validation { errors: Warn[]; warnings: Warn[]; coverage: { required: number; scheduled: number; missing: { classCode: string; subjectCode: string; kind: string; missingSessions: number }[]; noFaculty: Requests["noFaculty"] }; hardConflicts: Conflict[] }
 
 /** Full validation of a timetable draft or published set. `errors` block publication; `warnings` are shown and never hidden. */
-export async function validateTimetable(semesterId: string, sessions: DbSession[]): Promise<Validation> {
+export async function validateTimetable(semesterId: string, sessions: DbSession[], timetableId?: string): Promise<Validation> {
   const { ctx, periods, workingDays } = await loadContext();
   const idm = await sessionIdMap(semesterId, sessions);
   const foreign = await foreignOccupancy(semesterId);
@@ -154,7 +174,9 @@ export async function validateTimetable(semesterId: string, sessions: DbSession[
     const exams = await prisma.examinationSchedule.findMany({ where: { OR: [{ semesterId }, { semesterId: null }], endsAt: { gte: sem.startDate }, startsAt: { lte: new Date(sem.endDate.getTime() + 86400000) } }, select: { id: true, title: true, startsAt: true, endsAt: true, classGroupId: true, published: true, subjectId: true } });
     const dated = await prisma.facultyUnavailability.findMany({ where: { fromDate: { not: null }, toDate: { not: null } } });
     const sOf = (s: DbSession) => { const first = pm.get(s.startPeriod), last = pm.get(s.startPeriod + s.periods - 1); return first && last ? { start: first.startTime, end: last.endTime } : null; };
-    let examN = 0; const holidayHit = new Map<string, number>(); let datedN = 0;
+    let examN = 0; const holidayHit = new Map<string, number>(); let datedN = 0; let handledN = 0; let truncated = false;
+    const excMap = new Map((timetableId ? await getExceptions(timetableId) : []).map((e) => [excKey(e), e]));
+    const overlapAuthority = await getOverlapAuthority();
     const days = new Set(workingDays ?? []);
     for (let t = sem.startDate.getTime(); t <= sem.endDate.getTime(); t += 86400000) {
       const iso = isoDate(new Date(t)); const wd = extras.get(iso)?.follows ?? weekdayOf(iso);
@@ -165,17 +187,50 @@ export async function validateTimetable(semesterId: string, sessions: DbSession[
       for (const s of todays) {
         const tm = sOf(s); if (!tm) continue;
         const a = new Date(`${iso}T${tm.start}:00`).getTime(), b = new Date(`${iso}T${tm.end}:00`).getTime();
+        const sk = excKey({ date: iso, classGroupId: s.classGroupId, subjectId: s.subjectId, kind: s.kind, dayOfWeek: s.dayOfWeek, startPeriod: s.startPeriod }); const exc = excMap.get(sk);
+        const mm = idm.meta.get(idm.toEngine.get(s.id)!)!;
         for (const ex of exams) {
           if (ex.classGroupId && ex.classGroupId !== s.classGroupId) continue;
-          if (ex.startsAt.getTime() < b && ex.endsAt.getTime() > a && examN < 200) { examN++; const m = idm.meta.get(idm.toEngine.get(s.id)!)!; warnings.push({ code: "EXAM_CLASH", severity: "WARNING", date: iso, sessionIds: [s.id], message: `${iso}: ${m.classCode} ${m.subjectCode} (${tm.start}–${tm.end}) overlaps examination "${ex.title}"${ex.published ? "" : " (unpublished)"}`, link: "/timetable/history" }); }
+          if (!(ex.startsAt.getTime() < b && ex.endsAt.getTime() > a)) continue;
+          if (exc) { handledN++; continue; }
+          if (examN >= 200) { truncated = true; continue; }
+          examN++;
+          const msg = `${iso}: ${mm.classCode} ${mm.subjectCode} (${tm.start}–${tm.end}) overlaps ${ex.published ? "published" : "unpublished"} examination "${ex.title}"`;
+          if (ex.published && !overlapAuthority) errors.push({ code: "EXAM_CLASH", severity: "ERROR", date: iso, sessionIds: [s.id], message: `${msg}. Cancel the session on this date, or record an authorising order for teaching during examinations.`, link: "/timetable/editor" });
+          else warnings.push({ code: "EXAM_CLASH", severity: "WARNING", date: iso, sessionIds: [s.id], message: `${msg}${ex.published && overlapAuthority ? ` (permitted under: ${overlapAuthority})` : ""}`, link: "/timetable/history" });
         }
-        for (const u of dated) if (u.facultyId === s.facultyId && u.fromDate! <= new Date(`${iso}T00:00:00Z`) && u.toDate! >= new Date(`${iso}T00:00:00Z`) && (u.dayOfWeek === null || u.dayOfWeek === wd) && (u.periodNo === null || (u.periodNo >= s.startPeriod && u.periodNo < s.startPeriod + s.periods)) && datedN < 200) { datedN++; warnings.push({ code: "FACULTY_DATED_UNAVAILABLE", severity: "WARNING", date: iso, sessionIds: [s.id], message: `${iso}: the teacher of ${idm.meta.get(idm.toEngine.get(s.id)!)!.classCode} ${idm.meta.get(idm.toEngine.get(s.id)!)!.subjectCode} is unavailable${u.reason ? ` (${u.reason})` : ""}` }); }
+        for (const u of dated) if (u.facultyId === s.facultyId && u.fromDate! <= new Date(`${iso}T00:00:00Z`) && u.toDate! >= new Date(`${iso}T00:00:00Z`) && (u.dayOfWeek === null || u.dayOfWeek === wd) && (u.periodNo === null || (u.periodNo >= s.startPeriod && u.periodNo < s.startPeriod + s.periods))) {
+          if (exc?.action === "CANCEL") { handledN++; continue; }
+          if (exc?.action === "SUBSTITUTE") {
+            const why = await substituteProblem(exc, s, iso, wd, sessions, foreign, dated);
+            if (why) errors.push({ code: "SUBSTITUTE_INVALID", severity: "ERROR", date: iso, sessionIds: [s.id], message: `${iso}: ${mm.classCode} ${mm.subjectCode}: ${why}` }); else handledN++;
+            continue;
+          }
+          if (datedN >= 200) { truncated = true; continue; }
+          datedN++; errors.push({ code: "FACULTY_DATED_UNAVAILABLE", severity: "ERROR", date: iso, sessionIds: [s.id], message: `${iso}: the teacher of ${mm.classCode} ${mm.subjectCode} is unavailable${u.reason ? ` (${u.reason})` : ""}. Cancel the session on this date or name a substitute.`, link: "/timetable/editor" });
+        }
       }
     }
     for (const [k, n] of holidayHit) warnings.push({ code: "HOLIDAY", severity: "INFO", message: `${k}: ${n} session(s) fall on this holiday and will not be held` });
-    if (examN >= 200) warnings.push({ code: "EXAM_CLASH_TRUNCATED", severity: "INFO", message: "More than 200 examination clashes; only the first 200 are listed" });
+    if (truncated) errors.push({ code: "CLASHES_TRUNCATED", severity: "ERROR", message: "More than 200 dated clashes (examinations or teacher absences) were found; only the first 200 are listed. Resolve these and validate again." });
+    if (handledN) warnings.push({ code: "DATED_EXCEPTIONS", severity: "INFO", message: `${handledN} dated clash(es) are handled by recorded cancellations or substitutions` });
   }
   return { errors, warnings, coverage: { required, scheduled: sessions.length, missing, noFaculty: need.noFaculty }, hardConflicts: conflicts };
+}
+
+
+async function substituteProblem(exc: TtException, s: DbSession, iso: string, wd: number, sessions: DbSession[], foreign: Awaited<ReturnType<typeof foreignOccupancy>>, dated: { facultyId: string; fromDate: Date | null; toDate: Date | null; dayOfWeek: number | null; periodNo: number | null }[]): Promise<string | null> {
+  const subId = exc.substituteFacultyId; if (!subId) return "no substitute teacher is named";
+  const f = await prisma.faculty.findUnique({ where: { id: subId }, select: { fullName: true, active: true } });
+  if (!f?.active) return "the substitute teacher is missing or inactive";
+  const e = await prisma.facultySubjectEligibility.findFirst({ where: { facultyId: subId, subjectId: s.subjectId, active: true } });
+  if (!e || !(s.kind === "THEORY" ? e.canTheory : e.canPractical)) return `${f.fullName} is not eligible for this subject`;
+  const lo = s.startPeriod, hi = s.startPeriod + s.periods - 1;
+  if (sessions.some((x) => x.id !== s.id && x.facultyId === subId && x.dayOfWeek === wd && x.startPeriod <= hi && x.startPeriod + x.periods - 1 >= lo)) return `${f.fullName} already teaches at that time`;
+  if (foreign.reqs.some((r) => r.facultyId === subId && foreign.placed.some((p) => p.id === r.id && p.day === wd && p.start <= hi && p.start + r.periods - 1 >= lo))) return `${f.fullName} teaches another published timetable at that time`;
+  const day = new Date(`${iso}T00:00:00Z`);
+  if (dated.some((u) => u.facultyId === subId && u.fromDate! <= day && u.toDate! >= day && (u.dayOfWeek === null || u.dayOfWeek === wd) && (u.periodNo === null || (u.periodNo >= lo && u.periodNo <= hi)))) return `${f.fullName} is unavailable on ${iso}`;
+  return null;
 }
 
 /** Run the solver for a semester, honouring locked sessions. */

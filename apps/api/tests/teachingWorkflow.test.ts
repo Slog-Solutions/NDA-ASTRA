@@ -39,6 +39,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.holiday.deleteMany({ where: { date: new Date("2031-01-27") } });
+  await prisma.examinationSchedule.deleteMany({ where: { title: { in: ["TT published exam", "TT exam"] } } }); await prisma.facultyUnavailability.deleteMany({ where: { reason: "Course", fromDate: { gte: new Date("2031-01-20"), lte: new Date("2031-01-26") } } });
   // keep later runs/other suites unaffected: nothing of ours stays PUBLISHED or in force
   await prisma.timetable.updateMany({ where: { semesterId }, data: { status: "DISCARDED" } });
   await prisma.facultySubjectAssignment.updateMany({ where: { classGroupId: { in: classes.map((c) => c.id) }, endedAt: null }, data: { endedAt: new Date() } });
@@ -303,7 +304,51 @@ describe("timetable", () => {
     const v = A(await ia.post(`/api/v1/timetable/timetables/${draftId}/validate`, {}), 200);
     const hasMonday = (await prisma.timetableSession.count({ where: { timetableId: draftId, classGroupId: classes[0]!.id, dayOfWeek: 1 } })) > 0;
     expect(v.warnings.some((w: any) => w.code === "EXAM_CLASH")).toBe(hasMonday);
-    expect(v.errors).toEqual([]);
+    expect(JSON.stringify(v.errors)).toBe("[]");
+    // ── strict handling: a PUBLISHED examination that overlaps a session blocks publication until handled per date ──
+    const mon = await prisma.timetableSession.findMany({ where: { timetableId: draftId, classGroupId: classes[0]!.id, dayOfWeek: 1 }, orderBy: { startPeriod: "asc" } });
+    if (mon.length) {
+      await prisma.examinationSchedule.create({ data: { examTypeId: et.id, semesterId, classGroupId: classes[0]!.id, title: "TT published exam", startsAt: new Date("2031-01-13T08:00:00"), endsAt: new Date("2031-01-13T18:00:00"), published: true } });
+      const bad = A(await ia.post(`/api/v1/timetable/timetables/${draftId}/validate`, {}), 200);
+      const clashes = bad.errors.filter((e: any) => e.code === "EXAM_CLASH" && e.date === "2031-01-13");
+      expect(clashes.length).toBe(mon.length); expect(bad.publishable).toBe(false);
+      const refused = await ia.post(`/api/v1/timetable/timetables/${draftId}/publish`, { rev: draftRev });
+      expect(refused.status).toBe(422); expect(refused.body.error.code).toBe("TIMETABLE_INVALID");
+      // editing is not blocked by dated clashes; a wrong-weekday exception is refused; a holiday date is refused
+      const wrong = await ia.post(`/api/v1/timetable/timetables/${draftId}/exceptions`, { items: [{ sessionId: mon[0]!.id, date: "2031-01-14", action: "CANCEL", reason: "wrong weekday" }] });
+      expect(wrong.status).toBe(422); expect(wrong.body.error.code).toBe("DATE_MISMATCH");
+      expect((await ra.post(`/api/v1/timetable/timetables/${draftId}/exceptions`, { items: [{ sessionId: mon[0]!.id, date: "2031-01-13", action: "CANCEL", reason: "no access" }] })).status).toBe(403);
+      const ok1 = A(await ia.post(`/api/v1/timetable/timetables/${draftId}/exceptions`, { items: mon.map((m) => ({ sessionId: m.id, date: "2031-01-13", action: "CANCEL", reason: "Class sits the published examination" })) }), 201);
+      expect(ok1.count).toBe(mon.length);
+      const good = A(await ia.post(`/api/v1/timetable/timetables/${draftId}/validate`, {}), 200);
+      if (good.errors.length) console.log("GOODERR", JSON.stringify(good.errors).slice(0, 700)); expect(good.errors.length).toBe(0); expect(good.warnings.some((w: any) => w.code === "DATED_EXCEPTIONS")).toBe(true);
+      // dated teacher absence: error until a valid substitute (or cancellation) is recorded for that single date
+      const all = await prisma.timetableSession.findMany({ where: { timetableId: draftId } });
+      const overlapping = (a: typeof all[number], b: typeof all[number]) => a.dayOfWeek === b.dayOfWeek && a.startPeriod <= b.startPeriod + b.periods - 1 && a.startPeriod + a.periods - 1 >= b.startPeriod;
+      let m1 = all[0]!, sub = faculty[0]!, busy = new Set<string>();
+      for (const cand of all.filter((x) => x.classGroupId === classes[0]!.id)) {
+        const bz = new Set(all.filter((x) => x.id !== cand.id && overlapping(x, cand)).map((x) => x.facultyId)); bz.add(cand.facultyId);
+        const free = faculty.find((f) => !bz.has(f.id));
+        if (free) { m1 = cand; sub = free; busy = bz; break; }
+      }
+      const d20 = `2031-01-${String(19 + m1.dayOfWeek).padStart(2, "0")}`; // 20 Jan 2031 is a Monday
+      await prisma.facultyUnavailability.create({ data: { facultyId: m1.facultyId, fromDate: new Date(d20), toDate: new Date(d20), dayOfWeek: m1.dayOfWeek, periodNo: m1.startPeriod, reason: "Course" } });
+      const abs = A(await ia.post(`/api/v1/timetable/timetables/${draftId}/validate`, {}), 200);
+      expect(abs.errors.some((e: any) => e.code === "FACULTY_DATED_UNAVAILABLE" && e.date === d20)).toBe(true);
+      const subItem = { sessionId: m1.id, date: d20, action: "SUBSTITUTE", substituteFacultyId: sub.id, reason: "Covering for course absence" };
+      const exSub = A(await ia.post(`/api/v1/timetable/timetables/${draftId}/exceptions`, { items: [subItem] }), 201);
+      expect(exSub.errors.filter((e: any) => e.date === d20).length).toBe(0);
+      expect((await ia.get(`/api/v1/timetable/timetables/${draftId}/exceptions`)).body.items.length).toBeGreaterThan(mon.length);
+      // a busy substitute is refused
+      const busyId = [...busy].find((x) => x !== m1.facultyId);
+      if (busyId) { const bad2 = A(await ia.post(`/api/v1/timetable/timetables/${draftId}/exceptions`, { items: [{ ...subItem, substituteFacultyId: busyId }] }), 201); expect(bad2.errors.some((e: any) => e.code === "SUBSTITUTE_INVALID")).toBe(true); A(await ia.post(`/api/v1/timetable/timetables/${draftId}/exceptions`, { items: [subItem] }), 201); }
+      // an authorising order lets published-exam overlaps through as warnings (policy is recorded, never assumed)
+      expect((await ia.put("/api/v1/timetable/exam-overlap-policy", { authority: "TT test order", reason: "policy test" })).status).toBe(200);
+      expect((await ia.get("/api/v1/timetable/exam-overlap-policy")).body.configured).toBe(true);
+      expect((await ia.put("/api/v1/timetable/exam-overlap-policy", { authority: null, reason: "reset after test" })).status).toBe(200);
+      await prisma.facultyUnavailability.deleteMany({ where: { reason: "Course", fromDate: new Date(d20) } });
+      await prisma.examinationSchedule.deleteMany({ where: { title: "TT published exam" } });
+    }
     // publishing with an outdated revision is refused
     expect((await ia.post(`/api/v1/timetable/timetables/${draftId}/publish`, { rev: draftRev - 1 })).body.error.code).toBe("STALE_DRAFT");
     // result admin cannot publish

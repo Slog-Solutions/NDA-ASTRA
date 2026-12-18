@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { asyncHandler, conflict, notFound, parse, unprocessable } from "../http.js";
+import { asyncHandler, conflict, forbidden, notFound, parse, unprocessable } from "../http.js";
 import { requireAnyPermission, requirePermission } from "../middleware/index.js";
 import { audit } from "../services/audit.js";
 import { render, type Format, MIME, FORMATS } from "../documents/render.js";
 import { DAY_NAMES, WORKING_DAYS_KEY, getWorkingDays } from "../services/teaching/data.js";
-import { EXTRA_DAYS_KEY, buildRequests, getExtraDays, isoDate, loadContext, runGeneration, validateTimetable, weekdayOf, type DbSession } from "../services/teaching/timetableService.js";
+import { EXTRA_DAYS_KEY, OVERLAP_AUTHORITY_KEY, excKey, getExceptions, getOverlapAuthority, setExceptions, type TtException, buildRequests, getExtraDays, isoDate, loadContext, runGeneration, validateTimetable, weekdayOf, type DbSession } from "../services/teaching/timetableService.js";
 
 export const timetableRouter = Router();
 const R = timetableRouter;
@@ -163,7 +163,7 @@ R.get("/overview", requireAnyPermission("teaching.view", "teaching.timetable_gen
   ]);
   const cur = draft ?? published;
   let validation = null, scheduled = 0;
-  if (cur) { const rows = dbSess(await sessionRows(cur.id)); scheduled = rows.length; validation = await validateTimetable(semesterId, rows); }
+  if (cur) { const rows = dbSess(await sessionRows(cur.id)); scheduled = rows.length; validation = await validateTimetable(semesterId, rows, cur.id); }
   const total = rd.counts.sessions;
   res.json({ semesterId, readiness: rd, published: published ? tview(published) : null, draft: draft ? tview(draft) : null, figures: { requiredSessions: total, scheduledSessions: scheduled, unscheduledSessions: validation ? validation.coverage.missing.reduce((n, m) => n + m.missingSessions, 0) : total, availableFaculty: eligFaculty.length, availableRooms: rooms, hardConflicts: validation?.errors.length ?? 0, warnings: validation?.warnings.filter((w) => w.severity === "WARNING").length ?? 0 } });
 }));
@@ -184,7 +184,7 @@ R.get("/timetables/:id", requireAnyPermission("teaching.view", "teaching.timetab
 R.post("/timetables/:id/validate", requireAnyPermission("teaching.timetable_edit", "teaching.timetable_publish", "teaching.view"), asyncHandler(async (req, res) => {
   const t = await prisma.timetable.findUnique({ where: { id: req.params.id! } });
   if (!t) throw notFound("Timetable not found");
-  const v = await validateTimetable(t.semesterId, dbSess(await sessionRows(t.id)));
+  const v = await validateTimetable(t.semesterId, dbSess(await sessionRows(t.id)), t.id);
   res.json({ timetableId: t.id, rev: rev(t), valid: v.errors.length === 0, publishable: v.errors.length === 0 && v.coverage.missing.length === 0, ...v });
 }));
 
@@ -223,7 +223,8 @@ async function loadDraft(tid: string, expectedRev: number) {
 /** Apply a candidate change in memory, validate the whole draft, and refuse if it introduces a hard conflict for the touched session. */
 async function checkCandidate(semesterId: string, sessions: DbSession[], touchedId: string) {
   const v = await validateTimetable(semesterId, sessions);
-  return v.errors.filter((e) => e.sessionIds?.includes(touchedId));
+  // dated clashes (examinations, teacher absences) are resolved through per-date exceptions and block publication, not editing
+  return v.errors.filter((e) => !e.date && e.sessionIds?.includes(touchedId));
 }
 const bump = (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], t: { id: string; params: unknown }, expected: number) => tx.timetable.updateMany({ where: { id: t.id, status: "DRAFT", params: { path: ["rev"], equals: expected } }, data: { params: { rev: expected + 1 } as never } });
 
@@ -291,6 +292,7 @@ R.post("/timetables/:id/revise", requirePermission("teaching.timetable_generate"
     const t = await tx.timetable.create({ data: { semesterId: src.semesterId, version: (last._max.version ?? 0) + 1, name: `Revision of v${src.version}`, status: "DRAFT", params: { rev: 1 } as never, createdById: req.auth!.userId, supersedesId: src.id, revisionNote: note } });
     const rows = await tx.timetableSession.findMany({ where: { timetableId: src.id } });
     for (const r of rows) await tx.timetableSession.create({ data: { timetableId: t.id, classGroupId: r.classGroupId, subjectId: r.subjectId, facultyId: r.facultyId, roomId: r.roomId, dayOfWeek: r.dayOfWeek, startPeriod: r.startPeriod, periods: r.periods, kind: r.kind, locked: r.locked } });
+    const carried = await getExceptions(src.id); if (carried.length) await setExceptions(t.id, carried, req.auth!.userId);
     await audit(req, { action: "teaching.timetable_revision_started", entityType: "Timetable", entityId: t.id, after: { supersedes: src.id }, reason: note }, tx);
     return t;
   });
@@ -308,7 +310,7 @@ R.post("/timetables/:id/publish", requirePermission("teaching.timetable_publish"
     if (!t || t.status !== "DRAFT") throw conflict(t?.status === "PUBLISHED" ? "This timetable is already published" : "Only a draft can be published", { status: t?.status }, "NOT_A_DRAFT");
     if (rev(t) !== b.rev) throw conflict("The draft was changed after you reviewed it; validate it again", { currentRev: rev(t) }, "STALE_DRAFT");
     const rows = dbSess(await tx.timetableSession.findMany({ where: { timetableId: t.id } }));
-    const v = await validateTimetable(t.semesterId, rows);
+    const v = await validateTimetable(t.semesterId, rows, t.id);
     if (v.errors.length) throw unprocessable("The timetable has hard conflicts and cannot be published", v.errors, "TIMETABLE_INVALID");
     const missing = v.coverage.missing.reduce((n, m) => n + m.missingSessions, 0);
     if (missing) throw unprocessable(`${missing} required session(s) are not scheduled. Partial timetables cannot be published (no partial-publication policy is configured).`, v.coverage.missing, "UNSCHEDULED_REMAIN");
@@ -320,6 +322,63 @@ R.post("/timetables/:id/publish", requirePermission("teaching.timetable_publish"
     return done;
   });
   res.json(tview(out));
+}));
+
+
+// ───────────────────────── Dated exceptions and examination-overlap policy ─────────────────────────
+const exceptionItem = z.object({ sessionId: id, date: z.string().date(), action: z.enum(["CANCEL", "SUBSTITUTE"]), substituteFacultyId: id.nullable().optional(), reason: z.string().trim().min(5).max(300) });
+R.get("/timetables/:id/exceptions", requireAnyPermission("teaching.view"), asyncHandler(async (req, res) => {
+  const t = await prisma.timetable.findUnique({ where: { id: req.params.id! } }); if (!t) throw notFound("Timetable not found");
+  const list = await getExceptions(t.id);
+  const facs = new Map((await prisma.faculty.findMany({ where: { id: { in: list.map((e) => e.substituteFacultyId).filter((x): x is string => !!x) } }, select: { id: true, fullName: true } })).map((f) => [f.id, f.fullName]));
+  res.json({ items: list.map((e) => ({ ...e, substituteName: e.substituteFacultyId ? facs.get(e.substituteFacultyId) ?? null : null })) });
+}));
+/** A cancellation or substitution applies to ONE date; the weekly pattern is untouched. On a published timetable this needs publication authority. */
+R.post("/timetables/:id/exceptions", requireAnyPermission("teaching.timetable_edit", "teaching.timetable_publish"), asyncHandler(async (req, res) => {
+  const b = parse(z.object({ items: z.array(exceptionItem).min(1).max(300) }), req.body);
+  const t = await prisma.timetable.findUnique({ where: { id: req.params.id! } }); if (!t) throw notFound("Timetable not found");
+  if (!["DRAFT", "PUBLISHED"].includes(t.status)) throw conflict("Exceptions can only be recorded on a draft or the current published timetable", { status: t.status }, "NOT_ACTIVE");
+  const need = t.status === "PUBLISHED" ? "teaching.timetable_publish" : "teaching.timetable_edit";
+  if (!req.auth!.permissions.has(need)) throw forbidden(`Recording an exception on a ${t.status.toLowerCase()} timetable requires ${need}`);
+  const sem = await prisma.semester.findUnique({ where: { id: t.semesterId } });
+  const sessions = await prisma.timetableSession.findMany({ where: { timetableId: t.id } }); const byId = new Map(sessions.map((s) => [s.id, s]));
+  const cur = await getExceptions(t.id); const map = new Map(cur.map((e) => [excKey(e), e]));
+  const holidays = new Set((await prisma.holiday.findMany({ select: { date: true } })).map((h) => isoDate(h.date)));
+  for (const it of b.items) {
+    const s = byId.get(it.sessionId); if (!s) throw unprocessable("A session in the request does not belong to this timetable", { sessionId: it.sessionId }, "UNKNOWN_SESSION");
+    const wd = (await getExtraDays()).find((e) => e.date === it.date)?.follows ?? weekdayOf(it.date);
+    if (wd !== s.dayOfWeek) throw unprocessable(`${it.date} is a ${DAY_NAMES[weekdayOf(it.date)]}, but this session is held on ${DAY_NAMES[s.dayOfWeek]}`, { date: it.date }, "DATE_MISMATCH");
+    if (sem?.startDate && sem?.endDate && (new Date(it.date) < sem.startDate || new Date(it.date) > sem.endDate)) throw unprocessable(`${it.date} is outside the semester`, { date: it.date }, "OUTSIDE_TERM");
+    if (holidays.has(it.date)) throw unprocessable(`${it.date} is a holiday; the session is not held anyway`, { date: it.date }, "HOLIDAY");
+    if (it.action === "SUBSTITUTE" && !it.substituteFacultyId) throw unprocessable("Name the substitute teacher", undefined, "SUBSTITUTE_REQUIRED");
+    const e: TtException = { date: it.date, classGroupId: s.classGroupId, subjectId: s.subjectId, kind: s.kind, dayOfWeek: s.dayOfWeek, startPeriod: s.startPeriod, action: it.action, substituteFacultyId: it.action === "SUBSTITUTE" ? it.substituteFacultyId ?? null : null, reason: it.reason, byId: req.auth!.userId, at: new Date().toISOString() };
+    map.set(excKey(e), e);
+  }
+  await setExceptions(t.id, [...map.values()], req.auth!.userId);
+  await audit(req, { action: "teaching.timetable_exceptions_recorded", entityType: "Timetable", entityId: t.id, after: { count: b.items.length, actions: [...new Set(b.items.map((i) => i.action))] }, reason: b.items[0]!.reason });
+  const v = await validateTimetable(t.semesterId, dbSess(sessions), t.id);
+  res.status(201).json({ count: map.size, valid: v.errors.length === 0, errors: v.errors.filter((e) => e.date) });
+}));
+R.delete("/timetables/:id/exceptions", requireAnyPermission("teaching.timetable_edit", "teaching.timetable_publish"), asyncHandler(async (req, res) => {
+  const q = parse(z.object({ sessionId: id, date: z.string().date() }), req.query);
+  const t = await prisma.timetable.findUnique({ where: { id: req.params.id! } }); if (!t) throw notFound("Timetable not found");
+  const s = await prisma.timetableSession.findFirst({ where: { id: q.sessionId, timetableId: t.id } }); if (!s) throw notFound("Session not found");
+  const k = excKey({ date: q.date, classGroupId: s.classGroupId, subjectId: s.subjectId, kind: s.kind, dayOfWeek: s.dayOfWeek, startPeriod: s.startPeriod });
+  const cur = await getExceptions(t.id); const next = cur.filter((e) => excKey(e) !== k);
+  if (next.length === cur.length) throw notFound("No exception is recorded for that session and date");
+  await setExceptions(t.id, next, req.auth!.userId);
+  await audit(req, { action: "teaching.timetable_exception_removed", entityType: "Timetable", entityId: t.id, after: { date: q.date } });
+  res.json({ count: next.length });
+}));
+
+/** Optional authority permitting teaching sessions to overlap PUBLISHED examinations. Without it, such overlaps block publication. */
+R.get("/exam-overlap-policy", requireAnyPermission("teaching.view", "teaching.calendar"), asyncHandler(async (_req, res) => { const a = await getOverlapAuthority(); res.json({ configured: a !== null, authority: a }); }));
+R.put("/exam-overlap-policy", requirePermission("teaching.calendar"), asyncHandler(async (req, res) => {
+  const b = parse(z.object({ authority: z.string().trim().min(5).max(300).nullable(), reason: z.string().trim().min(5).max(300) }), req.body);
+  const before = await getOverlapAuthority();
+  await prisma.systemSetting.upsert({ where: { key: OVERLAP_AUTHORITY_KEY }, update: { value: (b.authority ?? "") as never, updatedById: req.auth!.userId }, create: { key: OVERLAP_AUTHORITY_KEY, value: (b.authority ?? "") as never, description: "Authority permitting teaching during published examinations", updatedById: req.auth!.userId } });
+  await audit(req, { action: "teaching.exam_overlap_policy", entityType: "SystemSetting", entityId: OVERLAP_AUTHORITY_KEY, before: { authority: before }, after: { authority: b.authority }, reason: b.reason });
+  res.json({ configured: b.authority !== null, authority: b.authority });
 }));
 
 // ───────────────────────── Views and exports ─────────────────────────
@@ -337,7 +396,12 @@ R.get("/daily", requireAnyPermission("teaching.view"), asyncHandler(async (req, 
   const holiday = await prisma.holiday.findUnique({ where: { date: new Date(q.date) } });
   const extra = (await getExtraDays()).find((e) => e.date === q.date);
   const wd = extra?.follows ?? weekdayOf(q.date); const working = (await getWorkingDays())?.includes(wd) || !!extra;
-  const sessions = t && working && !holiday ? (await enriched(t)).filter((s) => s.dayOfWeek === wd) : [];
+  const excs = t ? (await getExceptions(t.id)).filter((e) => e.date === q.date) : [];
+  const facName = new Map((await prisma.faculty.findMany({ where: { id: { in: excs.map((e) => e.substituteFacultyId).filter((x): x is string => !!x) } }, select: { id: true, fullName: true } })).map((f) => [f.id, f.fullName]));
+  const sessions = (t && working && !holiday ? (await enriched(t)).filter((s) => s.dayOfWeek === wd) : []).map((s) => {
+    const e = excs.find((x) => excKey(x) === excKey({ date: q.date, classGroupId: s.classGroupId, subjectId: s.subjectId, kind: s.kind, dayOfWeek: s.dayOfWeek, startPeriod: s.startPeriod }));
+    return e ? { ...s, exception: { action: e.action, reason: e.reason, substitute: e.substituteFacultyId ? facName.get(e.substituteFacultyId) ?? null : null } } : s;
+  });
   res.json({ date: q.date, weekday: DAY_NAMES[weekdayOf(q.date)], holiday: holiday?.name ?? null, extraWorkingDay: extra?.name ?? null, working: !!working && !holiday, timetable: t ? { id: t.id, version: t.version } : null, sessions });
 }));
 

@@ -3,7 +3,7 @@ import { prisma } from "../db.js";
 import { asyncHandler, forbidden, notFound } from "../http.js";
 import { candidatePairs } from "./teachingPlan.js";
 import { DAY_NAMES, getWorkingDays } from "../services/teaching/data.js";
-import { getExtraDays, isoDate, weekdayOf } from "../services/teaching/timetableService.js";
+import { getExceptions, getExtraDays, isoDate, weekdayOf } from "../services/teaching/timetableService.js";
 
 /**
  * Cadet academic views. Everything is derived from the AUTHENTICATED cadet's own current class allocation;
@@ -61,7 +61,13 @@ portalAcademicRouter.get("/timetable", asyncHandler(async (req, res) => {
   const hol = holidays.find((h) => isoDate(h.date) === today); const ex = extras.find((e) => e.date === today);
   const twd = ex?.follows ?? weekdayOf(today);
   const todayWorking = !hol && ((wd ?? []).includes(twd) || !!ex);
-  res.json({ published: true, version: t.version, publishedAt: t.publishedAt, class: { code: classGroup.code, name: classGroup.name }, workingDays: wd, periods, today: { date: today, weekday: DAY_NAMES[weekdayOf(today)], holiday: hol?.name ?? null, sessions: todayWorking ? sessions.filter((s) => s.dayOfWeek === twd) : [] }, sessions });
+  // dated cancellations / substitutions recorded on the published timetable (this class only)
+  const excs = (await getExceptions(t.id)).filter((e) => e.classGroupId === classGroup.id && e.date >= today);
+  const subNames = new Map((await prisma.faculty.findMany({ where: { id: { in: excs.map((e) => e.substituteFacultyId).filter((x): x is string => !!x) } }, select: { id: true, fullName: true } })).map((f) => [f.id, f.fullName]));
+  const subjCode = (id2: string) => sm.get(id2)?.code ?? "";
+  const changes = excs.sort((x, y) => x.date.localeCompare(y.date)).slice(0, 30).map((e) => ({ date: e.date, subjectCode: subjCode(e.subjectId), subjectName: sm.get(e.subjectId)?.name ?? "", startTime: pm.get(e.startPeriod)?.startTime ?? null, action: e.action, substitute: e.substituteFacultyId ? subNames.get(e.substituteFacultyId) ?? null : null, reason: e.reason }));
+  const todaySessions = (todayWorking ? sessions.filter((s) => s.dayOfWeek === twd) : []).map((s) => { const e = excs.find((x) => x.date === today && x.dayOfWeek === s.dayOfWeek && x.startPeriod === s.startPeriod && sm.get(x.subjectId)?.code === s.subjectCode && x.kind === s.kind); return e ? { ...s, exception: { action: e.action, reason: e.reason, substitute: e.substituteFacultyId ? subNames.get(e.substituteFacultyId) ?? null : null } } : s; });
+  res.json({ published: true, version: t.version, publishedAt: t.publishedAt, class: { code: classGroup.code, name: classGroup.name }, workingDays: wd, periods, today: { date: today, weekday: DAY_NAMES[weekdayOf(today)], holiday: hol?.name ?? null, sessions: todaySessions }, changes, sessions });
 }));
 
 portalAcademicRouter.get("/examinations", asyncHandler(async (req, res) => {

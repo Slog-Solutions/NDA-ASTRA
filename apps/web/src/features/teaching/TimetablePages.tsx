@@ -248,11 +248,22 @@ export const EditorPage: React.FC = () => {
   const [add, setAdd] = useState<{ classCode: string; subjectCode: string; kind: string; day: string; start: string; room: string; faculty: string } | null>(null);
   const [problems, setProblems] = useState<Warn[]>([]);
   const [busy, setBusy] = useState(false);
+  const [excReason, setExcReason] = useState("");
+  const [subPick, setSubPick] = useState<Record<string, string>>({});
+  const [policy, setPolicy] = useState<{ configured: boolean; authority: string | null } | null>(null);
+  const [authText, setAuthText] = useState("");
 
   const load = useCallback(async () => { if (!cfg.semesterId) return; try { const d = await currentDraft(cfg.semesterId); setTt(d); setSel(null); if (d) setVal({ ...(await api<Validation>(`/api/v1/timetable/timetables/${d.id}/validate`, "POST")) }); else setVal(null); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } }, [cfg.semesterId]);
   useEffect(() => { setTt(undefined); void load(); }, [load]);
   useEffect(() => { listFaculty().then(setFaculty).catch(() => undefined); api<{ items: typeof elig }>("/api/v1/teaching/eligibility").then((r) => setElig(r.items.filter((e) => e.active))).catch(() => undefined); }, []);
 
+  useEffect(() => { api<{ configured: boolean; authority: string | null }>("/api/v1/timetable/exam-overlap-policy").then(setPolicy).catch(() => setPolicy(null)); }, []);
+  const recordExc = async (items: { sessionId: string; date: string; action: "CANCEL" | "SUBSTITUTE"; substituteFacultyId?: string; reason: string }[], okText: string) => {
+    if (!tt) return; setBusy(true); setMsg(null);
+    try { await api(`/api/v1/timetable/timetables/${tt.id}/exceptions`, "POST", { items }); setMsg({ kind: "ok", text: okText }); await load(); }
+    catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } finally { setBusy(false); }
+  };
+  const saveAuthority = async () => { try { const r2 = await api<{ configured: boolean; authority: string | null }>("/api/v1/timetable/exam-overlap-policy", "PUT", { authority: authText.trim() || null, reason: "Recorded from the timetable editor" }); setPolicy(r2); setAuthText(""); setMsg({ kind: "ok", text: r2.configured ? "Authority recorded: overlaps with published examinations are now reported as warnings." : "Authority removed: overlaps with published examinations block publication." }); await load(); } catch (e) { setMsg({ kind: "err", text: errorMessage(e) }); } };
   const conflictIds = useMemo(() => new Set((val?.errors ?? []).flatMap((e) => e.sessionIds ?? [])), [val]);
   const refreshAfterEdit = async (rev: number) => { if (!tt) return; const d = await api<TtFull>(`/api/v1/timetable/timetables/${tt.id}`); setTt({ ...d, rev }); setVal(await api<Validation>(`/api/v1/timetable/timetables/${tt.id}/validate`, "POST")); setSel((s) => d.sessions.find((x) => x.id === s?.id) ?? null); };
   const edit = async (sessionId: string, patch: Record<string, unknown>, okText?: string) => {
@@ -296,11 +307,11 @@ export const EditorPage: React.FC = () => {
         <>
           <div className="flex flex-wrap gap-3"><Stat label="Draft" value={`v${tt.version}`} sub={tt.revisionNote ? `revision: ${tt.revisionNote}` : undefined} /><Stat label="Sessions" value={tt.sessions.length} /><Stat label="Unscheduled" value={val?.coverage.missing.reduce((n, m) => n + m.missingSessions, 0) ?? "—"} tone={val?.coverage.missing.length ? "warn" : "good"} /><Stat label="Hard conflicts" value={val?.errors.length ?? "—"} tone={val?.errors.length ? "bad" : "good"} /><Stat label="Warnings" value={val?.warnings.filter((w) => w.severity === "WARNING").length ?? "—"} tone={val?.warnings.some((w) => w.severity === "WARNING") ? "warn" : "good"} /></div>
           <ViewBar sessions={tt.sessions} value={view} onChange={setView} extra={<span className="text-[12px] text-[#6B5B51]">Drag a session onto another slot, or select it and use the form on the right.</span>} />
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4">
+          <div className="grid grid-cols-1 2xl:grid-cols-[1fr_340px] gap-4">
             <TimetableGrid sessions={shown} periods={tt.periods} days={days} dayNames={tt.dayNames} mode={view.mode} selectedId={sel?.id} conflictIds={conflictIds} onSelect={setSel} onDropSession={(id, d, p) => { const s = tt.sessions.find((x) => x.id === id); if (s) void edit(id, { dayOfWeek: d, startPeriod: p }, `${s.subjectCode} moved`); }} />
-            <aside className="space-y-3" aria-label="Session details">
+            <aside aria-label="Session details" className={`space-y-3 fixed top-0 right-0 bottom-0 z-40 w-[360px] max-w-full overflow-y-auto bg-[#FAF6EE] p-3 shadow-2xl border-l border-[#E8DEC8] 2xl:static 2xl:z-auto 2xl:w-auto 2xl:overflow-visible 2xl:shadow-none 2xl:border-0 2xl:bg-transparent 2xl:p-0 ${sel ? "" : "hidden 2xl:block"}`}>
               <section className={`${card} p-3 space-y-2`}>
-                <h2 className="font-serif font-bold text-[#3D0D19]">{sel ? "Edit session" : "Select a session"}</h2>
+                <div className="flex items-center justify-between"><h2 className="font-serif font-bold text-[#3D0D19]">{sel ? "Edit session" : "Select a session"}</h2>{sel && <button type="button" className={`${ghost} 2xl:hidden`} onClick={() => setSel(null)} aria-label="Hide details panel">Hide panel</button>}</div>
                 {!sel ? <p className="text-[12.5px] text-[#6B5B51]">Select a session in the grid to change its day, period, room, instructor or fixed status.</p> : (
                   <>
                     <p className="text-[13px]"><strong>{sel.subjectCode}</strong> {sel.subjectName} · {sel.kind === "PRACTICAL" ? "Practical" : "Theory"} · class {sel.classCode}</p>
@@ -315,14 +326,41 @@ export const EditorPage: React.FC = () => {
                     <button type="button" className={ghost} onClick={() => void remove(sel)}>Remove from draft</button>
                   </>)}
               </section>
-              {(val?.coverage.missing.length ?? 0) > 0 && (
-                <section className={`${card} p-3`} aria-label="Unscheduled"><h2 className="font-serif font-bold text-[#3D0D19] mb-1">Unscheduled ({val!.coverage.missing.length})</h2>
-                  <ul className="text-[12.5px] space-y-1 max-h-48 overflow-y-auto">{val!.coverage.missing.map((m, i) => <li key={i} className="flex items-center justify-between gap-2"><span>{m.classCode} {m.subjectCode} {m.kind.toLowerCase()} ×{m.missingSessions}</span><button type="button" className={ghost} onClick={() => setAdd({ classCode: m.classCode, subjectCode: m.subjectCode, kind: m.kind, day: String(days[0] ?? 1), start: String(periodNos[0] ?? 1), room: "", faculty: "" })}>Place…</button></li>)}</ul></section>)}
             </aside>
           </div>
+          {(val?.coverage.missing.length ?? 0) > 0 && (
+                <section className={`${card} p-3`} aria-label="Unscheduled"><h2 className="font-serif font-bold text-[#3D0D19] mb-1">Unscheduled ({val!.coverage.missing.length})</h2>
+                  <ul className="text-[12.5px] space-y-1 max-h-48 overflow-y-auto">{val!.coverage.missing.map((m, i) => <li key={i} className="flex items-center justify-between gap-2"><span>{m.classCode} {m.subjectCode} {m.kind.toLowerCase()} ×{m.missingSessions}</span><button type="button" className={ghost} onClick={() => setAdd({ classCode: m.classCode, subjectCode: m.subjectCode, kind: m.kind, day: String(days[0] ?? 1), start: String(periodNos[0] ?? 1), room: "", faculty: "" })}>Place…</button></li>)}</ul></section>)}
+
           {val && (val.errors.length > 0 || val.warnings.length > 0) && (
-            <section className={`${card} p-4`} aria-label="Conflicts and warnings"><h2 className="font-serif font-bold text-[#3D0D19] mb-2">Validation</h2>
-              <ul className="text-[13px] space-y-1 max-h-72 overflow-y-auto">{val.errors.map((e, i) => <li key={`e${i}`} className="text-red-800">● {e.message}</li>)}{val.warnings.map((w, i) => <li key={`w${i}`} className={w.severity === "INFO" ? "text-[#6B5B51]" : "text-amber-900"}>{w.severity === "INFO" ? "ℹ " : "○ "}{w.message}{w.link && <> — <Link className="underline" to={w.link}>open</Link></>}</li>)}</ul></section>)}
+            <section className={`${card} p-4 space-y-3`} aria-label="Conflicts and warnings"><h2 className="font-serif font-bold text-[#3D0D19]">Validation</h2>
+              {val.errors.some((e) => e.date) && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-[12.5px] space-y-2" aria-label="Resolve dated clashes">
+                  <p><strong>Dated clashes</strong> (a published examination or a teacher's absence on a specific date) block publication. Resolve each for that date only — the weekly pattern is not changed.</p>
+                  <input aria-label="Reason for the exception" className={`${input} w-full`} placeholder="Reason recorded with the exception (min 5 characters), e.g. Mid-term examination" value={excReason} onChange={(e) => setExcReason(e.target.value)} />
+                  <button type="button" className={ghost} disabled={busy || excReason.trim().length < 5} onClick={() => void recordExc(val.errors.filter((e) => e.code === "EXAM_CLASH" && e.date && e.sessionIds?.[0]).map((e) => ({ sessionId: e.sessionIds![0]!, date: e.date!, action: "CANCEL" as const, reason: excReason.trim() })), "Clashing sessions cancelled for their dates")} >Cancel every session that clashes with a published examination</button>
+                </div>)}
+              <ul className="text-[13px] space-y-1 max-h-72 overflow-y-auto">
+                {val.errors.map((e, i) => {
+                  const sid = e.sessionIds?.[0]; const ses = tt.sessions.find((x) => x.id === sid); const key = `${sid}|${e.date}`;
+                  return (
+                    <li key={`e${i}`} className="text-red-800">● {e.message}
+                      {e.date && sid && ses && (e.code === "EXAM_CLASH" || e.code === "FACULTY_DATED_UNAVAILABLE" || e.code === "SUBSTITUTE_INVALID") && (
+                        <span className="ml-2 inline-flex flex-wrap items-center gap-1 align-middle">
+                          <button type="button" className={ghost} disabled={busy || excReason.trim().length < 5} title="Enter a reason above first" onClick={() => void recordExc([{ sessionId: sid, date: e.date!, action: "CANCEL", reason: excReason.trim() }], `Session cancelled on ${e.date}`)}>Cancel on {e.date}</button>
+                          {e.code !== "EXAM_CLASH" && (<>
+                            <select aria-label={`Substitute for ${e.date}`} className={input} value={subPick[key] ?? ""} onChange={(ev) => setSubPick({ ...subPick, [key]: ev.target.value })}><option value="">Substitute…</option>{facOptions(ses).filter((f) => f !== ses.facultyId).map((f) => <option key={f} value={f}>{facName.get(f) ?? f}</option>)}</select>
+                            <button type="button" className={ghost} disabled={busy || !subPick[key] || excReason.trim().length < 5} onClick={() => void recordExc([{ sessionId: sid, date: e.date!, action: "SUBSTITUTE", substituteFacultyId: subPick[key]!, reason: excReason.trim() }], `Substitute recorded for ${e.date}`)}>Use substitute</button></>)}
+                        </span>)}
+                    </li>);
+                })}
+                {val.warnings.map((w, i) => <li key={`w${i}`} className={w.severity === "INFO" ? "text-[#6B5B51]" : "text-amber-900"}>{w.severity === "INFO" ? "ℹ " : "○ "}{w.message}{w.link && <> — <Link className="underline" to={w.link}>open</Link></>}</li>)}
+              </ul>
+              <details className="text-[12.5px]"><summary className="cursor-pointer font-semibold">Teaching during published examinations — authority</summary>
+                <p className="mt-1">{policy?.configured ? <>Overlaps are permitted as warnings under: <strong>{policy.authority}</strong>.</> : "No authority is recorded, so a session overlapping a published examination blocks publication unless it is cancelled for that date."}</p>
+                <div className="flex gap-2 mt-1"><input aria-label="Examination-overlap authority" className={`${input} flex-1`} placeholder="NDA order / reference that permits it (leave empty to remove)" value={authText} onChange={(e) => setAuthText(e.target.value)} /><button type="button" className={ghost} onClick={() => void saveAuthority()}>Save</button></div></details>
+            </section>
+          )}
         </>)}
       {publish && tt && (
         <Overlay title="Publish timetable" subtitle={`Version ${tt.version}`} onClose={() => setPublish(false)}>
