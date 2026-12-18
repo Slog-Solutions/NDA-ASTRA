@@ -27,6 +27,11 @@ export interface MasterOption {
   code?: string;
   name?: string;
   label?: string;
+  /** mappings returned by the masters API (used to keep the scope selectors mutually consistent) */
+  streamId?: string | null;
+  courseId?: string | null;
+  semesterId?: string | null;
+  academicYearId?: string | null;
 }
 
 export interface ResultsMasterOptions {
@@ -69,29 +74,30 @@ export async function fetchResultsKpiStats(): Promise<ResultsKpiStats> {
 }
 
 export async function fetchCompilationBatches(): Promise<CompilationBatch[]> {
-  const res = await apiRequest<{ items?: any[] }>("/api/v1/results?page=1&pageSize=100");
+  const res = await apiRequest<{ items?: any[] }>("/api/v1/results?page=1&pageSize=200");
   return (res.items ?? []).map((r) => ({
     id: r.id,
     batchCode: r.scopeLabel || r.scopeKey || r.id,
     // the run carries scopeLabel (human readable); raw ids are never shown as labels
-    academicYear: "",
+    academicYear: r.scope?.academicYear ?? "",
     course: r.scopeLabel || "",
-    stream: "",
-    semester: "",
+    stream: r.scope?.stream ?? "",
+    semester: r.scope?.semester ?? "",
     lifecycleState: STATE_MAP[r.state] ?? "Draft",
-    policyCode: r.allPoliciesConfirmed ? "CONFIRMED" : "UNCONFIRMED / PREVIEW",
+    policyCode: `${r.policyLabel ?? "Policy not recorded"}${r.allPoliciesConfirmed ? "" : " — NOT CONFIRMED (preview)"}`,
+    scope: r.scope, policyLabel: r.policyLabel, chainPosition: r.chainPosition, version: r.version,
     totalCadets: r.stats?.cadets ?? null,
     passedCount: r.stats?.passed ?? null,
     failedCount: r.stats?.failed ?? null,
     withheldCount: r.stats?.withheld ?? null,
     averageSgpa: r.stats?.averageSgpa ?? null,
     highestSgpa: r.stats?.highestSgpa ?? null,
-    compiledAt: r.startedAtIst || (r.startedAt ? new Date(r.startedAt).toLocaleString() : "—"),
+    compiledAt: r.startedAtIst || "—",
     compiledBy: r.startedByName ?? "—",
     rawState: r.state,
     startedById: r.startedById ?? null,
     isPublished: r.state === "PUBLISHED",
-    publishedAt: r.finishedAtIst || (r.finishedAt ? new Date(r.finishedAt).toLocaleString() : undefined),
+    publishedAt: r.finishedAtIst || undefined,
   }));
 }
 
@@ -103,7 +109,7 @@ export async function fetchGradingPolicies(): Promise<GradingPolicy[]> {
     name: v.policy?.name ?? "Unnamed Policy",
     version: `v${v.version}`,
     status: v.status === "CONFIRMED" ? "Confirmed" : v.status === "RETIRED" ? "Retired" : "Draft",
-    approvedBy: v.confirmedById ? `Confirmed (${v.confirmedAt ? new Date(v.confirmedAt).toLocaleDateString() : ""})` : undefined,
+    approvedBy: v.confirmedById ? "Confirmed" : undefined,
     approvedDate: v.confirmedAt ?? undefined,
     passingGrade: ([...(v.bands ?? [])].filter((b: any) => b.isPass).sort((a: any, b: any) => Number(a.minPercent) - Number(b.minPercent))[0] as any)?.grade ?? "—",
     roundingRule:

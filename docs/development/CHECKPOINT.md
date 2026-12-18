@@ -69,3 +69,11 @@ Verified in a real browser (Playwright/Chrome) on isolated databases only (`nda_
 - Role crawl at 1366×768: Result Admin denied from all academic/teaching/admin paths; Instructor Admin denied result paths.
 - **Still open:** allotment rule confirm/revise/commit/manual-reassignment browser run; curriculum compare/discard completeness; Hindi in PDF/DOCX/XLSX visual inspection for edits; reports gaps (battalion/school/state/Hindi lists, faculty workload, Grade Register, Best-5/ADBD/migration certificate infra); Advisory Board/annexure/withholding/amendment UIs; historical-migration tooling and external adapters (NDA inputs needed); Certificate Key and Torch List remain blocked by NDA policy.
 - **Credential reminder:** `admin` still uses the retired demo password — the owner must change it; nothing was reset by me.
+
+
+## Result review chain closeout (19 Dec 2026)
+- Implemented the enforced verification → Principal → DCCI → publication chain (see `docs/backend/RESULT_REVIEW_CHAIN.md`): API `POST /results/:id/stages`, chain/timeline/cadet/subject/grade-sheet/summary endpoints, `USE_REVIEW_STAGES`, `REVIEW_CHAIN_INCOMPLETE`, `SCOPE_MISMATCH`.
+- Web: Result Batch workspace (`/results/batch/:runId`), grouped metrics, filterable/paginated Results Overview, dependent Compile scope selects with NOT CHECKED readiness, publication confirmation, moderation empty-state wording.
+- Verified: API suite (269 tests incl. 7 new), web 22, permissions 4, academic-domain 31, tsc, `vite build`, browser UAT on `nda_erms_e2e9_test` (23/23).
+- Not done / open: Result Access Keys page redesign (file currently being edited by another agent), reconciliation workflow for ENROLLMENT_MISSING / NO_FACULTY_ASSIGNMENT, withheld/amendment management UI, Compilation History snapshot drill-down, grading-policy band editor completeness review, responsive 390×844 pass, key-issuance bulk semantics. Classification: backend verified; frontend partially pending.
+- Live `nda_erms` was not modified (no migration, no writes).

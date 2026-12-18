@@ -27,8 +27,9 @@ export const instDate = z.preprocess((v) => {
   return v;
 }, z.date({ invalid_type_error: "Invalid date/time" }).refine((d) => !Number.isNaN(d.getTime()), "Invalid date/time"));
 
-const fmt = new Intl.DateTimeFormat("en-IN", { timeZone: INSTITUTION_TZ, dateStyle: "medium", timeStyle: "short", hour12: false });
-export const formatIst = (d: Date | string | null | undefined): string | null => (d ? `${fmt.format(new Date(d))} IST` : null);
+/** One display format everywhere: "18 Dec 2026, 21:53:19 IST" (Asia/Kolkata, 24-hour, seconds included). */
+const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: INSTITUTION_TZ, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+export const formatIst = (d: Date | string | null | undefined): string | null => (d ? `${fmt.format(new Date(d)).replace(" at ", ", ")} IST` : null);
 
 /** Adds `<key>Ist` display strings next to UTC instants so UIs never guess the zone. */
 export function withIst<T extends Record<string, any>>(o: T, keys: string[]): T & Record<string, string | null> {

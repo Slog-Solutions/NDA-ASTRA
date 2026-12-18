@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
-import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, PW, type Fixture } from "./helpers.js";
+import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, PW, type Fixture, approveViaChain } from "./helpers.js";
 
 /**
  * Record-level scope and privilege regression. Proves that data outside a user's assigned scope is not reachable through
@@ -31,7 +31,7 @@ beforeAll(async () => {
   const pv = await prisma.policyVersion.create({ data: { policyId: pol.id, version: 1, status: "CONFIRMED", confirmedBy: "itest", bands: { create: [{ grade: "P", minPercent: 40, gradePoint: 2, isPass: true }, { grade: "F", minPercent: 0, gradePoint: 0, isPass: false }] } } });
   runId = (await admin.post(`${api}/results`, { classGroupId: fx.cls.id, semesterId: fx.semester.id, policyVersionId: pv.id, idempotencyKey: `sec-${fx.t}-0001` })).body.run.id;
   await admin.post(`${api}/results/${runId}/advance`, { to: "UNDER_REVIEW" });
-  await principal.post(`${api}/results/${runId}/advance`, { to: "APPROVED" });
+  await approveViaChain(`${runId}`);
   await admin.post(`${api}/results/${runId}/advance`, { to: "PUBLISHED" });
   cad0 = await cadetSession(admin, fx.cadets[0]!.id);
   cad1 = await cadetSession(admin, fx.cadets[1]!.id);

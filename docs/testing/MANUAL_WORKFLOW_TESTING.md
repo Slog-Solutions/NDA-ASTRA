@@ -104,3 +104,11 @@ Known limitations to expect (not bugs): Certificate Key signing is blocked (501)
 - Confirm new routes are live (they must answer **401**, not 404, without a session): `moderation/policy`, `annexures`, `faculty/import/spec`, `results/corrections`.
 - Production-style run: `pnpm build` then `pnpm --filter @nda/api start`.
 - Demo stack on a separate database/ports (never touches your data): `pnpm dev:demo` (API :4100, web :5174).
+
+
+## Result review chain closeout (19 Dec 2026)
+- Implemented the enforced verification → Principal → DCCI → publication chain (see `docs/backend/RESULT_REVIEW_CHAIN.md`): API `POST /results/:id/stages`, chain/timeline/cadet/subject/grade-sheet/summary endpoints, `USE_REVIEW_STAGES`, `REVIEW_CHAIN_INCOMPLETE`, `SCOPE_MISMATCH`.
+- Web: Result Batch workspace (`/results/batch/:runId`), grouped metrics, filterable/paginated Results Overview, dependent Compile scope selects with NOT CHECKED readiness, publication confirmation, moderation empty-state wording.
+- Verified: API suite (269 tests incl. 7 new), web 22, permissions 4, academic-domain 31, tsc, `vite build`, browser UAT on `nda_erms_e2e9_test` (23/23).
+- Not done / open: Result Access Keys page redesign (file currently being edited by another agent), reconciliation workflow for ENROLLMENT_MISSING / NO_FACULTY_ASSIGNMENT, withheld/amendment management UI, Compilation History snapshot drill-down, grading-policy band editor completeness review, responsive 390×844 pass, key-issuance bulk semantics. Classification: backend verified; frontend partially pending.
+- Live `nda_erms` was not modified (no migration, no writes).

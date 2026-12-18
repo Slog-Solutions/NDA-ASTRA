@@ -17,6 +17,7 @@ import { FacultyManagementPage } from "./pages/FacultyManagementPage";
 import { ExaminationsManagementPage } from "./pages/ExaminationsManagementPage";
 import { MarksManagementPage } from "./pages/MarksManagementPage";
 import { ResultsGradingPage } from "./pages/ResultsGradingPage";
+import ResultBatchWorkspace from "./features/results/pages/ResultBatchWorkspace";
 import { ModerationApprovalPage } from "./pages/ModerationApprovalPage";
 import { ReportsAnalyticsPage } from "./pages/ReportsAnalyticsPage";
 import { DocumentsRegistersPage } from "./pages/DocumentsRegistersPage";
@@ -217,6 +218,14 @@ export const App: React.FC = () => {
             element={
               <ProtectedRoute anyPermissions={["results.review", "results.compile", "grading.read"]}>
                 <ResultsGradingPage initialTab="overview" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/results/batch/:runId"
+            element={
+              <ProtectedRoute anyPermissions={["results.review", "results.compile"]}>
+                <ResultBatchWorkspace />
               </ProtectedRoute>
             }
           />

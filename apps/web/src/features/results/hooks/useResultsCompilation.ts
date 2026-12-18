@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { errorMessage } from "../../../lib/api";
+import { fetchResultsSummary, type ResultsSummary } from "../services/review.service";
 import {
   ResultsTabType,
   ResultsKpiStats,
@@ -29,6 +30,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
   }, [initialTab]);
   // null = not loaded / unavailable (distinct from a real zero)
   const [stats, setStats] = useState<ResultsKpiStats | null>(null);
+  const [summary, setSummary] = useState<ResultsSummary | null>(null);
   const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
   const [batches, setBatches] = useState<CompilationBatch[]>([]);
   const [policies, setPolicies] = useState<GradingPolicy[]>([]);
@@ -64,12 +66,13 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     setLoadError(null);
     // Each section is loaded and reported independently: a failed section is shown as unavailable,
     // never replaced by empty or zero data.
-    const [sR, bR, pR, dR, mR] = await Promise.allSettled([
+    const [sR, bR, pR, dR, mR, smR] = await Promise.allSettled([
       fetchResultsKpiStats(),
       fetchCompilationBatches(),
       fetchGradingPolicies(),
       fetchReconciliationDiscrepancies(),
       fetchResultsMasterOptions(),
+      fetchResultsSummary(),
     ]);
     const errs: Record<string, string> = {};
     const take = <T,>(key: string, r: PromiseSettledResult<T>): T | null => {
@@ -82,6 +85,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     const pData = take("policies", pR);
     const dData = take("discrepancies", dR);
     const mData = take("masters", mR);
+    setSummary(take("summary", smR));
     setStats(sData);
     if (bData) setBatches(bData);
     if (pData) setPolicies(pData);
@@ -91,16 +95,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     if (Object.keys(errs).length > 0) setLoadError(`Some sections failed to load: ${Object.keys(errs).join(", ")}.`);
 
     if (pData?.[0] && !selectedPolicyId) setSelectedPolicyId(pData[0].id);
-    if (mData?.academicYears[0] && !scope.academicYear) {
-      setScope((prev) => ({
-        ...prev,
-        academicYear: mData.academicYears[0]?.id ?? "",
-        course: mData.courses[0]?.id ?? "",
-        stream: mData.streams[0]?.id ?? "",
-        semester: mData.semesters[0]?.id ?? "",
-      }));
-    }
-  }, [selectedPolicyId, scope.academicYear]);
+  }, [selectedPolicyId]);
 
   useEffect(() => {
     void loadData();
@@ -108,7 +103,11 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
 
   // Run real validation whenever scope or policy changes (if any scope value is selected)
   useEffect(() => {
-    if (!scope.academicYear && !scope.course && !scope.semester) return;
+    if (!scope.academicYear && !scope.course && !scope.stream && !scope.semester && !scope.classGroup) {
+      setReadinessItems([{ key: "not-checked", label: "Readiness not checked", status: "NOT_CHECKED", message: "Select at least a class, or a course / semester, to check readiness. No check has been run yet." }]);
+      return;
+    }
+    setReadinessItems([{ key: "checking", label: "Checking readiness…", status: "NOT_CHECKED", message: "The pre-compilation checks are running." }]);
     let cancelled = false;
     validateCompilationScope({
       academicYearId: scope.academicYear || undefined,
@@ -126,9 +125,9 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
           setReadinessItems([
             {
               key: "validation-error",
-              label: "Validation Check Failed",
-              status: "BLOCKED",
-              message: errorMessage(err),
+              label: "Readiness could not be checked",
+              status: "NOT_CHECKED",
+              message: `${errorMessage(err)} — this is not a pass. Resolve the problem and check again.`,
             },
           ]);
         }
@@ -139,7 +138,30 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
   }, [scope.academicYear, scope.course, scope.stream, scope.semester, scope.classGroup, selectedPolicyId]);
 
   const handleScopeChange = (key: keyof AcademicScopeSelection, value: string) => {
-    setScope((prev) => ({ ...prev, [key]: value }));
+    setScope((prev) => {
+      const next = { ...prev, [key]: value };
+      const { courses, semesters, classes } = masterOptions;
+      const course = courses.find((c) => c.id === next.course);
+      const sem = semesters.find((x) => x.id === next.semester);
+      const cls = classes.find((c) => c.id === next.classGroup);
+      if (key === "classGroup" && cls) {
+        // a class determines its course, stream, semester and year: fill them from the real mappings
+        const cc = courses.find((c) => c.id === cls.courseId);
+        next.course = cls.courseId ?? next.course;
+        next.stream = cc?.streamId ?? next.stream;
+        if (cls.semesterId) { next.semester = cls.semesterId; next.academicYear = semesters.find((x) => x.id === cls.semesterId)?.academicYearId ?? next.academicYear; }
+        return next;
+      }
+      // changing an upstream selector clears every downstream selection that no longer fits
+      if (key === "academicYear" && sem && next.academicYear && sem.academicYearId !== next.academicYear) next.semester = "";
+      if (key === "stream" && course && next.stream && course.streamId !== next.stream) next.course = "";
+      const c2 = courses.find((c) => c.id === next.course);
+      const s2 = semesters.find((x) => x.id === next.semester);
+      if (next.course && next.stream && c2 && c2.streamId !== next.stream) next.stream = "";
+      const k2 = classes.find((c) => c.id === next.classGroup);
+      if (k2 && ((next.course && k2.courseId !== next.course) || (next.semester && k2.semesterId && k2.semesterId !== next.semester) || (next.stream && courses.find((c) => c.id === k2.courseId)?.streamId !== next.stream) || (next.academicYear && s2 && s2.academicYearId !== next.academicYear))) next.classGroup = "";
+      return next;
+    });
   };
 
   const handleRunCompilation = async () => {
@@ -177,6 +199,7 @@ export function useResultsCompilation(initialTab: ResultsTabType = "overview") {
     activeTab,
     setActiveTab,
     stats,
+    summary,
     batches,
     policies,
     discrepancies,

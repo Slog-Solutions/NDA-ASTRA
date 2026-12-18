@@ -5,7 +5,7 @@ import { acquireWriteGuard } from "../src/policies/marks.js";
 import { recoverInterruptedRuns } from "../src/services/resultEngine/compile.js";
 import { syncRbac } from "../src/services/rbac.js";
 import { formatIst, parseInstitutional } from "../src/utils/time.js";
-import { app, bootRbac, cadetPortalLogin, login, makeFixture, makeUser, tag, type Fixture } from "./helpers.js";
+import { app, bootRbac, cadetPortalLogin, login, makeFixture, makeUser, tag, type Fixture, approveViaChain } from "./helpers.js";
 
 type S = Awaited<ReturnType<typeof login>>;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -74,7 +74,7 @@ describe("examination management", () => {
     const am = await r.exam.post(`/api/v1/examinations/assessments/${r.f.assessment.id}/amendments`, { maxMarks: 60, reason: "Board revised the paper total" });
     expect(am.body.staleRuns.map((x: any) => x.id)).toContain(runIdOf(run));
     expect((await r.admin.post(`/api/v1/results/${runIdOf(run)}/advance`, { to: "UNDER_REVIEW" })).status).toBe(200);
-    expect((await r.principal.post(`/api/v1/results/${runIdOf(run)}/advance`, { to: "APPROVED" })).body.error.code).toBe("STALE_RESULT_RUN");
+    expect((await approveViaChain(`${runIdOf(run)}`)).body.error.code).toBe("STALE_RESULT_RUN");
   });
 
   it("each assessment resolves to year → course → stream → semester; list filters work", async () => {
@@ -601,7 +601,7 @@ describe("review, moderation-ready records and approval gates", () => {
     expect(el.snapshotHash).toMatch(/^[0-9a-f]{64}$/);
     expect(el.policies[0].id).toBe(r.pv.id);
     // approve (principal ≠ compiler)
-    expect((await adv(r.principal, "APPROVED")).status).toBe(200);
+    expect((await approveViaChain(id)).status).toBe(200);
     const tr = (await r.principal.get(`/api/v1/results/${id}/transitions`)).body.items;
     expect(tr.map((t: any) => t.toState)).toEqual(["VALIDATING", "COMPILING", "COMPILED", "UNDER_REVIEW", "APPROVED"]);
     expect(tr[4]).toMatchObject({ actorId: expect.any(String), approvalRef: expect.any(String), resultVersion: 1 });
@@ -612,7 +612,7 @@ describe("review, moderation-ready records and approval gates", () => {
     const r = await ready({ absentFirst: true });
     const id = runIdOf(await compile(r));
     await r.admin.post(`/api/v1/results/${id}/advance`, { to: "UNDER_REVIEW" });
-    const res = await r.principal.post(`/api/v1/results/${id}/advance`, { to: "APPROVED" });
+    const res = await approveViaChain(`${id}`);
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe("BLOCKING_ISSUES");
     expect(res.body.error.details.blocking.map((b: any) => b.code)).toContain("ABSENCE_UNRESOLVED");
@@ -624,11 +624,11 @@ describe("review, moderation-ready records and approval gates", () => {
     await r.admin.post(`/api/v1/results/${first}/advance`, { to: "UNDER_REVIEW" });
     const entry = await prisma.marksEntry.findFirstOrThrow({ where: { assessmentId: r.f.assessment.id, cadetId: r.f.cadets[0]!.id } });
     expect((await r.admin.post("/api/v1/marks/corrections", { marksEntryId: entry.id, newMarks: 41, reason: "Re-check found a missed mark" })).status).toBe(201);
-    const stale = await r.principal.post(`/api/v1/results/${first}/advance`, { to: "APPROVED" });
+    const stale = await approveViaChain(`${first}`);
     expect(stale.body.error.code).toBe("STALE_RESULT_RUN");
     const second = runIdOf(await compile(r, { replaceRunId: first }));
     await r.admin.post(`/api/v1/results/${second}/advance`, { to: "UNDER_REVIEW" });
-    expect((await r.principal.post(`/api/v1/results/${second}/advance`, { to: "APPROVED" })).status).toBe(200);
+    expect((await approveViaChain(`${second}`)).status).toBe(200);
     expect(Number((await prisma.subjectResult.findFirstOrThrow({ where: { runId: second, cadetId: r.f.cadets[0]!.id } })).percent)).toBe(82); // 41/50
   });
 
@@ -638,12 +638,12 @@ describe("review, moderation-ready records and approval gates", () => {
     await r.admin.post(`/api/v1/results/${id}/advance`, { to: "UNDER_REVIEW" });
     await prisma.systemSetting.update({ where: { key: "results.moderation_required" }, data: { value: true } });
     try {
-      expect((await r.principal.post(`/api/v1/results/${id}/advance`, { to: "APPROVED" })).body.error.code).toBe("MODERATION_REQUIRED");
+      expect((await approveViaChain(`${id}`)).body.error.code).toBe("MODERATION_REQUIRED");
       const m = await r.admin.post("/api/v1/moderation/requests", { runId: id, rationale: "Required moderation before approval" });
       expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id } })).state).toBe("MODERATION_PENDING");
-      expect((await r.principal.post(`/api/v1/results/${id}/advance`, { to: "APPROVED" })).body.error.code).toBe("ILLEGAL_TRANSITION");
+      expect((await approveViaChain(`${id}`)).body.error.code).toBe("ILLEGAL_TRANSITION");
       expect((await r.principal.post(`/api/v1/moderation/requests/${m.body.id}/decide`, { decision: "NO_CHANGE", detail: "No adjustment required" })).status).toBe(200);
-      expect((await r.principal.post(`/api/v1/results/${id}/advance`, { to: "APPROVED" })).status).toBe(200);
+      expect((await approveViaChain(`${id}`)).status).toBe(200);
     } finally { await prisma.systemSetting.update({ where: { key: "results.moderation_required" }, data: { value: false } }); }
   });
 
@@ -662,7 +662,7 @@ describe("publication keeps history", () => {
     const r = await ready();
     const v1 = runIdOf(await compile(r));
     await r.admin.post(`/api/v1/results/${v1}/advance`, { to: "UNDER_REVIEW" });
-    await r.principal.post(`/api/v1/results/${v1}/advance`, { to: "APPROVED" });
+    await approveViaChain(`${v1}`);
     expect((await r.admin.post(`/api/v1/results/${v1}/advance`, { to: "PUBLISHED" })).status).toBe(200);
     const before = (await prisma.subjectResult.findMany({ where: { runId: v1 }, orderBy: { cadetId: "asc" } })).map((x) => [x.cadetId, Number(x.percent), x.grade]);
     // published marks are protected; a recompile is a NEW version that coexists with the published one
@@ -673,7 +673,7 @@ describe("publication keeps history", () => {
     expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: v2 } })).version).toBe(2);
     expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: v1 } })).state).toBe("PUBLISHED"); // untouched while v2 is only compiled
     await r.admin.post(`/api/v1/results/${v2}/advance`, { to: "UNDER_REVIEW" });
-    await r.principal.post(`/api/v1/results/${v2}/advance`, { to: "APPROVED" });
+    await approveViaChain(`${v2}`);
     expect((await r.admin.post(`/api/v1/results/${v2}/advance`, { to: "PUBLISHED" })).status).toBe(200);
     expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: v1 } })).state).toBe("SUPERSEDED");
     expect((await prisma.subjectResult.findMany({ where: { runId: v1 }, orderBy: { cadetId: "asc" } })).map((x) => [x.cadetId, Number(x.percent), x.grade])).toEqual(before); // history untouched

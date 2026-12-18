@@ -54,7 +54,7 @@ export interface GradingPolicy {
 export interface CompilationReadinessItem {
   key: string;
   label: string;
-  status: "READY" | "WARNING" | "BLOCKED";
+  status: "READY" | "WARNING" | "BLOCKED" | "NOT_CHECKED";
   message: string;
   count?: number;
 }
@@ -81,6 +81,10 @@ export interface CompilationBatch {
   /** Raw backend run state (COMPILED, UNDER_REVIEW, APPROVED, PUBLISHED …) — drives which lifecycle action is offered. */
   rawState: string;
   startedById?: string | null;
+  scope?: { classCode: string | null; courseId: string | null; course: string | null; streamId: string | null; stream: string | null; semesterId: string | null; semester: string | null; academicYearId: string | null; academicYear: string | null };
+  policyLabel?: string | null;
+  chainPosition?: string;
+  version?: number;
 }
 
 export interface CadetResultSummary {

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { prisma } from "../src/db.js";
-import { app, bootRbac, login, makeFixture, makeUser, PW, tag, type Fixture } from "./helpers.js";
+import { app, bootRbac, login, makeFixture, makeUser, PW, tag, type Fixture, approveViaChain } from "./helpers.js";
 
 let fx: Fixture;
 let admin: Awaited<ReturnType<typeof login>>;
@@ -274,7 +274,7 @@ describe("result engine foundation", () => {
   it("approval is blocked by the policy guard even for an authorised approver", async () => {
     const principal = await login((await makeUser("PRINCIPAL", fx.t, "principal")).username);
     const run = await prisma.resultCompilationRun.findFirstOrThrow({ where: { idempotencyKey: { startsWith: `itest-${fx.t}-key-1` } } });
-    const r = await principal.post(`/api/v1/results/${run.id}/advance`, { to: "APPROVED" });
+    const r = await approveViaChain(`${run.id}`);
     expect(r.status).toBe(422);
     expect(r.body.error.code).toBe("POLICY_CONFIGURATION_REQUIRED");
     expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: run.id } })).state).toBe("UNDER_REVIEW");

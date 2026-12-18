@@ -3,7 +3,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
 import { env } from "../src/config/env.js";
-import { bootRbac, login, makeFixture, makeUser, type Fixture } from "./helpers.js";
+import { bootRbac, login, makeFixture, makeUser, type Fixture, approveViaChain } from "./helpers.js";
 
 type S = Awaited<ReturnType<typeof login>>;
 let fx: Fixture, admin: S, admin2: S, principal: S, dcci: S, instA: S, runId: string, reqId: string;
@@ -132,7 +132,7 @@ describe("application", () => {
     const d = await dcci.post(`${M}/requests/${reqId}/decide`, { decision: "ADJUSTED", detail: "Adjustments applied under recorded authority" });
     expect(d.status).toBe(200);
     expect((await prisma.resultCompilationRun.findUniqueOrThrow({ where: { id: runId } })).state).toBe("UNDER_REVIEW");
-    expect((await principal.post(`/api/v1/results/${runId}/advance`, { to: "APPROVED" })).status).toBe(200);
+    expect((await approveViaChain(`${runId}`)).status).toBe(200);
     expect((await admin.post(`/api/v1/results/${runId}/advance`, { to: "PUBLISHED" })).status).toBe(200);
     pubId = (await prisma.resultPublication.findFirstOrThrow({ where: { runId } })).id;
     const v = await prisma.resultPublicationVersion.findFirstOrThrow({ where: { publicationId: pubId, cadetId: fx.cadets[1]!.id } });
@@ -189,7 +189,7 @@ describe("amendment application — positive path", () => {
     expect((await admin.post(`/api/v1/results/${run2}/advance`, { to: "UNDER_REVIEW" })).status).toBe(200);
     const req2 = await admin.post(`${M}/requests`, { runId: run2, rationale: "Moderation review of second compilation" });
     if (req2.status === 201) await dcci.post(`${M}/requests/${req2.body.id}/decide`, { decision: "NO_CHANGE", detail: "No change required (itest)" });
-    expect((await principal.post(`/api/v1/results/${run2}/advance`, { to: "APPROVED" })).status).toBe(200);
+    expect((await approveViaChain(`${run2}`)).status).toBe(200);
     expect((await admin.post(`/api/v1/results/${run2}/advance`, { to: "PUBLISHED" })).status).toBe(200);
     const pub2 = await prisma.resultPublication.findFirstOrThrow({ where: { runId: run2 } });
     expect(pub2.version).toBeGreaterThan(1);

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { Globe, CheckCircle2, Send, ShieldCheck, ClipboardCheck } from "lucide-react";
+import { Globe, CheckCircle2, ClipboardCheck } from "lucide-react";
 import { CompilationBatch } from "../../types/results.types";
 import type { AdvanceTarget } from "../../services/results.service";
 import { useAuth } from "../../../../context/AuthContext";
@@ -22,21 +22,25 @@ export const ResultPublicationView: React.FC<Props> = ({ batches, onAdvance }) =
   const run = async (id: string, to: AdvanceTarget) => { setBusy(id); try { await onAdvance(id, to); } finally { setBusy(null); } };
   const rows = batches.filter((b) => !["SUPERSEDED", "FAILED", "VALIDATION_FAILED"].includes(b.rawState) || b.isPublished);
 
+  const open = (b: CompilationBatch, label: string) => <Link to={`/results/batch/${b.id}`} className="text-[11px] underline font-semibold text-[#7A1526]">{label}</Link>;
+  const POSITION: Record<string, string> = { AWAITING_VERIFICATION: "Awaiting result verification", AWAITING_PRINCIPAL: "Awaiting Principal review", AWAITING_DCCI: "Awaiting DCCI review" };
   const action = (b: CompilationBatch) => {
     switch (b.rawState) {
       case "COMPILED":
-        return can("results.review") ? <button className={primary} disabled={busy === b.id} onClick={() => void run(b.id, "UNDER_REVIEW")}><ClipboardCheck className="w-3 h-3" /><span>Send for review</span></button> : <span className="text-[11px] text-[#7A6451]">Awaiting review</span>;
-      case "UNDER_REVIEW":
         return (
           <div className="flex flex-col items-center gap-1">
-            <Link to="/moderation/queue" className="text-[11px] underline text-[#7A1526]">Moderation queue</Link>
-            {can("results.approve") ? <button className={primary} disabled={busy === b.id} onClick={() => void run(b.id, "APPROVED")}><ShieldCheck className="w-3 h-3" /><span>Approve</span></button> : <span className="text-[11px] text-[#7A6451]">Awaiting approval by an authorised approver (not the compiler)</span>}
+            {can("results.review") ? <button className={primary} disabled={busy === b.id} onClick={() => void run(b.id, "UNDER_REVIEW")}><ClipboardCheck className="w-3 h-3" /><span>Send for review</span></button> : <span className="text-[11px] text-[#7A6451]">Awaiting review</span>}
+            {open(b, "Open batch")}
           </div>
         );
+      case "UNDER_REVIEW":
+        return <div className="flex flex-col items-center gap-1"><span className="text-[11px] text-[#5C4533]">{POSITION[b.chainPosition ?? ""] ?? "In review"}</span>{open(b, "Open review workspace")}</div>;
+      case "MODERATION_PENDING":
+        return <div className="flex flex-col items-center gap-1"><Link to="/moderation/queue" className="text-[11px] underline text-[#7A1526]">Moderation queue</Link>{open(b, "Open batch")}</div>;
       case "APPROVED":
-        return can("results.publish") ? <button className={primary} disabled={busy === b.id} onClick={() => void run(b.id, "PUBLISHED")}><Send className="w-3 h-3" /><span>Publish to Portal</span></button> : <span className="text-[11px] text-[#7A6451]">Awaiting publication</span>;
+        return <div className="flex flex-col items-center gap-1"><span className="text-[11px] text-[#5C4533]">Review chain complete</span>{open(b, can("results.publish") ? "Open to publish" : "Open batch")}</div>;
       case "PUBLISHED":
-        return <span className="text-xs text-[#7A6451] font-semibold">Live in Portal</span>;
+        return <div className="flex flex-col items-center gap-1"><span className="text-xs text-[#7A6451] font-semibold">Live in Portal</span>{open(b, "View history")}</div>;
       default:
         return <span className="text-[11px] text-[#7A6451]">—</span>;
     }
@@ -48,7 +52,7 @@ export const ResultPublicationView: React.FC<Props> = ({ batches, onAdvance }) =
         <div className="w-10 h-10 rounded-lg bg-[#7A1526]/10 border border-[#7A1526]/20 flex items-center justify-center"><Globe className="w-5 h-5 text-[#7A1526]" /></div>
         <div>
           <h2 className="text-base font-serif font-bold text-[#2A1810]">Result Review, Approval and Publication</h2>
-          <p className="text-xs text-[#7A6451]">Compiled results are sent for review, moderated where required, approved by a different authorised person, and then released to the restricted Cadet Result Portal. Publication produces immutable, time-stamped records.</p>
+          <p className="text-xs text-[#7A6451]">Compiled results are sent for review and must be verified, reviewed by the Principal and approved by the DCCI (each by a different person) before they are released to the restricted Cadet Result Portal. Publication produces immutable, time-stamped records.</p>
         </div>
       </div>
       <div className="bg-[#FCF9F5] rounded-xl border border-[#E8DEC8] shadow-sm overflow-hidden">

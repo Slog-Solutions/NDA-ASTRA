@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
-import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser } from "./helpers.js";
+import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, approveViaChain } from "./helpers.js";
 
 /**
  * Integration-readiness verification. Uses ONLY fictional records and a TEST-ONLY grading policy
@@ -78,7 +78,7 @@ describe("end-to-end flow with real responses", () => {
 
     // publication restrictions
     expect(cap("Publish before approval (illegal)", `POST /api/v1/results/${id}/advance {to:"PUBLISHED"}`, await w.admin.post(`/api/v1/results/${id}/advance`, { to: "PUBLISHED" })).body.error.code).toBe("ILLEGAL_TRANSITION");
-    expect(cap("Compiler cannot approve own run", `POST /api/v1/results/${id}/advance {to:"APPROVED"}`, await w.admin.post(`/api/v1/results/${id}/advance`, { to: "APPROVED" })).status).toBe(403);
+    expect(cap("Compiler cannot approve own run", `POST /api/v1/results/${id}/stages {VERIFICATION}`, await w.admin.post(`/api/v1/results/${id}/stages`, { stage: "VERIFICATION", decision: "APPROVE", remarks: "compiler self-verification attempt" })).status).toBe(403);
 
     // moderation is a RECORD of a decision; it changes no mark
     const mr = cap("Open moderation request", "POST /api/v1/moderation/requests", await w.principal.post("/api/v1/moderation/requests", { runId: id, rationale: "Test: moderation record only" }));
@@ -98,7 +98,7 @@ describe("end-to-end flow with real responses", () => {
     expect((await w.instA.get(`/api/v1/reports/subject-wise?runId=${id}`)).status).toBe(403);
     expect((await w.monitor.get(`/api/v1/documents/tabulation?runId=${id}&format=html`)).status).toBe(403);
 
-    expect(cap("Approve (different user)", `POST /api/v1/results/${id}/advance {to:"APPROVED"}`, await w.principal.post(`/api/v1/results/${id}/advance`, { to: "APPROVED" })).status).toBe(200);
+    expect(cap("Approve (different user)", `POST /api/v1/results/${id}/advance {to:"APPROVED"}`, await approveViaChain(`${id}`)).status).toBe(200);
     const wh = await w.admin.post(`/api/v1/results/${id}/withhold`, { cadetId: w.f.cadets[2]!.id, reason: "Test: withheld pending enquiry" });
     expect(wh.status).toBe(201);
     expect(cap("Publish", `POST /api/v1/results/${id}/advance {to:"PUBLISHED"}`, await w.admin.post(`/api/v1/results/${id}/advance`, { to: "PUBLISHED" })).status).toBe(200);
@@ -173,7 +173,7 @@ describe("authorization matrix (read endpoints as carefully as writes)", () => {
     const c = await w.admin.post("/api/v1/results", { classGroupId: w.f.cls.id, semesterId: w.f.semester.id, policyVersionId: w.pv.id, idempotencyKey: `scope-${w.f.t}` });
     const id = c.body.runs[0].id;
     await w.admin.post(`/api/v1/results/${id}/advance`, { to: "UNDER_REVIEW" });
-    await w.principal.post(`/api/v1/results/${id}/advance`, { to: "APPROVED" });
+    await approveViaChain(`${id}`);
     await w.admin.post(`/api/v1/results/${id}/advance`, { to: "PUBLISHED" });
     expect((await w.instA.get(`/api/v1/reports/merit?runId=${id}`)).status).toBe(200); // assigned to this class
     const other = await w.instB.get(`/api/v1/reports/merit?runId=${id}`);

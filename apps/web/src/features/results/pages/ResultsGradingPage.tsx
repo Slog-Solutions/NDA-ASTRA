@@ -43,6 +43,7 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
 }) => {
   const { tab: routeTab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();
+  const [statusFilter, setStatusFilter] = React.useState("");
 
   const resolvedTab: ResultsTabType =
     routeTab && RESULTS_TABS.some((t) => t.id === routeTab)
@@ -52,7 +53,7 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
   const {
     activeTab,
     setActiveTab,
-    stats,
+    summary,
     batches,
     policies,
     discrepancies,
@@ -107,11 +108,11 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
       )}
 
       <ResultsKpiGrid
-        stats={stats}
+        summary={summary}
         onSelectMetric={(id) => {
-          if (id === "compiled" || id === "pending") selectTab("overview");
-          else if (id === "published") selectTab("publication");
-          else if (id === "discrepancies") selectTab("reconciliation");
+          if (id === "EXCEPTIONS") selectTab("reconciliation");
+          else if (id === "PUBLISHED") selectTab("publication");
+          else { setStatusFilter(id === "ALL" || id === "WITHHELD" || id === "FAILED" ? "" : id); selectTab("overview"); }
         }}
       />
 
@@ -125,6 +126,8 @@ export const ResultsGradingPage: React.FC<ResultsGradingPageProps> = ({
       {activeTab === "overview" && (
         <CompilationOverviewView
           batches={batches}
+          statusFilter={statusFilter}
+          onStatusFilter={setStatusFilter}
           onNavigateCompile={() => selectTab("compile")}
         />
       )}

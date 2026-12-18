@@ -17,9 +17,36 @@ const scopeKeyOf = (classGroupId: string, semesterId: string) => `${classGroupId
 // ───────────────────────── Scope expansion ─────────────────────────
 export interface ScopeFilter { classGroupId?: string; courseId?: string; streamId?: string; semesterId?: string; academicYearId?: string }
 
+
+const scopeMismatch = (m: string, d?: unknown) => new HttpError(422, "SCOPE_MISMATCH", m, d);
+
+/**
+ * The selected filters must be mutually consistent (checked against the real mappings, never silently widened/narrowed):
+ * course ↔ stream, class ↔ course/stream, class ↔ semester, semester ↔ academic year.
+ */
+async function assertScopeConsistent(f: ScopeFilter) {
+  const [cls, course, sem] = await Promise.all([
+    f.classGroupId ? prisma.classGroup.findUnique({ where: { id: f.classGroupId }, select: { id: true, code: true, active: true, courseId: true, semesterId: true, course: { select: { code: true, streamId: true } }, semester: { select: { label: true, academicYearId: true } } } }) : null,
+    f.courseId ? prisma.academyCourse.findUnique({ where: { id: f.courseId }, select: { code: true, streamId: true } }) : null,
+    f.semesterId ? prisma.semester.findUnique({ where: { id: f.semesterId }, select: { label: true, academicYearId: true } }) : null,
+  ]);
+  if (f.courseId && !course) throw scopeMismatch("The selected course does not exist");
+  if (f.semesterId && !sem) throw scopeMismatch("The selected semester does not exist");
+  if (course && f.streamId && course.streamId !== f.streamId) throw scopeMismatch(`Course ${course.code} does not belong to the selected stream`);
+  if (sem && f.academicYearId && sem.academicYearId !== f.academicYearId) throw scopeMismatch(`Semester ${sem.label} does not belong to the selected academic year`);
+  if (cls) {
+    if (!cls.active) throw notFound("Class not found or inactive");
+    if (f.courseId && cls.courseId !== f.courseId) throw scopeMismatch(`Class ${cls.code} does not belong to the selected course`);
+    if (f.streamId && cls.course.streamId !== f.streamId) throw scopeMismatch(`Class ${cls.code} does not belong to the selected stream`);
+    if (f.semesterId && cls.semesterId && cls.semesterId !== f.semesterId) throw scopeMismatch(`Class ${cls.code} is mapped to ${cls.semester?.label ?? "another semester"}, not the selected semester`);
+    if (f.academicYearId && cls.semester && cls.semester.academicYearId !== f.academicYearId) throw scopeMismatch(`Class ${cls.code} is not part of the selected academic year`);
+  }
+}
+
 /** Resolve year / course / stream / semester / class filters into (class, semester) compilation scopes. One run per scope. */
 export async function expandScope(f: ScopeFilter) {
   if (!f.classGroupId && !f.courseId && !f.streamId && !f.semesterId && !f.academicYearId) throw badRequest("Provide at least one of classGroupId, courseId, streamId, semesterId, academicYearId");
+  await assertScopeConsistent(f);
   const classes = await prisma.classGroup.findMany({
     where: {
       active: true,
@@ -29,6 +56,7 @@ export async function expandScope(f: ScopeFilter) {
     select: { id: true, code: true, semesterId: true }, orderBy: { code: "asc" }, take: 200,
   });
   if (f.classGroupId && classes.length === 0) throw notFound("Class not found or inactive");
+  if (classes.length === 0) throw scopeMismatch("No active class matches the selected Academic Year / Course / Stream / Semester combination. Choose a combination that exists in the class structure.");
   const scopes: { classGroupId: string; semesterId: string; classCode: string }[] = [];
   const skipped: { classGroupId: string; classCode: string; reason: string }[] = [];
   for (const c of classes) {

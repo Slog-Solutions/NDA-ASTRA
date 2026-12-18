@@ -107,3 +107,27 @@ export async function makeFixture(): Promise<Fixture> {
   await prisma.facultySubjectAssignment.create({ data: { facultyId: fa.id, subjectId: subject.id, classGroupId: cls.id } });
   return { t, cls, subject, semester, assessment, cadets, facultyA: { id: fa.id, userId: ua.id, username: ua.username }, facultyB: { id: fb.id, username: ub.username } };
 }
+
+const chainUsers = new Map<string, Promise<Awaited<ReturnType<typeof login>>>>();
+const chainAgent = (role: string, name: string, t: string) => {
+  const k = `${role}:${name}:${t}`;
+  if (!chainUsers.has(k)) chainUsers.set(k, makeUser(role, t, name).then((u) => login(u.username)));
+  return chainUsers.get(k)!;
+};
+
+/**
+ * Drive a run through the required review chain (verification → Principal → DCCI) with three distinct users.
+ * Returns {status: 200, ...} when all stages were recorded (the run is then APPROVED), otherwise the first failing response.
+ */
+const PROC_TAG = tag();
+export async function approveViaChain(runId: string) {
+  const t = PROC_TAG;
+  const steps: [string, string, "VERIFICATION" | "PRINCIPAL_REVIEW" | "DCCI_REVIEW"][] = [["RESULT_ADMIN", "chainverifier", "VERIFICATION"], ["PRINCIPAL", "chainprincipal", "PRINCIPAL_REVIEW"], ["DCCI", "chaindcci", "DCCI_REVIEW"]];
+  let last: { status: number; body: any } = { status: 200, body: {} };
+  for (const [role, name, stage] of steps) {
+    const a = await chainAgent(role, name, t);
+    last = await a.post(`/api/v1/results/${runId}/stages`, { stage, decision: "APPROVE", remarks: `ITEST ${stage} recorded` });
+    if (last.status !== 201) return last;
+  }
+  return { status: 200, body: last.body };
+}

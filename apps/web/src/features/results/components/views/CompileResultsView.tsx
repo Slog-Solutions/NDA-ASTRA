@@ -35,6 +35,14 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
   const selectedPolicy = policies.find((p) => p.id === selectedPolicyId) || policies[0];
 
   const hasBlockingIssues = readinessItems.some((r) => r.status === "BLOCKED");
+  const notChecked = readinessItems.length === 0 || readinessItems.some((r) => r.status === "NOT_CHECKED");
+  // selector options follow the real mappings (stream → course, academic year → semester, and class ↔ course / semester)
+  const mo = masterOptions;
+  const courseOpts = (mo?.courses ?? []).filter((c) => !scope.stream || c.streamId === scope.stream);
+  const semOpts = (mo?.semesters ?? []).filter((x) => !scope.academicYear || x.academicYearId === scope.academicYear);
+  const classOpts = (mo?.classes ?? []).filter((c) => (!scope.course || c.courseId === scope.course) && (!scope.semester || !c.semesterId || c.semesterId === scope.semester)
+    && (!scope.stream || (mo?.courses ?? []).find((x) => x.id === c.courseId)?.streamId === scope.stream)
+    && (!scope.academicYear || !c.semesterId || (mo?.semesters ?? []).find((x) => x.id === c.semesterId)?.academicYearId === scope.academicYear));
 
   return (
     <div className="space-y-6">
@@ -68,7 +76,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
             >
               <option value="">All Courses</option>
-              {(masterOptions?.courses ?? []).map((c) => (
+              {courseOpts.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name || c.code || c.id}
                 </option>
@@ -100,7 +108,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
             >
               <option value="">All Semesters</option>
-              {(masterOptions?.semesters ?? []).map((sem) => (
+              {semOpts.map((sem) => (
                 <option key={sem.id} value={sem.id}>
                   {sem.label || sem.name || sem.code || sem.id}
                 </option>
@@ -117,7 +125,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
               className="w-full bg-white border border-[#D5C6AF] rounded-lg px-2.5 py-1.5 text-xs text-[#2A1810]"
             >
               <option value="">All classes in scope</option>
-              {(masterOptions?.classes ?? []).map((c) => (
+              {classOpts.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.code || c.name || c.id}
                 </option>
@@ -189,12 +197,14 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
                   ? "bg-emerald-50/60 border-emerald-200"
                   : item.status === "WARNING"
                   ? "bg-amber-50/60 border-amber-200"
+                  : item.status === "NOT_CHECKED"
+                  ? "bg-stone-50 border-stone-300"
                   : "bg-red-50/60 border-red-200"
               }`}
             >
               {item.status === "READY" ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-              ) : item.status === "WARNING" ? (
+              ) : item.status === "WARNING" || item.status === "NOT_CHECKED" ? (
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               ) : (
                 <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -211,7 +221,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
                         : "text-red-700"
                     }`}
                   >
-                    {item.status}
+                    {item.status === "NOT_CHECKED" ? "NOT CHECKED" : item.status === "READY" ? "PASS" : item.status}
                   </span>
                 </div>
                 <p className="text-xs text-[#5C4533] mt-0.5">{item.message}</p>
@@ -238,7 +248,7 @@ export const CompileResultsView: React.FC<CompileResultsViewProps> = ({
 
         <button
           onClick={() => onRunCompilation(compilationNotes)}
-          disabled={isCompiling || hasBlockingIssues}
+          disabled={isCompiling || hasBlockingIssues || notChecked || !selectedPolicyId}
           className="w-full sm:w-auto px-6 py-2.5 rounded-lg text-xs font-semibold tracking-wide bg-[#7A1526] hover:bg-[#8C1B2E] text-white flex items-center justify-center gap-2 border border-[#C5A059]/40 shadow-lg disabled:opacity-50 transition-all shrink-0"
         >
           <PlayCircle className={`w-4 h-4 ${isCompiling ? "animate-spin" : ""}`} />

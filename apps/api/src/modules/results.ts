@@ -10,9 +10,13 @@ import { createRuns, expandScope, isRunStale } from "../services/resultEngine/co
 import { transitionRun } from "../services/resultEngine/lifecycle.js";
 import { validateScope } from "../services/resultEngine/validation.js";
 import { withIst } from "../utils/time.js";
+import { resultReviewRouter } from "./resultReview.js";
+import { activeChain, chainActors, chainPosition, missingStages, STAGE_LABEL } from "../services/resultEngine/reviewChain.js";
 
 export { policiesRouter } from "./policies.js";
 export const resultsRouter = Router();
+// review workspace (chain, timeline, cadet/subject views, grade sheets, summary) — registered first so /summary precedes /:id
+resultsRouter.use(resultReviewRouter);
 
 const num = (d: unknown) => (d === null || d === undefined ? null : Number(d));
 const scopeBody = z.object({ classGroupId: z.string().optional(), courseId: z.string().optional(), streamId: z.string().optional(), semesterId: z.string().optional(), academicYearId: z.string().optional(), policyVersionId: z.string().optional() });
@@ -156,7 +160,21 @@ resultsRouter.get(
     ]);
     const stats = await runStats(items.map((r) => r.id));
     const starters = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(items.map((r) => r.startedById).filter((x): x is string => !!x))] } }, select: { id: true, displayName: true } })).map((u) => [u.id, u.displayName]));
-    res.json(paged(items.map((r) => ({ ...runView(r), validation: summaryOf(r), stats: stats.get(r.id), startedByName: (r.startedById && starters.get(r.startedById)) || null })), total, q.page, q.pageSize));
+    // scope names (class → course → stream, semester → academic year), policy label from the run's own snapshot, and review-chain position
+    const classes = await prisma.classGroup.findMany({ where: { id: { in: [...new Set(items.map((r) => r.classGroupId).filter((x): x is string => !!x))] } }, select: { id: true, code: true, course: { select: { id: true, code: true, name: true, stream: { select: { id: true, name: true } } } } } });
+    const sems = await prisma.semester.findMany({ where: { id: { in: [...new Set(items.map((r) => r.semesterId).filter((x): x is string => !!x))] } }, select: { id: true, label: true, academicYear: { select: { id: true, label: true } } } });
+    const underReview = items.filter((r) => r.state === "UNDER_REVIEW").map((r) => r.id);
+    const chainRows = underReview.length ? await prisma.resultApproval.findMany({ where: { runId: { in: underReview } }, select: { id: true, runId: true, approverId: true, decision: true, note: true, at: true } }) : [];
+    res.json(paged(items.map((r) => {
+      const c = classes.find((x) => x.id === r.classGroupId); const sm = sems.find((x) => x.id === r.semesterId);
+      const pols = ((r.snapshot as { policies?: { name?: string; version?: number; status?: string }[] } | null)?.policies ?? []).map((p) => `${p.name ?? "Policy"} v${p.version ?? "?"}`);
+      return {
+        ...runView(r), validation: summaryOf(r), stats: stats.get(r.id), startedByName: (r.startedById && starters.get(r.startedById)) || null,
+        scope: { classCode: c?.code ?? null, courseId: c?.course.id ?? null, course: c?.course.name ?? null, streamId: c?.course.stream?.id ?? null, stream: c?.course.stream?.name ?? null, semesterId: r.semesterId, semester: sm?.label ?? null, academicYearId: sm?.academicYear.id ?? null, academicYear: sm?.academicYear.label ?? null },
+        policyLabel: pols.length ? [...new Set(pols)].join(", ") : null,
+        chainPosition: chainPosition(r.state, activeChain(chainRows.filter((x) => x.runId === r.id))),
+      };
+    }), total, q.page, q.pageSize));
   }),
 );
 
@@ -257,13 +275,15 @@ resultsRouter.post(
       }
       let approvalRef = b.approvalRef ?? null;
       if (b.to === "APPROVED") {
-        if (run.startedById === req.auth!.userId) throw forbidden("The person who compiled the result cannot also approve it (separation of duties)");
-        const modRequired = (await tx.systemSetting.findUnique({ where: { key: "results.moderation_required" } }))?.value === true;
-        if (modRequired && !(await tx.moderationRequest.findFirst({ where: { runId: run.id, status: "DECIDED", decisions: { some: { decision: { in: ["NO_CHANGE", "ADJUSTED"] } } } } }))) throw conflict("This deployment requires a completed moderation before approval", undefined, "MODERATION_REQUIRED");
-        const ap = await tx.resultApproval.create({ data: { runId: run.id, approverId: req.auth!.userId, decision: "APPROVED", note: b.note } });
-        approvalRef = approvalRef ?? ap.id;
+        // Approval is only ever the result of the recorded chain (verification → Principal → DCCI) — see POST /:id/stages.
+        throw new HttpError(409, "USE_REVIEW_STAGES", "A result is approved by recording the review stages (verification, Principal review, DCCI review); it cannot be approved directly.", { stages: "POST /results/:id/stages" });
       }
       if (b.to === "PUBLISHED") {
+        const chainRows = await tx.resultApproval.findMany({ where: { runId: run.id }, select: { id: true, approverId: true, decision: true, note: true, at: true } });
+        const chain = activeChain(chainRows);
+        const missing = missingStages(chain);
+        if (missing.length) throw new HttpError(409, "REVIEW_CHAIN_INCOMPLETE", `Publication requires the complete review chain. Not yet recorded: ${missing.map((m) => STAGE_LABEL[m]).join(", ")}.`, { missing });
+        if (chainActors(chain).includes(req.auth!.userId)) throw forbidden("A person who took part in the review chain cannot also publish the result (separation of duties)");
         const prev = await tx.resultPublication.findMany({ where: { run: { scopeKey: run.scopeKey } }, orderBy: { version: "desc" }, take: 1 });
         const pub = await tx.resultPublication.create({ data: { runId: run.id, publishedById: req.auth!.userId, version: (prev[0]?.version ?? 0) + 1, supersedesId: prev[0]?.id ?? null } });
         approvalRef = approvalRef ?? pub.id;

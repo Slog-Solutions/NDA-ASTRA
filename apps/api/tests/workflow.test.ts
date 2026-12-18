@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { prisma } from "../src/db.js";
 import { restoreLogical } from "../src/services/backup.js";
-import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, PW, tag, type Fixture } from "./helpers.js";
+import { bootRbac, cadetPortalLogin, login, makeFixture, makeUser, PW, tag, type Fixture, approveViaChain } from "./helpers.js";
 
 type S = Awaited<ReturnType<typeof login>>;
 let fx: Fixture;
@@ -69,12 +69,12 @@ describe("end-to-end: marks → compile → review → moderation → approval �
     await prisma.rolePermission.upsert({ where: { roleId_permissionId: { roleId: adminRole.id, permissionId: perm.id } }, update: {}, create: { roleId: adminRole.id, permissionId: perm.id } });
     try {
       const a2 = await login((await prisma.user.findFirstOrThrow({ where: { username: { contains: `admin.${fx.t}` } } })).username);
-      const own = await a2.post(`/api/v1/results/${runId}/advance`, { to: "APPROVED" });
+      const own = await a2.post(`/api/v1/results/${runId}/stages`, { stage: "VERIFICATION", decision: "APPROVE", remarks: "compiler self-verification attempt" });
       expect(own.status).toBe(403);
     } finally {
       /* SUPER_ADMIN legitimately holds results.approve; the grant stays. The identity check (compiler != approver) is what is proven. */
     }
-    expect((await principal.post(`/api/v1/results/${runId}/advance`, { to: "APPROVED" })).status).toBe(200);
+    expect((await approveViaChain(`${runId}`)).status).toBe(200);
     expect((await admin.post(`/api/v1/results/${runId}/advance`, { to: "PUBLISHED" })).status).toBe(200);
     const pubs = await prisma.resultPublicationVersion.findMany({ where: { publication: { runId } } });
     expect(pubs.map((p) => p.cadetId).sort()).toEqual([fx.cadets[0]!.id, fx.cadets[1]!.id].sort());

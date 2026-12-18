@@ -8,12 +8,12 @@ afterEach(() => vi.restoreAllMocks());
 describe("results service", () => {
   it("maps persisted run statistics and keeps missing values null (never an invented zero)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(200, { items: [
-      { id: "a", scopeLabel: "Class A", state: "PUBLISHED", allPoliciesConfirmed: true, stats: { cadets: 10, passed: 8, failed: 1, withheld: 1, averageSgpa: 7.25, highestSgpa: 9.1 } },
+      { id: "a", scopeLabel: "Class A", state: "PUBLISHED", allPoliciesConfirmed: true, policyLabel: "UAT Policy v1", stats: { cadets: 10, passed: 8, failed: 1, withheld: 1, averageSgpa: 7.25, highestSgpa: 9.1 } },
       { id: "b", scopeLabel: "Class B", state: "COMPILED" },
     ] })));
     const [a, b] = await fetchCompilationBatches();
-    expect(a).toMatchObject({ totalCadets: 10, passedCount: 8, failedCount: 1, withheldCount: 1, averageSgpa: 7.25, isPublished: true, policyCode: "CONFIRMED" });
-    expect(b).toMatchObject({ totalCadets: null, passedCount: null, averageSgpa: null, lifecycleState: "Validated", policyCode: "UNCONFIRMED / PREVIEW" });
+    expect(a).toMatchObject({ totalCadets: 10, passedCount: 8, failedCount: 1, withheldCount: 1, averageSgpa: 7.25, isPublished: true, policyCode: "UAT Policy v1" });
+    expect(b).toMatchObject({ totalCadets: null, passedCount: null, averageSgpa: null, lifecycleState: "Validated", policyCode: "Policy not recorded — NOT CONFIRMED (preview)" });
   });
 
   it("propagates a failed request instead of returning empty data", async () => {

@@ -257,7 +257,7 @@ export const ModerationApprovalPage: React.FC = () => {
             ) : loadError ? (
               <EmptyState noun="eligible result runs" error={loadError} onRetry={refresh} />
             ) : filteredEligibleRuns.length === 0 ? (
-              <EmptyState noun="eligible result runs" filtered={!!searchQuery} />
+              <EmptyState noun="eligible result runs" filtered={!!searchQuery} hint="A result run appears here once it has been calculated and sent for review from Results & Grading." />
             ) : (
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
@@ -316,7 +316,7 @@ export const ModerationApprovalPage: React.FC = () => {
             ) : loadError ? (
               <EmptyState noun="pending moderation requests" error={loadError} onRetry={refresh} />
             ) : pendingRequests.length === 0 ? (
-              <EmptyState noun="pending moderation requests" filtered={!!searchQuery} />
+              <EmptyState noun="pending moderation requests" filtered={!!searchQuery} hint="A moderation request appears here when an authorised user raises one against a result run that is under review." />
             ) : (
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
@@ -374,7 +374,7 @@ export const ModerationApprovalPage: React.FC = () => {
             ) : loadError ? (
               <EmptyState noun="moderation history records" error={loadError} onRetry={refresh} />
             ) : historyRequests.length === 0 ? (
-              <EmptyState noun="moderation history records" filtered={!!searchQuery} />
+              <EmptyState noun="moderation history records" filtered={!!searchQuery} hint="Decided moderation requests are listed here." />
             ) : (
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>

@@ -80,11 +80,12 @@ export const Overlay: React.FC<{
   );
 };
 
-export const EmptyState: React.FC<{ error?: string | null; onRetry?: () => void; filtered?: boolean; noun: string }> = ({ error, onRetry, filtered, noun }) => (
+/** `hint` says what actually produces records here; the default is neutral because not every list has an Add action. */
+export const EmptyState: React.FC<{ error?: string | null; onRetry?: () => void; filtered?: boolean; noun: string; hint?: string }> = ({ error, onRetry, filtered, noun, hint }) => (
   <div className="py-14 text-center">
     {error ? <AlertCircle className="w-8 h-8 mx-auto mb-2 text-[#B3261E]" /> : <SearchX className="w-8 h-8 mx-auto mb-2 text-[#B8A99A]" />}
     <p className="text-sm font-semibold text-[#231A17]">{error ? `Could not load ${noun}` : filtered ? `No ${noun} match the current filters` : `No ${noun} recorded yet`}</p>
-    <p className="text-xs text-[#6B5B51] mt-1">{error ?? (filtered ? "Adjust or reset the filters." : "Use the Add button to create the first record.")}</p>
+    <p className="text-xs text-[#6B5B51] mt-1">{error ?? (filtered ? "Adjust or reset the filters." : (hint ?? "Records will appear here once they are created in the normal workflow."))}</p>
     {error && onRetry && <button type="button" onClick={onRetry} className={`${primaryBtn} mt-3 !h-8`}>Try again</button>}
   </div>
 );
