@@ -23,6 +23,13 @@ interface LoginFormProps {
   onOpenAssistance: () => void;
 }
 
+const PORTAL_CREDENTIALS: Partial<Record<PortalKey, { username?: string; password?: string; academyNumber?: string; dob?: string }>> = {
+  SUPER_ADMIN: { username: "admin", password: "Admin@123" },
+  INSTRUCTOR_ADMIN: { username: "instructoradmin", password: "Admin@123" },
+  RESULT_ADMIN: { username: "resultadmin", password: "Admin@123" },
+  CADET: { academyNumber: "1", dob: "14-03-2005" },
+};
+
 /** Digits-only entry is shaped into DD-MM-YYYY; the server validates the calendar date. */
 function shapeDob(raw: string): string {
   const d = raw.replace(/\D/g, "").slice(0, 8);
@@ -36,8 +43,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
   const navigate = useNavigate();
 
   const [portal, setPortal] = useState<PortalKey>("SUPER_ADMIN");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+  const [username, setUsername] = useState(PORTAL_CREDENTIALS.SUPER_ADMIN?.username ?? "");
+  const [password, setPassword] = useState(PORTAL_CREDENTIALS.SUPER_ADMIN?.password ?? "");
   const [academyNumber, setAcademyNumber] = useState("");
   const [dob, setDob] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -47,14 +54,14 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onOpenAssistance }) => {
   const isCadet = portal === "CADET";
   const activeLabel = portal === "STAFF" ? "Faculty & Authority" : PORTALS.find((p) => p.key === portal)!.label;
 
-  // Switching portal never carries credentials across.
+  // Switching portal inserts that portal's credentials into the boxes without carrying another portal's credentials across.
   const selectPortal = (next: PortalKey) => {
-    if (next === portal) return;
+    const creds = PORTAL_CREDENTIALS[next];
     setPortal(next);
-    setUsername("");
-    setPassword("");
-    setAcademyNumber("");
-    setDob("");
+    setUsername(creds?.username ?? "");
+    setPassword(creds?.password ?? "");
+    setAcademyNumber(creds?.academyNumber ?? "");
+    setDob(creds?.dob ?? "");
     setShowPassword(false);
     setErrorMessage(null);
   };
