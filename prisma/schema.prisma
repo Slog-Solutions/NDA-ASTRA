@@ -688,6 +688,11 @@ model FacultySubjectAssignment {
   fromDate     DateTime  @default(now())
   endedAt      DateTime?
   assignedById String?
+  /// MANUAL (default) or AUTO_ALLOCATION; the run that committed it (history/audit trail)
+  source       String    @default("MANUAL")
+  allocationRunId String?
+  /// teaching components this assignment covers (theory / practical)
+  covers       String    @default("BOTH")
 
   faculty    Faculty    @relation(fields: [facultyId], references: [id])
   subject    Subject    @relation(fields: [subjectId], references: [id])
@@ -1508,4 +1513,161 @@ model AllotmentRun {
   committedAt   DateTime?
 
   @@index([academicYearId, courseId, state])
+}
+
+
+// ───────────────────────── Teaching planning: faculty allocation & timetable (additive) ─────────────────────────
+/// What a teacher is ELIGIBLE to teach (not an assignment).
+model FacultySubjectEligibility {
+  id          String  @id @default(uuid())
+  facultyId   String
+  subjectId   String
+  canTheory   Boolean @default(true)
+  canPractical Boolean @default(false)
+  /// higher = preferred when several teachers qualify
+  preference  Int     @default(0)
+  active      Boolean @default(true)
+  createdAt   DateTime @default(now())
+
+  @@unique([facultyId, subjectId])
+  @@index([subjectId, active])
+}
+
+/// Teaching capacity. Distinct class groups and weekly periods are separate limits.
+model FacultyWorkloadProfile {
+  facultyId       String  @id
+  maxClassGroups  Int?
+  maxDailyPeriods Int?
+  maxWeeklyPeriods Int?
+  targetWeeklyPeriods Int?
+  /// periods per week already consumed by non-teaching responsibilities
+  otherResponsibilityPeriods Int @default(0)
+  notes           String?
+  updatedAt       DateTime @default(now()) @updatedAt
+}
+
+/// Recurring (dayOfWeek 1=Mon..7=Sun, optional period) or dated unavailability.
+model FacultyUnavailability {
+  id         String   @id @default(uuid())
+  facultyId  String
+  dayOfWeek  Int?
+  periodNo   Int?
+  fromDate   DateTime?
+  toDate     DateTime?
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  @@index([facultyId])
+}
+
+/// One class group's weekly teaching need for one subject in a term (semester). Hours are configured, never inferred from credits.
+model TeachingRequirement {
+  id            String  @id @default(uuid())
+  semesterId    String
+  classGroupId  String
+  subjectId     String
+  theorySessions Int    @default(0)
+  practicalSessions Int @default(0)
+  /// periods per session (consecutive)
+  theoryPeriods Int     @default(1)
+  practicalPeriods Int  @default(2)
+  roomType      String  @default("CLASSROOM")
+  practicalRoomType String @default("LABORATORY")
+  classSize     Int?
+  mandatory     Boolean @default(true)
+  active        Boolean @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  @@unique([semesterId, classGroupId, subjectId])
+  @@index([semesterId])
+}
+
+enum PlanState {
+  PREVIEW
+  COMMITTED
+  DISCARDED
+  STALE
+}
+
+/// A faculty-allocation proposal. Previews never touch live assignments; commit is transactional and checks the input hash.
+model FacultyAllocationRun {
+  id          String    @id @default(uuid())
+  semesterId  String
+  state       PlanState @default(PREVIEW)
+  params      Json
+  result      Json
+  inputHash   String
+  note        String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  committedById String?
+  committedAt DateTime?
+
+  @@index([semesterId, createdAt])
+}
+
+model TeachingPeriod {
+  id        String  @id @default(uuid())
+  number    Int     @unique
+  label     String
+  /// "HH:MM" 24h, institution-local
+  startTime String
+  endTime   String
+  isBreak   Boolean @default(false)
+}
+
+model Holiday {
+  id    String   @id @default(uuid())
+  date  DateTime @unique
+  name  String
+}
+
+model Room {
+  id       String  @id @default(uuid())
+  code     String  @unique
+  name     String
+  roomType String  @default("CLASSROOM")
+  capacity Int     @default(0)
+  active   Boolean @default(true)
+}
+
+model Timetable {
+  id          String    @id @default(uuid())
+  semesterId  String
+  version     Int
+  name        String
+  status      String    @default("DRAFT") // DRAFT | PUBLISHED | SUPERSEDED | DISCARDED
+  params      Json?
+  report      Json?
+  createdById String
+  createdAt   DateTime  @default(now())
+  publishedById String?
+  publishedAt DateTime?
+  supersedesId String?
+  revisionNote String?
+
+  sessions TimetableSession[]
+
+  @@unique([semesterId, version])
+}
+
+model TimetableSession {
+  id           String  @id @default(uuid())
+  timetableId  String
+  classGroupId String
+  subjectId    String
+  facultyId    String
+  roomId       String?
+  dayOfWeek    Int
+  startPeriod  Int
+  periods      Int     @default(1)
+  kind         String  @default("THEORY") // THEORY | PRACTICAL
+  locked       Boolean @default(false)
+
+  timetable Timetable @relation(fields: [timetableId], references: [id], onDelete: Cascade)
+
+  @@index([timetableId, classGroupId])
+  @@index([timetableId, facultyId])
+  @@index([timetableId, roomId])
 }
