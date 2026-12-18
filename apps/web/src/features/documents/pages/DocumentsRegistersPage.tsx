@@ -23,7 +23,7 @@ import { EmptyState, primaryBtn, ghostBtn, inputCls } from "../../../components/
 import { DocumentRegistryGrid } from "../components/DocumentRegistryGrid";
 import { DocumentPrintPreviewModal } from "../components/DocumentPrintPreviewModal";
 import { DocumentItem } from "../types/documents.types";
-import { fetchDocumentCatalog, downloadOfficialDocument } from "../services/documents.service";
+import { fetchDocumentCatalog, downloadOfficialDocument, downloadHistoricalDocument } from "../services/documents.service";
 import { apiRequest, errorMessage } from "../../../lib/api";
 
 type DocumentsTabKey = "registers" | "tabulation" | "marks-register" | "transcript";
@@ -66,7 +66,7 @@ export const DocumentsRegistersPage: React.FC = () => {
   }, [routeTab, searchParams]);
 
   const [documents, setDocuments] = useState<(DocumentItem & { needs?: string[]; blocked?: string })[]>([]);
-  const [history, setHistory] = useState<{ id: string; kind: string; title: string; version: number; sha256: string; createdAt: string }[]>([]);
+  const [history, setHistory] = useState<{ id: string; kind: string; title: string; version: number; sha256: string; createdAt: string; retained?: boolean }[]>([]);
   const [notice, setNotice] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -232,7 +232,7 @@ export const DocumentsRegistersPage: React.FC = () => {
           {
             title: "Eligible Result Runs",
             value: runs.length,
-            sub: `${cadets.length} cadets · ${assessments.length} assessments`,
+            sub: "Published/eligible for registers",
             icon: <Files className="w-5 h-5" />,
             iconBg: "bg-[#1D4ED8]",
             tint: "bg-[#F6FAFF]",
@@ -331,6 +331,7 @@ export const DocumentsRegistersPage: React.FC = () => {
                       <th className="py-2.5 px-4">Version</th>
                       <th className="py-2.5 px-4">SHA-256</th>
                       <th className="py-2.5 px-4">Generated At</th>
+                      <th className="py-2.5 px-4 text-right">Archive</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0E6D8]">
@@ -341,6 +342,19 @@ export const DocumentsRegistersPage: React.FC = () => {
                         <td className="py-2.5 px-4">v{h.version}</td>
                         <td className="py-2.5 px-4 font-mono text-xs text-[#6B5B51]">{h.sha256.slice(0, 16)}…</td>
                         <td className="py-2.5 px-4 text-xs text-[#6B5B51]">{new Date(h.createdAt).toLocaleString()}</td>
+                        <td className="py-2.5 px-4 text-right">
+                          {h.retained !== false ? (
+                            <button
+                              type="button"
+                              onClick={() => void downloadHistoricalDocument(h.id, `${h.kind}-v${h.version}.pdf`)}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#7A1526] hover:underline"
+                            >
+                              <Download className="w-3.5 h-3.5" /> Download
+                            </button>
+                          ) : (
+                            <span className="text-[11px] italic text-[#8C7A6B]">Not retained</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -390,7 +404,7 @@ export const DocumentsRegistersPage: React.FC = () => {
                   className={ghostBtn}
                 >
                   <Eye className="w-4 h-4" />
-                  <span>Preview Notice &amp; Scope</span>
+                  <span>Preview Document</span>
                 </button>
               )}
               <button
@@ -446,7 +460,7 @@ export const DocumentsRegistersPage: React.FC = () => {
                   className={ghostBtn}
                 >
                   <Eye className="w-4 h-4" />
-                  <span>Preview Notice &amp; Scope</span>
+                  <span>Preview Document</span>
                 </button>
               )}
               <button
@@ -502,7 +516,7 @@ export const DocumentsRegistersPage: React.FC = () => {
                   className={ghostBtn}
                 >
                   <Eye className="w-4 h-4" />
-                  <span>Preview Notice &amp; Scope</span>
+                  <span>Preview Document</span>
                 </button>
               )}
               <button
@@ -523,6 +537,12 @@ export const DocumentsRegistersPage: React.FC = () => {
         isOpen={isPreviewOpen}
         onClose={() => setIsPreviewOpen(false)}
         document={selectedDoc}
+        params={{
+          runId: selectedRunId || undefined,
+          assessmentId: selectedAssessmentId || undefined,
+          cadetId: selectedCadetId || undefined,
+        }}
+        onDownloadPdf={selectedDoc ? () => void handleDownload(selectedDoc, "pdf") : undefined}
       />
     </NdaPageShell>
   );

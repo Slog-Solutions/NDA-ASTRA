@@ -32,17 +32,17 @@ export async function fetchDocumentCatalog(): Promise<DocumentCatalogResponse> {
     items: { code: string; needs?: string[]; blocked?: string }[];
   }>("/api/v1/documents");
 
-const NEED_LABELS: Record<string, string> = {
-  assessmentId: "Select an assessment to generate this register",
-  runId: "Select an eligible result compilation",
-  cadetId: "Select a cadet",
-};
+  const NEED_LABELS: Record<string, string> = {
+    assessmentId: "Select an assessment",
+    runId: "Select an eligible result run",
+    cadetId: "Select a cadet",
+  };
 
-const SCOPE_LABELS: Record<string, string> = {
-  assessmentId: "Assessment Marks",
-  runId: "Result Compilation",
-  cadetId: "Cadet Record",
-};
+  const SCOPE_LABELS: Record<string, string> = {
+    assessmentId: "Assessment Marks",
+    runId: "Result Compilation",
+    cadetId: "Cadet Record",
+  };
 
   return {
     notice: res.notice,
@@ -55,14 +55,12 @@ const SCOPE_LABELS: Record<string, string> = {
         kind: KIND_MAP[item.code] ?? "EXAM_ANNEXURE",
         documentCode: item.code.toUpperCase(),
         title: TITLE_MAP[item.code] ?? item.code,
-        description: item.blocked
-          ? item.blocked
-          : `${readableNeeds ? `${readableNeeds}. ` : ""}${res.notice}`,
+        description: item.blocked ? item.blocked : `${readableNeeds ? `${readableNeeds}. ` : ""}${res.notice}`,
         targetScope: readableScope,
         version: "Provisional",
         lastGenerated: "On Demand",
         generatedBy: "NDA ASTRA Document Engine",
-        fileSize: "Generated PDF",
+        fileSize: "PDF · XLSX · DOCX · CSV · HTML",
         isProvisional: true,
         provisionalNote: item.blocked || res.notice,
         needs,
@@ -72,13 +70,14 @@ const SCOPE_LABELS: Record<string, string> = {
   };
 }
 
-export async function downloadOfficialDocument(
+function buildDocumentUrl(
   code: string,
-  params: { runId?: string; assessmentId?: string; cadetId?: string; format?: "pdf" | "html" | "xlsx" | "docx" | "csv" }
-): Promise<void> {
+  params: { runId?: string; assessmentId?: string; cadetId?: string; format?: string; preview?: boolean }
+): string {
   const format = params.format ?? "pdf";
   let path = `/api/v1/documents/${encodeURIComponent(code)}`;
   const qs = new URLSearchParams({ format });
+  if (params.preview) qs.set("preview", "true");
 
   if (code === "transcript" || code === "dossier") {
     if (!params.cadetId) throw new Error("Please select a Cadet first.");
@@ -92,13 +91,43 @@ export async function downloadOfficialDocument(
     qs.set("runId", params.runId);
   }
 
-  const { blob, filename } = await apiBlob(`${path}?${qs.toString()}`);
-  const url = URL.createObjectURL(blob);
+  return `${path}?${qs.toString()}`;
+}
+
+export async function fetchDocumentPreviewHtml(
+  code: string,
+  params: { runId?: string; assessmentId?: string; cadetId?: string }
+): Promise<string> {
+  const url = buildDocumentUrl(code, { ...params, format: "html", preview: true });
+  const { blob } = await apiBlob(url);
+  return await blob.text();
+}
+
+export async function downloadOfficialDocument(
+  code: string,
+  params: { runId?: string; assessmentId?: string; cadetId?: string; format?: "pdf" | "html" | "xlsx" | "docx" | "csv" }
+): Promise<void> {
+  const format = params.format ?? "pdf";
+  const url = buildDocumentUrl(code, { ...params, format });
+  const { blob, filename } = await apiBlob(url);
+  const objUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  link.href = url;
+  link.href = objUrl;
   link.download = filename ?? `${code}_${new Date().toISOString().slice(0, 10)}.${format}`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(objUrl);
+}
+
+export async function downloadHistoricalDocument(historyId: string, fallbackName: string): Promise<void> {
+  const { blob, filename } = await apiBlob(`/api/v1/documents/history/${encodeURIComponent(historyId)}/download`);
+  const objUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objUrl;
+  link.download = filename ?? fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(objUrl);
 }
