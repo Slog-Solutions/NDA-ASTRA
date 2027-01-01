@@ -38,6 +38,39 @@ function run(name, script) {
   return child;
 }
 
+function isPortOpenOnHost(port, host, timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const s = net.connect({ port, host });
+    const done = (ok) => { s.removeAllListeners(); s.destroy(); resolve(ok); };
+    s.setTimeout(timeoutMs, () => done(false));
+    s.once("connect", () => done(true));
+    s.once("error", () => done(false));
+  });
+}
+
+async function isPortOpen(port, timeoutMs = 400) {
+  return (await isPortOpenOnHost(port, "127.0.0.1", timeoutMs)) || (await isPortOpenOnHost(port, "::1", timeoutMs));
+}
+
+function freePort(port) {
+  if (process.platform !== "win32") return;
+  const out = spawnSync("netstat", ["-ano", "-p", "TCP"], { encoding: "utf8" });
+  if (out.status !== 0 || !out.stdout) return;
+  const pids = new Set();
+  for (const line of out.stdout.split(/\r?\n/)) {
+    if (!line.includes("LISTENING")) continue;
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 5) continue;
+    const localAddr = parts[1] ?? "";
+    const pid = parts[4];
+    if ((localAddr.endsWith(`:${port}`)) && pid && pid !== "0") pids.add(pid);
+  }
+  for (const pid of pids) {
+    console.log(`Stopping stale process PID ${pid} on port ${port}...`);
+    spawnSync("taskkill", ["/pid", pid, "/T", "/F"], { stdio: "ignore" });
+  }
+}
+
 function waitForPort(port, label, timeoutMs = 120_000) {
   const started = Date.now();
   return new Promise((resolve, reject) => {
@@ -69,13 +102,19 @@ process.on("SIGINT", () => stop(0));
 process.on("SIGTERM", () => stop(0));
 
 console.log("Starting NDA ASTRA: database, API, web ...");
-run("db", "db:start");
 try {
-  await Promise.race([dbReadyPromise, new Promise((_, rej) => setTimeout(() => rej(new Error("Database did not become ready in 5 minutes")), 300_000))]);
-  console.log("Database is up.");
+  if (await isPortOpen(54329)) {
+    console.log("Database is already running on localhost:54329; reusing existing instance.");
+  } else {
+    run("db", "db:start");
+    await Promise.race([dbReadyPromise, new Promise((_, rej) => setTimeout(() => rej(new Error("Database did not become ready in 5 minutes")), 300_000))]);
+    console.log("Database is up.");
+  }
+  if (await isPortOpen(4000)) freePort(4000);
   run("api", "dev:api");
   await waitForPort(4000, "API");
   console.log("API is up on http://localhost:4000");
+  if (await isPortOpen(5173)) freePort(5173);
   run("web", "dev:web");
   console.log("Web is starting; the URL is printed by Vite below (usually http://localhost:5173).");
 } catch (e) {
